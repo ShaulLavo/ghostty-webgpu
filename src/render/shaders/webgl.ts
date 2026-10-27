@@ -140,7 +140,8 @@ flat out vec4 v_atlas;
 
 void main() {
   vec2 corner = corners[gl_VertexID];
-  gl_Position = clipPosition(rect.xy + corner * rect.zw);
+  vec2 size = (uint(attributes.x) & 1u) != 0u ? rect.zw : vec2(0.0);
+  gl_Position = clipPosition(rect.xy + corner * size);
   v_color = color;
   v_uv = mix(uv.xy, uv.zw, corner);
   v_background = background;

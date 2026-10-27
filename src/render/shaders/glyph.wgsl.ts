@@ -46,7 +46,8 @@ fn vertexMain(
   );
 ${rowRemapShader}
   let corner = corners[vertexIndex];
-  let pixel = origin + corner * instance.rect.zw;
+  let size = select(vec2f(0.0), instance.rect.zw, (u32(instance.metadata.x) & FLAG_GLYPH) != 0u);
+  let pixel = origin + corner * size;
   var output: VertexOutput;
   output.position = vec4f(
     pixel.x / viewport.size.x * 2.0 - 1.0,
