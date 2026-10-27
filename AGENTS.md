@@ -57,6 +57,6 @@ For array construction: combine arrays with `concat` and use fresh array results
   adapter. Headless SwiftShader runs prove correctness only.
 - The checked-in wasm must come from `bun run build:wasm`, at the pinned official upstream
   repository and revision, without build-time patches or a maintained fork.
-- The pinned source revision requires Zig 0.16.0 or newer.
+- The pinned source revision requires Zig 0.17.0 or newer.
 
 - CI uses Chromium. Firefox and WebKit runs need their Playwright system dependencies installed on the execution host.

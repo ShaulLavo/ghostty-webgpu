@@ -2,19 +2,19 @@
   "schema": 1,
   "source": {
     "repository": "https://github.com/ghostty-org/ghostty.git",
-    "revision": "7b11f3dca034d8d24369ad3856afe57946d7902a",
-    "tree": "c501499f56ee03bb6c552d0887c1dbe0e917ac02",
-    "gitArchiveSha256": "8de432e3231d89cf9313ac6c858a9f04cc8187c117232954bf442977e758f66f",
+    "revision": "68640f3049d5ae76d7d5eebb5bbdf713a3a98713",
+    "tree": "4eac1fe8bf470c71af5113918bea5508a8b1f266",
+    "gitArchiveSha256": "c75427795304267ee9e840f7dc86ea23e5583faba8fab776b34ae17982b8efe8",
     "officialArchive": {
-      "url": "https://codeload.github.com/ghostty-org/ghostty/tar.gz/7b11f3dca034d8d24369ad3856afe57946d7902a",
-      "bytes": 39638838,
-      "sha256": "1ca3f07bbbb7a76947e7687a3814ec6206058cbbf10bc5934cd2341763e174a8"
+      "url": "https://codeload.github.com/ghostty-org/ghostty/tar.gz/68640f3049d5ae76d7d5eebb5bbdf713a3a98713",
+      "bytes": 39898484,
+      "sha256": "1065b223d4ac901548c88e6cf43e0dd4cc457e998f3006a33e5acf0bf5740f8e"
     },
     "patched": false
   },
   "compiler": {
-    "version": "0.16.0",
-    "executableSha256": "2317bbb91798556d9d0f38aabdac23db83f0979b25f767259ae474546724087c"
+    "version": "0.17.0",
+    "executableSha256": "7c61539af19fa4082c94848f1c2b57b89e76dc6cfd5bd4c57764c3caf8f82272"
   },
   "recipe": {
     "terminal": [
@@ -24,45 +24,59 @@
       "-Dtarget=wasm32-freestanding",
       "-Doptimize=ReleaseSmall"
     ],
+    "bridgeTranslation": [
+      "zig",
+      "translate-c",
+      "-target",
+      "wasm32-freestanding",
+      "-I",
+      "<official-source>/include",
+      "scripts/bridge.h"
+    ],
     "bridge": [
       "zig",
       "build-exe",
-      "scripts/bridge.zig",
-      "-target",
-      "wasm32-freestanding",
       "-fno-entry",
       "-rdynamic",
       "--import-memory",
       "--export=__stack_pointer",
       "--stack",
       "65536",
-      "-I",
-      "<official-source>/include",
+      "-target",
+      "wasm32-freestanding",
       "-O",
-      "ReleaseSmall"
+      "ReleaseSmall",
+      "--dep",
+      "c",
+      "-Mroot=scripts/bridge.zig",
+      "-target",
+      "wasm32-freestanding",
+      "-Mc=<generated-c-module>"
     ],
     "inputs": {
-      "scripts/build-wasm.ts": "91442f6b080a347aed96e61a7c592576102e9a82851d93013aba30f050847302",
-      "scripts/bridge.zig": "03823ea6a47b8d23cb957596daa32a48244bc66ccce32d7d6b21d576c6979c73",
+      "scripts/build-wasm.ts": "8a7e6d88eb76cafa3895a25c854874ea945aef8c60c934028f7681927be93e37",
+      "scripts/build-bridge.ts": "0eba69fd3a965ec2527041410e87c9f443e5bf3820c0410ad8f0069eac75d938",
+      "scripts/bridge.h": "b0ccd5466189924601f6e59f35a50981cdbe54b1677197d4765103d3d556fea4",
+      "scripts/bridge.zig": "74851ad0e7c7767e74bdfbeee2191859080204b1f449542826f4b1ec8b05c1ae",
       "scripts/row-index.zig": "9d09589b7091bd22447503e24a5642d87575c99aed9ac89f5f91205f0578bf44",
-      "scripts/snapshot.zig": "77787a136a22d03509b75fae45c92623fae792a412e4da61877a15a30dd7c1ee",
-      "scripts/retained-frame.zig": "1fb304d94a0ee7fb346af3f26c8c25e969c2d28c68bf1304bc9e0eb55cf67c24",
+      "scripts/snapshot.zig": "656829d917f0168654a3d8eb678f3131db709f0891dcbb1e4f5142b59f2cc227",
+      "scripts/retained-frame.zig": "f11cd0c2c434c1b9f0a576477a15881164cf8f6cd448a91313957f19df16f601",
       "scripts/glyph-index.zig": "f34cf29a9cb11923b35d027b2f93fac017485d6abd43352cc27ef0fc89d524b3",
-      "scripts/unknown-osc.zig": "99b6aa177a66bb6df934a8c16d17ebcb5488f15946600e1df52bf6d10a77b5d7",
+      "scripts/unknown-osc.zig": "71035a4f40d488d0d387af3b3af879a89fb15cbb61706ef43b699d756c7c9cb9",
       "scripts/ghostty-source.ts": "f87852c521a48c96171508845928504ecb8532eb07befe41a3770b26d054de56",
-      "scripts/wasm-provenance.ts": "2f7daaa452fe9d9b6915a57c7616039f862dfdfcb54bb2700f0f8d0171331d8a",
-      "src/core/version.ts": "a9f9166ef443f4fa2b0b2d43385802bad9efe4825d996cad0b7efa5db107d6fb"
+      "scripts/wasm-provenance.ts": "a7b708d27518dc20bea39fb0c6fa91dc412375cdb2118de0a0851626ac9b49ed",
+      "src/core/version.ts": "8ac24e77fb2e2fa7d38a33f90960cf2abd4c8aacda6f2eb8371b1e0e9025749d"
     }
   },
   "artifacts": {
     "ghostty-vt.wasm": {
-      "bytes": 821390,
-      "sha256": "de411c7abb6af40aa9c077b79c373cf11952e7801133d0855cdf3723be5b1426",
+      "bytes": 864799,
+      "sha256": "49d3040266b5faf782a99c0698bb660a9b3a6a9162abf78207c4ce6703a887a3",
       "nameSectionSha256": []
     },
     "bridge.wasm": {
-      "bytes": 21866,
-      "sha256": "82c806d17a0a66a60da1040c017327be643304655199244f23ceb10fb67e3fee",
+      "bytes": 21977,
+      "sha256": "600aa3549382097da45fdd618937f8be10b292b28548e611db8bbece26ec1d7e",
       "nameSectionSha256": []
     }
   }

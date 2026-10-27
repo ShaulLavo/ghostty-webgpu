@@ -23,4 +23,4 @@ Build `ghostty-vt.wasm` from one pinned revision of the official Ghostty reposit
 - Upgrading Ghostty means changing the pin and rebuilding, then rerunning the correctness suite. Nothing needs rebasing.
 - Upstream behavior is inherited, bugs included. Both current [correctness](../correctness.md) failures reproduce in the pinned upstream core, and the report counts them as failures.
 - Anything the C API cannot express has to be built in `bridge.wasm` or in JavaScript. That constrains the frame builder.
-- Rebuilding needs Zig 0.16.0 or newer, so contributors who only touch TypeScript can ignore the build and use the checked-in wasm.
+- Rebuilding needs Zig 0.17.0 or newer, so contributors who only touch TypeScript can ignore the build and use the checked-in wasm.

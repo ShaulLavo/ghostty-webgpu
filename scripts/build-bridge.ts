@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,25 @@ async function run(command: string[], cwd: string): Promise<void> {
   throw new BridgeBuildError(`${command[0]} exited with status ${exitCode}`)
 }
 
+async function translateC(source: string, zig: string, output: string): Promise<void> {
+  const child = Bun.spawn(
+    [
+      zig,
+      'translate-c',
+      '-target',
+      'wasm32-freestanding',
+      '-I',
+      join(source, 'include'),
+      join(projectRoot, 'scripts/bridge.h'),
+    ],
+    { cwd: projectRoot, stderr: 'inherit', stdout: 'pipe' },
+  )
+  const contents = await new Response(child.stdout).text()
+  const exitCode = await child.exited
+  if (exitCode !== 0) throw new BridgeBuildError(`zig exited with status ${exitCode}`)
+  await writeFile(output, contents)
+}
+
 async function validateWasm(path: string): Promise<void> {
   const bytes = await readFile(path)
   const magic = bytes.subarray(0, 4)
@@ -65,29 +84,34 @@ async function main(): Promise<void> {
   const workspace = await mkdtemp(join(tmpdir(), 'ghostty-webgpu-bridge-'))
   try {
     const output = join(workspace, 'bridge.wasm')
+    const translated = join(workspace, 'ghostty-vt-c.zig')
     const zig = argument('--zig') ?? 'zig'
     const sourceArgument = argument('--source')
     if (!sourceArgument) throw new BridgeBuildError('--source requires the pinned Ghostty checkout')
     const source = resolve(sourceArgument)
     await verifyRevision(source)
     await verifyCleanSource(source)
+    await translateC(source, zig, translated)
     await run(
       [
         zig,
         'build-exe',
-        join(projectRoot, 'scripts/bridge.zig'),
-        '-target',
-        'wasm32-freestanding',
         '-fno-entry',
         '-rdynamic',
         '--import-memory',
         '--export=__stack_pointer',
         '--stack',
         '65536',
-        '-I',
-        join(source, 'include'),
+        '-target',
+        'wasm32-freestanding',
         '-O',
         'ReleaseSmall',
+        '--dep',
+        'c',
+        `-Mroot=${join(projectRoot, 'scripts/bridge.zig')}`,
+        '-target',
+        'wasm32-freestanding',
+        `-Mc=${translated}`,
         `-femit-bin=${output}`,
       ],
       projectRoot,

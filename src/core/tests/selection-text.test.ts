@@ -234,7 +234,7 @@ describe('plain selection parity with pinned upstream formatter', () => {
     ])
     gesture.selectRange({ x: 0, y: row }, { x: 79, y: row })
     expect(gesture.getSelection({ unwrap: true })).toBe(terminal.getSelection({ unwrap: true }))
-    expect(terminal.getSelection({ unwrap: true })).toBe('界' + 'a'.repeat(77))
+    expect(terminal.getSelection({ unwrap: true })).toBe('界' + 'a'.repeat(77) + '界')
     expect(gesture.getSelection({ unwrap: false })).toBe(terminal.getSelection({ unwrap: false }))
   })
 

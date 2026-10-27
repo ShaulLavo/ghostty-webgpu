@@ -1,7 +1,5 @@
 const std = @import("std");
-const c = @cImport({
-    @cInclude("ghostty/vt/terminal.h");
-});
+const c = @import("c");
 
 const host = struct {
     extern "env" fn custom_osc(terminal: c.GhosttyTerminal, userdata: ?*anyopaque, number: f64, payload: [*]const u8, length: usize, terminator: c.GhosttyOscTerminator, truncated: bool) void;

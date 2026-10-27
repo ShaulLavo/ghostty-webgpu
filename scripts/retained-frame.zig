@@ -1,9 +1,5 @@
 const std = @import("std");
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-});
+const c = @import("c");
 extern "env" fn ghostty_wasm_alloc(len: usize) ?[*]u8;
 extern "env" fn ghostty_wasm_free(ptr: ?[*]u8, len: usize) void;
 

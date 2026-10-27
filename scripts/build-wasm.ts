@@ -39,10 +39,10 @@ async function verifyZigVersion(zig: string): Promise<void> {
   const exitCode = await process.exited
   if (exitCode !== 0) throw new ArtifactBuildError('Unable to read the Zig version')
   const [major, minor] = version.split('.').map(Number)
-  if (major === 0 && (minor ?? 0) >= 16) return
+  if (major === 0 && (minor ?? 0) >= 17) return
   if ((major ?? 0) > 0) return
   throw new ArtifactBuildError(
-    `Ghostty ${sourceRevision} requires Zig 0.16.0+, received ${version}`,
+    `Ghostty ${sourceRevision} requires Zig 0.17.0+, received ${version}`,
   )
 }
 
@@ -64,38 +64,18 @@ async function validateWasm(path: string): Promise<void> {
   throw new ArtifactBuildError(`Generated file is not wasm: ${path}`)
 }
 
-async function buildArtifacts(source: string, workspace: string, zig: string): Promise<void> {
+async function buildArtifacts(source: string, zig: string): Promise<void> {
   await run(
     [zig, 'build', '-Demit-lib-vt=true', '-Dtarget=wasm32-freestanding', '-Doptimize=ReleaseSmall'],
     source,
   )
-  const bridgeOutput = join(workspace, 'bridge.wasm')
   await run(
-    [
-      zig,
-      'build-exe',
-      join(projectRoot, 'scripts/bridge.zig'),
-      '-target',
-      'wasm32-freestanding',
-      '-fno-entry',
-      '-rdynamic',
-      '--import-memory',
-      '--export=__stack_pointer',
-      '--stack',
-      '65536',
-      '-I',
-      join(source, 'include'),
-      '-O',
-      'ReleaseSmall',
-      `-femit-bin=${bridgeOutput}`,
-    ],
+    ['bun', join(projectRoot, 'scripts/build-bridge.ts'), '--zig', zig, '--source', source],
     projectRoot,
   )
   const terminalOutput = join(source, 'zig-out/bin/ghostty-vt.wasm')
   await validateWasm(terminalOutput)
-  await validateWasm(bridgeOutput)
   await copyFile(terminalOutput, join(projectRoot, 'ghostty-vt.wasm'))
-  await copyFile(bridgeOutput, join(projectRoot, 'bridge.wasm'))
 }
 
 async function main(): Promise<void> {
@@ -107,7 +87,7 @@ async function main(): Promise<void> {
     const source = existingSource ?? (await checkoutSource(workspace))
     await verifyRevision(source)
     await verifyCleanSource(source)
-    await buildArtifacts(source, workspace, zig)
+    await buildArtifacts(source, zig)
     await recordWasmProvenance(source, zig)
     console.log(`Built libghostty-vt at ${sourceRevision}`)
   } finally {

@@ -44,4 +44,4 @@ WebGPU needs a secure context and a hardware adapter. Without one, the terminal 
 
 ## Platform notes for contributors
 
-Rebuilding `ghostty-vt.wasm` needs Zig 0.16.0 or newer and the pinned upstream revision. See [development](development.md).
+Rebuilding `ghostty-vt.wasm` needs Zig 0.17.0 or newer and the pinned upstream revision. See [development](development.md).

@@ -1,8 +1,4 @@
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-});
+const c = @import("c");
 
 const Row = extern struct { y: u32, dirty: u32, start: u32, len: u32 };
 const Cell = extern struct {

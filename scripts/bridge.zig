@@ -73,11 +73,7 @@ comptime {
 
 const std = @import("std");
 
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-});
+const c = @import("c");
 
 export fn bridge_acknowledge(state: c.GhosttyRenderState, iterator: c.GhosttyRenderStateRowIterator, count: *u32) c.GhosttyResult {
     var it = iterator;
@@ -249,7 +245,7 @@ const CachedRow = struct {
     selection_start: u32 = 0,
     selection_end: u32 = 0,
     cursor: bool = false,
-    appearance: [11]u32 = [_]u32{0} ** 11,
+    appearance: [11]u32 = @splat(0),
 };
 const FrameCache = struct {
     columns: u32,
@@ -268,7 +264,7 @@ const FrameCache = struct {
     streaming: bool = false,
     previous_offset: u32 = 0,
     row_starts: ?[*]u32 = null,
-    appearance: [11]u32 = [_]u32{0} ** 11,
+    appearance: [11]u32 = @splat(0),
     default_style: c.GhosttyStyle,
 };
 
