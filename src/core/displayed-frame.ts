@@ -78,9 +78,9 @@ class RevisionTextCache {
     return Object.freeze(result)
   }
 
-  discard(pending: PendingCapture): void {
-    for (const revision of pending.insertedRevisions) this.rows.delete(revision)
-    this.slotRevisions.delete(pending.slot)
+  discard(_pending: PendingCapture): void {
+    this.rows.clear()
+    this.slotRevisions.clear()
   }
 
   private take(revision: number): RenderTextRow | undefined {
