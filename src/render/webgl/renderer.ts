@@ -42,6 +42,11 @@ export interface WebGlTerminalRendererOptions extends WebGpuTerminalRendererOpti
   onContextLost?: () => void
 }
 
+/** WebKit presents the previous buffer when antialiasing is off and the buffer is not preserved. */
+export function presentsStaleUnpreservedBuffer(userAgent: string): boolean {
+  return /\bAppleWebKit\//.test(userAgent) && !/\b(?:Chrome|Chromium)\//.test(userAgent)
+}
+
 function requireContext(
   canvas: HTMLCanvasElement | OffscreenCanvas,
   presentation: WebGpuTerminalRendererOptions['presentation'],
@@ -52,8 +57,8 @@ function requireContext(
     depth: false,
     desynchronized: presentation === 'immediate',
     premultipliedAlpha: true,
-    // WebKit otherwise presents the previous buffer when antialiasing is disabled.
-    preserveDrawingBuffer: true,
+    // Every frame redraws the whole viewport, so only WebKit needs the preserved buffer's copy.
+    preserveDrawingBuffer: presentsStaleUnpreservedBuffer(navigator.userAgent),
     stencil: false,
   })
   if (context) return context
