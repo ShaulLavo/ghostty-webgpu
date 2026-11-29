@@ -105,28 +105,28 @@ async function fixture(
 }
 
 function extractionCount() {
-  const bridge = runtime.bridge
-  const originalText = bridge.readTextRows.bind(bridge)
-  const originalRetained = bridge.readRetainedText.bind(bridge)
+  const bridge = runtime.bridgeFunctions
+  const originalText = bridge.bridge_read_text_rows
+  const originalRetained = bridge.bridge_read_retained_text
   let count = 0
-  bridge.readTextRows = (...args) => {
+  bridge.bridge_read_text_rows = (...args) => {
     count++
     return originalText(...args)
   }
-  bridge.readRetainedText = (...args) => {
+  bridge.bridge_read_retained_text = (...args) => {
     count++
     return originalRetained(...args)
   }
   cleanups.push(() => {
-    bridge.readTextRows = originalText
-    bridge.readRetainedText = originalRetained
+    bridge.bridge_read_text_rows = originalText
+    bridge.bridge_read_retained_text = originalRetained
   })
   return () => count
 }
 
 describe('main-thread displayed-text demand', () => {
   it('uses dirty retention until font or row-height changes invalidate the layout', async () => {
-    const retain = vi.spyOn(runtime.bridge, 'captureRetainedFrame')
+    const retain = vi.spyOn(runtime.bridgeFunctions, 'bridge_capture_retained_frame')
     cleanups.push(() => retain.mockRestore())
     const { terminal, clock, errors } = await fixture()
     expect(retain.mock.calls.at(-1)?.[2]).toBe(1)
@@ -359,22 +359,22 @@ describe('worker displayed-text correctness fallback', () => {
 
 describe.each(['canvas', 'dom'] as const)('%s owned displayed-text publication', (backend) => {
   it('does no native retention or capture and preserves eager owned rows', async () => {
-    const bridge = runtime.bridge
-    const allocate = bridge.createRetainedFrame.bind(bridge)
-    const capture = bridge.captureRetainedFrame.bind(bridge)
+    const bridge = runtime.bridgeFunctions
+    const allocate = bridge.bridge_create_retained_frame
+    const capture = bridge.bridge_capture_retained_frame
     let allocations = 0
     let captures = 0
-    bridge.createRetainedFrame = (...args) => {
+    bridge.bridge_create_retained_frame = (...args) => {
       allocations++
       return allocate(...args)
     }
-    bridge.captureRetainedFrame = (...args) => {
+    bridge.bridge_capture_retained_frame = (...args) => {
       captures++
       return capture(...args)
     }
     cleanups.push(() => {
-      bridge.createRetainedFrame = allocate
-      bridge.captureRetainedFrame = capture
+      bridge.bridge_create_retained_frame = allocate
+      bridge.bridge_capture_retained_frame = capture
     })
     const { terminal, session, clock, errors } = await fixture(backend)
     const delivered: TerminalSubmittedText[] = []

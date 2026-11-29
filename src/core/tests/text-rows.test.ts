@@ -201,7 +201,7 @@ describe('text-only render rows', () => {
     terminal.write(`\x1b[H\x1b[2J${text}`)
     state.update()
     const expected = equivalentTextRows(state.readRows())
-    const extract = vi.spyOn(runtime.bridge, 'readTextRows')
+    const extract = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_text_rows')
     let scratchAllocations = 0
     let bitmapAllocations = 0
     let wordReads = 0
@@ -340,12 +340,12 @@ describe('text-only render rows', () => {
     const state = runtime.createRenderState(terminal)
     terminal.write('\x1b[?2027he' + '́'.repeat(60))
     state.update()
-    const full = vi.spyOn(runtime.bridge, 'readRows')
-    const text = runtime.bridge.readTextRows.bind(runtime.bridge)
+    const full = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_rows')
+    const text = runtime.bridgeFunctions.bridge_read_text_rows
     let calls = 0
     let rowStride = 0
     let cellBytes = 0
-    runtime.bridge.readTextRows = (...args) => {
+    runtime.bridgeFunctions.bridge_read_text_rows = (...args) => {
       calls += 1
       const pointer = args[6]
       const view = runtime!.memory.view
@@ -520,8 +520,8 @@ describe('text-only render rows', () => {
     const terminal = runtime.createTerminal({ columns: 4, rows: 2 })
     const state = runtime.createRenderState(terminal)
     let handles: number[] = []
-    const text = runtime.bridge.readTextRows.bind(runtime.bridge)
-    runtime.bridge.readTextRows = (...args) => {
+    const text = runtime.bridgeFunctions.bridge_read_text_rows
+    runtime.bridgeFunctions.bridge_read_text_rows = (...args) => {
       handles = args
       return text(...args)
     }

@@ -6,21 +6,14 @@ import type { ReadTextRowsOptions, TerminalSize } from './types.js'
 // Text packets append a codepoint mask; paint packets leave the last word unused.
 const headerBytes = 40
 
-export type ExtractSnapshot = (
-  state: number,
-  iterator: number,
-  cells: number,
-  mask: number,
-  maskLength: number,
-  dirtyOnly: number,
-  snapshot: number,
-) => number
-
 interface SnapshotFormat {
   rowWords: number
   cellWords: number
-  operation: string
-  extract: ExtractSnapshot
+  operation:
+    | 'bridge_read_rows'
+    | 'bridge_read_text_rows'
+    | 'bridge_read_retained_rows'
+    | 'bridge_read_retained_text'
 }
 
 export class SnapshotReader {
@@ -60,7 +53,7 @@ export class SnapshotReader {
       }
     }
     const extract = () =>
-      this.format.extract(
+      this.runtime.bridgeFunctions[this.format.operation](
         state,
         iterator,
         cells,

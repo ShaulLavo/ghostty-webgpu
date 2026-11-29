@@ -130,7 +130,7 @@ class RevisionTextCache {
       this.revisions = revisions
       this.revisionsSize = size
     }
-    this.runtime.bridge.readRetainedRevisions(slot.handle, this.revisions)
+    this.runtime.bridgeFunctions.bridge_read_retained_revisions(slot.handle, this.revisions)
     const revisions = Array.from(
       new Float64Array(this.runtime.exports.memory.buffer, this.revisions, slot.rows),
     )
@@ -242,15 +242,11 @@ export class DisplayedFrameStore {
   private readonly frames: DisplayedFrames
 
   constructor(private readonly runtime: GhosttyRuntime) {
-    const textReader = new TextRowReader(
-      runtime,
-      (...args) => runtime.bridge.readRetainedText(...args),
-      'row',
-    )
+    const textReader = new TextRowReader(runtime, 'retained')
     this.frames = {
       disposed: false,
       currentToken: 0,
-      rowReader: new RowReader(runtime, (...args) => runtime.bridge.readRetainedRows(...args)),
+      rowReader: new RowReader(runtime, 'retained'),
       textReader,
       textCache: new RevisionTextCache(runtime, textReader),
     }
@@ -275,7 +271,10 @@ export class DisplayedFrameStore {
       throw createGhosttyError('retain_frame', 'Native cell layout cannot be retained')
     let next = frames.spare
     if (!next || next.columns !== grid.columns || next.rows !== grid.rows) {
-      const handle = this.runtime.bridge.createRetainedFrame(grid.columns, grid.rows)
+      const handle = this.runtime.bridgeFunctions.bridge_create_retained_frame(
+        grid.columns,
+        grid.rows,
+      )
       if (!handle)
         throw createGhosttyError('retain_frame', 'Native displayed-frame allocation failed')
       next = { handle, ...grid }
@@ -283,7 +282,7 @@ export class DisplayedFrameStore {
     try {
       assertGhosttyResult(
         'retain_frame',
-        this.runtime.bridge.captureRetainedFrame(
+        this.runtime.bridgeFunctions.bridge_capture_retained_frame(
           next.handle,
           frames.current?.handle ?? 0,
           Number(full),
@@ -297,11 +296,12 @@ export class DisplayedFrameStore {
         ),
       )
     } catch (cause) {
-      if (next !== frames.spare) this.runtime.bridge.destroyRetainedFrame(next.handle)
+      if (next !== frames.spare)
+        this.runtime.bridgeFunctions.bridge_destroy_retained_frame(next.handle)
       throw cause
     }
     if (frames.spare && next !== frames.spare)
-      this.runtime.bridge.destroyRetainedFrame(frames.spare.handle)
+      this.runtime.bridgeFunctions.bridge_destroy_retained_frame(frames.spare.handle)
     // Each capture has its own descriptor because native handles are recycled.
     const captured = { ...next }
     const token = ++this.token
@@ -315,9 +315,12 @@ export class DisplayedFrameStore {
     if (frames.disposed) return
     frames.disposed = true
     this.token += 1
-    if (frames.current) this.runtime.bridge.destroyRetainedFrame(frames.current.handle)
-    if (frames.previous) this.runtime.bridge.destroyRetainedFrame(frames.previous.handle)
-    if (frames.spare) this.runtime.bridge.destroyRetainedFrame(frames.spare.handle)
+    if (frames.current)
+      this.runtime.bridgeFunctions.bridge_destroy_retained_frame(frames.current.handle)
+    if (frames.previous)
+      this.runtime.bridgeFunctions.bridge_destroy_retained_frame(frames.previous.handle)
+    if (frames.spare)
+      this.runtime.bridgeFunctions.bridge_destroy_retained_frame(frames.spare.handle)
     frames.pending = undefined
     frames.spare = undefined
     frames.current = undefined

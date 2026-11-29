@@ -742,8 +742,7 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
   ghostty_sys_set(option: number, value: number): number
 }
 
-export interface BridgeWasmExports extends WebAssembly.Exports {
-  __stack_pointer: WebAssembly.Global
+export interface BridgeFunctions {
   bridge_acknowledge(state: number, iterator: number, count: number): number
   bridge_read_rows(
     state: number,
@@ -819,18 +818,8 @@ export interface BridgeWasmExports extends WebAssembly.Exports {
   bridge_clear_glyphs(index: number): void
   bridge_invalidate_glyph_page(index: number, kind: number, layer: number, generation: number): void
   bridge_retry_deferred_glyphs(index: number): number
+  /** 0 needs a rebuild, 1 patched the frame, and 2 needs a full upload. */
   bridge_patch_frame(frame: number): number
-  bridge_render_hold: WebAssembly.ExportValue
-  bridge_bell: WebAssembly.ExportValue
-  bridge_clipboard_write: WebAssembly.ExportValue
-  bridge_color_scheme: WebAssembly.ExportValue
-  bridge_write_pty: WebAssembly.ExportValue
-  bridge_device_attributes: WebAssembly.ExportValue
-  bridge_size: WebAssembly.ExportValue
-  bridge_xtversion: WebAssembly.ExportValue
-  bridge_title_changed: WebAssembly.ExportValue
-  bridge_unknown_sequence: WebAssembly.ExportValue
-  bridge_decode_png: WebAssembly.ExportValue
 }
 
 export interface AbiField {

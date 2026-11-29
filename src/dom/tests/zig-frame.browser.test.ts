@@ -370,9 +370,9 @@ it.each(['webgl2', 'webgpu'] as const)(
     const submitted = native.renderer.metrics.submittedFrames
     const uploaded = native.renderer.metrics.instanceUploadOperations
     const atlasUploads = native.renderer.metrics.atlasUploadOperations
-    const bridgeBuild = native.runtime.bridge.buildFrame.bind(native.runtime.bridge)
+    const bridgeBuild = native.runtime.bridgeFunctions.bridge_build_frame
     const fault = vi
-      .spyOn(native.runtime.bridge, 'buildFrame')
+      .spyOn(native.runtime.bridgeFunctions, 'bridge_build_frame')
       .mockImplementationOnce((...args) => {
         expect(bridgeBuild(...args)).toBe(GhosttyResult.Success)
         return GhosttyResult.OutOfMemory

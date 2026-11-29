@@ -56,7 +56,7 @@ describe('retained native displayed frame', () => {
     first.accept()
     state.acknowledge()
     const owned = first.readTextRows()
-    const read = vi.spyOn(runtime.bridge, 'readRetainedText')
+    const read = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
     try {
       terminal.write('\x1b[1;1Hnext')
       state.update()
@@ -117,7 +117,7 @@ describe('retained native displayed frame', () => {
     const cache = Reflect.get(Reflect.get(store, 'frames'), 'textCache')
     const retained: unknown = Reflect.get(cache, 'rows')
     if (!(retained instanceof Map)) throw new Error('Expected revision cache')
-    const revisions = vi.spyOn(runtime.bridge, 'readRetainedRevisions')
+    const revisions = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_revisions')
     let held = ''
     let owned: ReturnType<ReturnType<typeof store.capture>['readTextRows']> = []
     let previous: typeof owned = []

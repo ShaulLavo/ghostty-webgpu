@@ -8,6 +8,7 @@ import {
   TerminalMode,
 } from '../abi.js'
 import { GhosttyRuntime } from '../runtime.js'
+import { GhosttyTerminal } from '../terminal.js'
 import type { ClipboardWrite, RenderRow } from '../types.js'
 
 const decoder = new TextDecoder()
@@ -24,8 +25,8 @@ function rowText(row: RenderRow): string {
   return row.cells.map((cell) => cell.text || ' ').join('')
 }
 
-async function wasmWithRenamedExport(name: string): Promise<Uint8Array> {
-  const bytes = await readFile(new URL('../../../ghostty-vt.wasm', import.meta.url))
+async function wasmWithRenamedExport(name: string, file = 'ghostty-vt.wasm'): Promise<Uint8Array> {
+  const bytes = await readFile(new URL(`../../../${file}`, import.meta.url))
   const exportedName = Buffer.from(`${name}\0`)
   const offset = bytes.indexOf(exportedName)
   if (offset < 0) throw new TypeError(`Wasm export is missing from the test artifact: ${name}`)
@@ -154,6 +155,34 @@ describe('runtime export validation', () => {
     await expect(GhosttyRuntime.create({ wasm })).rejects.toThrow(
       'libghostty-vt export is missing: ghostty_terminal_get',
     )
+  })
+
+  it('rejects a bridge module without a frame reader during runtime creation', async () => {
+    const bridge = await wasmWithRenamedExport('bridge_read_rows', 'bridge.wasm')
+    const initialize = GhosttyRuntime.create({ bridge }).then((unexpected) => unexpected.dispose())
+    await expect(initialize).rejects.toMatchObject({
+      operation: 'bridge.instantiate',
+      message: 'Bridge export is not callable: bridge_read_rows',
+    })
+  })
+})
+
+describe('runtime terminal ownership', () => {
+  it('disposes a directly constructed terminal alongside terminals created by the runtime', async () => {
+    runtime = await GhosttyRuntime.create()
+    const constructed = new GhosttyTerminal(runtime, {})
+    const created = runtime.createTerminal()
+    constructed.write('direct terminal')
+    expect(constructed.readLines(0, 1)[0]?.text).toContain('direct terminal')
+    expect(constructed.runtime).toBe(runtime)
+    expect(runtime.bridge.terminalCount).toBe(2)
+
+    runtime.dispose()
+
+    expect(runtime.bridge.terminalCount).toBe(0)
+    expect(() => constructed.write('closed')).toThrow('runtime has been disposed')
+    expect(() => created.write('closed')).toThrow('runtime has been disposed')
+    expect(() => new GhosttyTerminal(runtime!, {})).toThrow('runtime has been disposed')
   })
 })
 

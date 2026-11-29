@@ -28,8 +28,8 @@ describe('bulk snapshots', () => {
     const terminal = runtime.createTerminal({ columns: 31, rows: 7 })
     const state = runtime.createRenderState(terminal)
     let handles: number[] = []
-    const bulkRead = runtime.bridge.readRows.bind(runtime.bridge)
-    runtime.bridge.readRows = (...args) => {
+    const bulkRead = runtime.bridgeFunctions.bridge_read_rows
+    runtime.bridgeFunctions.bridge_read_rows = (...args) => {
       handles = args
       return bulkRead(...args)
     }
@@ -101,8 +101,8 @@ describe('bulk snapshots', () => {
     const terminal = runtime.createTerminal({ columns: 4, rows: 2 })
     const state = runtime.createRenderState(terminal)
     let handles: number[] = []
-    const bulkRead = runtime.bridge.readRows.bind(runtime.bridge)
-    runtime.bridge.readRows = (...args) => {
+    const bulkRead = runtime.bridgeFunctions.bridge_read_rows
+    runtime.bridgeFunctions.bridge_read_rows = (...args) => {
       handles = args
       return bulkRead(...args)
     }
@@ -156,8 +156,8 @@ describe('bulk snapshots', () => {
     terminal.write('\x1b[3;1He' + '́'.repeat(60))
     state.update()
     const calls: number[] = []
-    const readRows = runtime.bridge.readRows.bind(runtime.bridge)
-    runtime.bridge.readRows = (...args) => {
+    const readRows = runtime.bridgeFunctions.bridge_read_rows
+    runtime.bridgeFunctions.bridge_read_rows = (...args) => {
       calls.push(1)
       return readRows(...args)
     }

@@ -102,7 +102,7 @@ it('discards a capture when retained extraction fails and retries different outp
   const before = notified
   terminal.write('\r\x1b[2Kabandoned 🧑‍💻')
   state.update()
-  const fail = vi.spyOn(runtime.bridge, 'readRetainedText').mockReturnValue(-1)
+  const fail = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text').mockReturnValue(-1)
   try {
     expect(publish).toThrow()
     expect(observed).toBe(accepted)

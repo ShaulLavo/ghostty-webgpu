@@ -438,7 +438,11 @@ class SharedRenderState {
     this.preparedFor = undefined
     assertGhosttyResult(
       'bridge_acknowledge',
-      this.runtime.bridge.acknowledge(this.state.handle, this.iterator.handle, this.dirtyPointer),
+      this.runtime.bridgeFunctions.bridge_acknowledge(
+        this.state.handle,
+        this.iterator.handle,
+        this.dirtyPointer,
+      ),
     )
     return this.runtime.memory.view.getUint32(this.dirtyPointer, true)
   }

@@ -418,7 +418,7 @@ async function createObservedRendererHarness(
   const snapshots: RendererTextFrameSnapshot[] = []
   let renderState: RenderStateSource | undefined
   let renderer: WebGpuTerminalRenderer | WebGlTerminalRenderer | undefined
-  const retainedRows = vi.spyOn(runtime.bridge, 'readRetainedRows')
+  const retainedRows = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_rows')
   cleanups.push(() => retainedRows.mockRestore())
   let readRowsCalls = () => 0
   let readTextRowsCalls = () => 0

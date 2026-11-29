@@ -138,7 +138,7 @@ describe('review failure boundaries', () => {
     clock.flush()
     const accepted = terminal.visibleLines()
     terminal.onText(() => {})
-    const read = vi.spyOn(runtime.bridge, 'readRetainedText').mockReturnValue(-1)
+    const read = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text').mockReturnValue(-1)
     cleanups.push(() => read.mockRestore())
     terminal.write('\rpending')
     clock.flush()
@@ -198,8 +198,8 @@ describe('review failure boundaries', () => {
     'stages $backend coordinated=$coordinated acceptance through $failure without prior text demand',
     async ({ backend, coordinated, failure }) => {
       const { terminal, session, renderer, clock, errors } = await fixture(backend, coordinated)
-      const retainedText = vi.spyOn(runtime.bridge, 'readRetainedText')
-      const capture = vi.spyOn(runtime.bridge, 'captureRetainedFrame')
+      const retainedText = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
+      const capture = vi.spyOn(runtime.bridgeFunctions, 'bridge_capture_retained_frame')
       cleanups.push(() => {
         retainedText.mockRestore()
         capture.mockRestore()
@@ -268,7 +268,7 @@ describe('review failure boundaries', () => {
     },
   )
 
-  it.each(['captureRetainedFrame', 'readRetainedText'] as const)(
+  it.each(['bridge_capture_retained_frame', 'bridge_read_retained_text'] as const)(
     'reports and recovers %s failure through coordinated WebGPU commits',
     async (operation) => {
       const { terminal, clock, errors } = await fixture('webgpu', true)
@@ -276,7 +276,7 @@ describe('review failure boundaries', () => {
       clock.flush()
       const accepted = terminal.visibleLines()
       terminal.onText(() => {})
-      const capture = vi.spyOn(runtime.bridge, operation).mockReturnValue(-1)
+      const capture = vi.spyOn(runtime.bridgeFunctions, operation).mockReturnValue(-1)
       const escaped: (() => void)[] = []
       const microtask = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((fn) => {
         escaped.push(fn)
@@ -304,7 +304,9 @@ describe('review failure boundaries', () => {
     terminal.write('accepted')
     clock.flush()
     const accepted = terminal.visibleLines()
-    const capture = vi.spyOn(runtime.bridge, 'captureRetainedFrame').mockReturnValue(-1)
+    const capture = vi
+      .spyOn(runtime.bridgeFunctions, 'bridge_capture_retained_frame')
+      .mockReturnValue(-1)
     cleanups.push(() => capture.mockRestore())
     terminal.write('pending')
     for (let attempt = 0; attempt < 6; attempt += 1) clock.flush()

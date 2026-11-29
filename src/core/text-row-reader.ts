@@ -1,6 +1,6 @@
 import { codepointText } from './packed-cells.js'
 import { markPlainTextRow, plainTextRow } from './plain-text-row.js'
-import { SnapshotReader, type ExtractSnapshot } from './snapshot-reader.js'
+import { SnapshotReader } from './snapshot-reader.js'
 import type { GhosttyRuntime } from './runtime.js'
 import type { ReadTextRowsOptions, RenderTextRow, TerminalSize } from './types.js'
 
@@ -269,14 +269,12 @@ export class TextRowReader {
 
   constructor(
     runtime: GhosttyRuntime,
-    extract?: ExtractSnapshot,
-    private readonly ownership: 'packet' | 'row' = 'packet',
+    private readonly source: 'live' | 'retained' = 'live',
   ) {
     this.snapshots = new SnapshotReader(runtime, {
       rowWords,
       cellWords,
-      operation: 'bridge_read_text_rows',
-      extract: extract ?? ((...args) => runtime.bridge.readTextRows(...args)),
+      operation: source === 'live' ? 'bridge_read_text_rows' : 'bridge_read_retained_text',
     })
   }
 
@@ -294,7 +292,7 @@ export class TextRowReader {
       const length = snapshot.cells.length / cellWords
       if (this.asciiBytes.length < length) this.asciiBytes = new Uint8Array(length)
     }
-    if (this.ownership === 'row')
+    if (this.source === 'retained')
       return ownedRows(
         snapshot.rows,
         snapshot.cells,

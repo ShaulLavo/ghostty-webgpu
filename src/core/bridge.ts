@@ -1,15 +1,13 @@
 import {
-  type AbiField,
   type AbiLayout,
   type AbiLayouts,
-  type BridgeWasmExports,
+  type BridgeFunctions,
   ClipboardWriteResult,
-  type GhosttyWasmExports,
   SystemOption,
   TerminalOption,
 } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
-import { type WasmAllocation, WasmMemory, requireLayout } from './memory.js'
+import { type WasmAllocation, type WasmMemory, fieldOffset, requireLayout } from './memory.js'
 import type {
   CustomOscObservation,
   ClipboardRepresentation,
@@ -21,7 +19,7 @@ import type {
 } from './types.js'
 import type { LigatureFinder } from '../render/shared/ligatures/finder.js'
 
-const bridgeNames = [
+const callbackNames = [
   'bridge_write_pty',
   'bridge_bell',
   'bridge_render_hold',
@@ -35,6 +33,29 @@ const bridgeNames = [
   'bridge_unknown_sequence',
 ] as const
 
+const nativeFunctions = {
+  bridge_acknowledge: true,
+  bridge_build_bidi_frame: true,
+  bridge_build_frame: true,
+  bridge_capture_retained_frame: true,
+  bridge_clear_glyphs: true,
+  bridge_create_glyph_index: true,
+  bridge_create_retained_frame: true,
+  bridge_destroy_frame_cache: true,
+  bridge_destroy_glyph_index: true,
+  bridge_destroy_retained_frame: true,
+  bridge_invalidate_glyph_page: true,
+  bridge_patch_frame: true,
+  bridge_read_retained_revisions: true,
+  bridge_read_retained_rows: true,
+  bridge_read_retained_text: true,
+  bridge_read_rows: true,
+  bridge_read_text_rows: true,
+  bridge_register_glyph: true,
+  bridge_retry_deferred_glyphs: true,
+} satisfies Record<keyof BridgeFunctions, true>
+
+const stackBytes = 65536
 const decoder = new TextDecoder()
 
 const defaultDeviceAttributes: DeviceAttributes = {
@@ -52,19 +73,7 @@ const defaultDeviceAttributes: DeviceAttributes = {
   },
 }
 
-interface BridgeIndexes {
-  bridge_render_hold: number
-  bridge_unknown_sequence: number
-  bridge_bell: number
-  bridge_clipboard_write: number
-  bridge_color_scheme: number
-  bridge_decode_png: number
-  bridge_device_attributes: number
-  bridge_size: number
-  bridge_title_changed: number
-  bridge_write_pty: number
-  bridge_xtversion: number
-}
+type BridgeIndexes = Record<(typeof callbackNames)[number], number>
 
 interface CustomOscRegistration {
   readonly canCapture?: () => boolean
@@ -80,24 +89,29 @@ interface TerminalTarget {
   version: WasmAllocation
 }
 
-function requireField(layout: AbiLayout, name: string): AbiField {
-  const field = layout.fields[name]
-  if (field) return field
-  throw createGhosttyError('ghostty_type_json', `Required ABI field is missing: ${name}`)
+function bridgeFunction(exports: WebAssembly.Exports, name: string): Function {
+  const callable = exports[name]
+  if (typeof callable === 'function') return callable
+  throw createGhosttyError('bridge.instantiate', `Bridge export is not callable: ${name}`)
 }
 
-function installBridge(table: WebAssembly.Table, exports: BridgeWasmExports): BridgeIndexes {
-  const first = table.grow(bridgeNames.length)
-  const indexes = {} as BridgeIndexes
-  for (const [offset, name] of bridgeNames.entries()) {
-    const callback = exports[name]
-    if (typeof callback !== 'function') {
-      throw createGhosttyError('bridge.instantiate', `Bridge export is not callable: ${name}`)
-    }
-    table.set(first + offset, callback)
-    indexes[name] = first + offset
+function readNativeFunctions(exports: WebAssembly.Exports): BridgeFunctions {
+  const functions: WebAssembly.Exports = {}
+  for (const name of Object.keys(nativeFunctions)) {
+    functions[name] = bridgeFunction(exports, name)
   }
-  return indexes
+  return functions as WebAssembly.Exports & BridgeFunctions
+}
+
+function installCallbacks(table: WebAssembly.Table, exports: WebAssembly.Exports): BridgeIndexes {
+  const callbacks = callbackNames.map((name) => [name, bridgeFunction(exports, name)] as const)
+  const first = table.grow(callbackNames.length)
+  const entries = callbacks.map(([name, callback], offset) => {
+    const index = first + offset
+    table.set(index, callback)
+    return [name, index] as const
+  })
+  return Object.fromEntries(entries) as BridgeIndexes
 }
 
 export class CallbackBridge {
@@ -105,7 +119,6 @@ export class CallbackBridge {
   private readonly clipboardContentLayout: AbiLayout
   private readonly clipboardWriteReplyLayout: AbiLayout
   private readonly clipboardWriteLayout: AbiLayout
-  private readonly exports: GhosttyWasmExports
   private readonly layouts: AbiLayouts
   private readonly memory: WasmMemory
   private readonly stringLayout: AbiLayout
@@ -115,13 +128,11 @@ export class CallbackBridge {
   private nextLigatureFinder = 1
   private indexes?: BridgeIndexes
   private stackPointer = 0
-  private bridgeExports?: BridgeWasmExports
   private pngDecoder?: (bytes: Uint8Array) => DecodedPng | undefined
 
-  constructor(exports: GhosttyWasmExports, layouts: AbiLayouts) {
-    this.exports = exports
+  private constructor(memory: WasmMemory, layouts: AbiLayouts) {
     this.layouts = layouts
-    this.memory = new WasmMemory(exports)
+    this.memory = memory
     this.clipboardContentLayout = requireLayout(layouts, 'GhosttyClipboardContent')
     this.clipboardWriteReplyLayout = requireLayout(layouts, 'GhosttyClipboardWriteReply')
     this.clipboardWriteLayout = requireLayout(layouts, 'GhosttyClipboardWrite')
@@ -129,7 +140,7 @@ export class CallbackBridge {
     this.sysImageLayout = requireLayout(layouts, 'GhosttySysImage')
     this.imports = {
       env: {
-        ...exports,
+        ...memory.exports,
         bell: (...args: number[]) => this.bell(...args),
         render_hold: (terminal: number, _userdata: number, held: number) =>
           this.targets.get(terminal)?.renderHold(held !== 0),
@@ -154,6 +165,14 @@ export class CallbackBridge {
         xtversion: (...args: number[]) => this.xtversion(...args),
       },
     }
+  }
+
+  static async link(module: WebAssembly.Module, memory: WasmMemory, layouts: AbiLayouts) {
+    const callbacks = new CallbackBridge(memory, layouts)
+    const { exports } = await WebAssembly.instantiate(module, callbacks.imports)
+    const functions = readNativeFunctions(exports)
+    callbacks.install(exports)
+    return { callbacks, functions }
   }
 
   registerLigatureFinder(finder: LigatureFinder): number {
@@ -188,162 +207,26 @@ export class CallbackBridge {
     return this.targets.size
   }
 
-  install(exports: BridgeWasmExports): void {
-    this.stackPointer = this.memory.allocate(65536)
-    exports.__stack_pointer.value = Math.floor((this.stackPointer + 65536) / 16) * 16
-    this.bridgeExports = exports
-    this.indexes = installBridge(this.exports.__indirect_function_table, exports)
-  }
-
-  acknowledge(state: number, iterator: number, count: number): number {
-    return this.bridgeExports!.bridge_acknowledge(state, iterator, count)
-  }
-
-  readRows(
-    state: number,
-    iterator: number,
-    cells: number,
-    mask: number,
-    maskLength: number,
-    dirtyOnly: number,
-    snapshot: number,
-  ): number {
-    return this.bridgeExports!.bridge_read_rows(
-      state,
-      iterator,
-      cells,
-      mask,
-      maskLength,
-      dirtyOnly,
-      snapshot,
-    )
-  }
-
-  readTextRows(
-    state: number,
-    iterator: number,
-    cells: number,
-    mask: number,
-    maskLength: number,
-    dirtyOnly: number,
-    snapshot: number,
-  ): number {
-    return this.bridgeExports!.bridge_read_text_rows(
-      state,
-      iterator,
-      cells,
-      mask,
-      maskLength,
-      dirtyOnly,
-      snapshot,
-    )
-  }
-
-  readRetainedRevisions(frame: number, out: number): void {
-    this.bridgeExports!.bridge_read_retained_revisions(frame, out)
-  }
-
-  createRetainedFrame(columns: number, rows: number): number {
-    return this.bridgeExports!.bridge_create_retained_frame(columns, rows)
-  }
-
-  destroyRetainedFrame(handle: number): void {
-    this.bridgeExports!.bridge_destroy_retained_frame(handle)
-  }
-
-  captureRetainedFrame(
-    handle: number,
-    baseline: number,
-    full: number,
-    state: number,
-    iterator: number,
-    cells: number,
-    tagShift: number,
-    styleShift: number,
-    styleWidth: number,
-    trackText: number,
-  ): number {
-    return this.bridgeExports!.bridge_capture_retained_frame(
-      handle,
-      baseline,
-      full,
-      state,
-      iterator,
-      cells,
-      tagShift,
-      styleShift,
-      styleWidth,
-      trackText,
-    )
-  }
-
-  readRetainedText(...args: Parameters<BridgeWasmExports['bridge_read_retained_text']>): number {
-    return this.bridgeExports!.bridge_read_retained_text(...args)
-  }
-
-  readRetainedRows(...args: Parameters<BridgeWasmExports['bridge_read_retained_rows']>): number {
-    return this.bridgeExports!.bridge_read_retained_rows(...args)
-  }
-
-  buildFrame(
-    state: number,
-    iterator: number,
-    cells: number,
-    mask: number,
-    maskLength: number,
-    dirtyOnly: number,
-    frame: number,
-  ): number {
-    return this.bridgeExports!.bridge_build_frame(
-      state,
-      iterator,
-      cells,
-      mask,
-      maskLength,
-      dirtyOnly,
-      frame,
-    )
-  }
-
-  buildBidiFrame(...args: Parameters<BridgeWasmExports['bridge_build_bidi_frame']>): number {
-    return this.bridgeExports!.bridge_build_bidi_frame(...args)
-  }
-
-  destroyFrameCache(cache: number): void {
-    this.bridgeExports!.bridge_destroy_frame_cache(cache)
-  }
-
-  createGlyphIndex(): number {
-    return this.bridgeExports!.bridge_create_glyph_index()
-  }
-
-  destroyGlyphIndex(index: number): void {
-    this.bridgeExports!.bridge_destroy_glyph_index(index)
-  }
-
-  registerGlyph(key: number, entry: number): void {
-    this.bridgeExports!.bridge_register_glyph(key, entry)
-  }
-
-  clearGlyphs(index: number): void {
-    this.bridgeExports!.bridge_clear_glyphs(index)
-  }
-
-  invalidateGlyphPage(index: number, kind: number, layer: number, generation: number): void {
-    this.bridgeExports!.bridge_invalidate_glyph_page(index, kind, layer, generation)
-  }
-
-  retryDeferredGlyphs(index: number): boolean {
-    return this.bridgeExports!.bridge_retry_deferred_glyphs(index) !== 0
-  }
-
-  /** 0: not patchable, rebuild; 1: patched; 2: the frame's records failed and need a full upload. */
-  patchFrame(frame: number): number {
-    return this.bridgeExports!.bridge_patch_frame(frame)
+  private install(exports: WebAssembly.Exports): void {
+    const stack = exports.__stack_pointer
+    if (!(stack instanceof WebAssembly.Global)) {
+      throw createGhosttyError('bridge.instantiate', 'Bridge export is missing: __stack_pointer')
+    }
+    const pointer = this.memory.allocate(stackBytes)
+    try {
+      stack.value = Math.floor((pointer + stackBytes) / 16) * 16
+      this.indexes = installCallbacks(this.memory.exports.__indirect_function_table, exports)
+    } catch (cause) {
+      this.memory.free(pointer, stackBytes)
+      throw cause
+    }
+    this.stackPointer = pointer
   }
 
   dispose(): void {
-    this.memory.free(this.stackPointer, 65536)
+    if (this.stackPointer === 0) return
+    this.memory.free(this.stackPointer, stackBytes)
+    this.stackPointer = 0
   }
 
   configurePngDecoder(decoder?: (bytes: Uint8Array) => DecodedPng | undefined): void {
@@ -352,7 +235,7 @@ export class CallbackBridge {
     const callback = decoder ? indexes.bridge_decode_png : 0
     assertGhosttyResult(
       'ghostty_sys_set(DECODE_PNG)',
-      this.exports.ghostty_sys_set(SystemOption.DecodePng, callback),
+      this.memory.exports.ghostty_sys_set(SystemOption.DecodePng, callback),
     )
   }
 
@@ -405,11 +288,11 @@ export class CallbackBridge {
       this.memory.view.setUint32(limit, enabled ? 2048 : 0, true)
       assertGhosttyResult(
         'ghostty_terminal_set(UNKNOWN_MAX_BYTES)',
-        this.exports.ghostty_terminal_set(terminal, TerminalOption.UnknownMaxBytes, limit),
+        this.memory.exports.ghostty_terminal_set(terminal, TerminalOption.UnknownMaxBytes, limit),
       )
       assertGhosttyResult(
         'ghostty_terminal_set(UNKNOWN_SEQUENCE)',
-        this.exports.ghostty_terminal_set(
+        this.memory.exports.ghostty_terminal_set(
           terminal,
           TerminalOption.UnknownSequence,
           enabled ? this.requireIndexes().bridge_unknown_sequence : 0,
@@ -496,7 +379,7 @@ export class CallbackBridge {
     for (const [option, callback] of callbacks) {
       assertGhosttyResult(
         `ghostty_terminal_set(${option})`,
-        this.exports.ghostty_terminal_set(terminal, option, callback),
+        this.memory.exports.ghostty_terminal_set(terminal, option, callback),
       )
     }
   }
@@ -548,12 +431,12 @@ export class CallbackBridge {
     const target = this.targets.get(terminal)
     if (!target) return
     this.memory.view.setUint32(
-      out + requireField(this.stringLayout, 'ptr').offset,
+      out + fieldOffset(this.stringLayout, 'ptr'),
       target.version.pointer,
       true,
     )
     this.memory.view.setUint32(
-      out + requireField(this.stringLayout, 'len').offset,
+      out + fieldOffset(this.stringLayout, 'len'),
       target.version.length,
       true,
     )
@@ -579,22 +462,14 @@ export class CallbackBridge {
   }
 
   private writeDecodedImage(allocator: number, out: number, image: DecodedPng): number {
-    const pixels = this.exports.ghostty_alloc(allocator, image.pixels.length)
+    const pixels = this.memory.exports.ghostty_alloc(allocator, image.pixels.length)
     if (pixels === 0) return 0
     this.memory.bytes.set(image.pixels, pixels)
+    this.memory.view.setUint32(out + fieldOffset(this.sysImageLayout, 'width'), image.width, true)
+    this.memory.view.setUint32(out + fieldOffset(this.sysImageLayout, 'height'), image.height, true)
+    this.memory.view.setUint32(out + fieldOffset(this.sysImageLayout, 'data'), pixels, true)
     this.memory.view.setUint32(
-      out + requireField(this.sysImageLayout, 'width').offset,
-      image.width,
-      true,
-    )
-    this.memory.view.setUint32(
-      out + requireField(this.sysImageLayout, 'height').offset,
-      image.height,
-      true,
-    )
-    this.memory.view.setUint32(out + requireField(this.sysImageLayout, 'data').offset, pixels, true)
-    this.memory.view.setUint32(
-      out + requireField(this.sysImageLayout, 'data_len').offset,
+      out + fieldOffset(this.sysImageLayout, 'data_len'),
       image.pixels.length,
       true,
     )
@@ -604,16 +479,16 @@ export class CallbackBridge {
   private readClipboardWrite(pointer: number): ClipboardWrite | undefined {
     if (!this.isReadable(pointer, this.clipboardWriteLayout.size)) return undefined
     const reportedSize = this.memory.view.getUint32(
-      pointer + requireField(this.clipboardWriteLayout, 'size').offset,
+      pointer + fieldOffset(this.clipboardWriteLayout, 'size'),
       true,
     )
     if (reportedSize < this.clipboardWriteLayout.size) return undefined
     const contentsPointer = this.memory.view.getUint32(
-      pointer + requireField(this.clipboardWriteLayout, 'contents').offset,
+      pointer + fieldOffset(this.clipboardWriteLayout, 'contents'),
       true,
     )
     const contentsLength = this.memory.view.getUint32(
-      pointer + requireField(this.clipboardWriteLayout, 'contents_len').offset,
+      pointer + fieldOffset(this.clipboardWriteLayout, 'contents_len'),
       true,
     )
     const contents = this.readClipboardContents(contentsPointer, contentsLength)
@@ -621,7 +496,7 @@ export class CallbackBridge {
     return {
       contents,
       location: this.memory.view.getInt32(
-        pointer + requireField(this.clipboardWriteLayout, 'location').offset,
+        pointer + fieldOffset(this.clipboardWriteLayout, 'location'),
         true,
       ) as ClipboardWrite['location'],
     }
@@ -630,20 +505,20 @@ export class CallbackBridge {
   private replyClipboardWrite(pointer: number, result: ClipboardWriteResult): void {
     if (!this.isReadable(pointer, this.clipboardWriteLayout.size)) return
     const replyIndex = this.memory.view.getUint32(
-      pointer + requireField(this.clipboardWriteLayout, 'reply').offset,
+      pointer + fieldOffset(this.clipboardWriteLayout, 'reply'),
       true,
     )
-    const reply = this.exports.__indirect_function_table.get(replyIndex)
+    const reply = this.memory.exports.__indirect_function_table.get(replyIndex)
     if (typeof reply !== 'function') return
     const response = this.memory.allocate(this.clipboardWriteReplyLayout.size)
     try {
       this.memory.view.setUint32(
-        response + requireField(this.clipboardWriteReplyLayout, 'size').offset,
+        response + fieldOffset(this.clipboardWriteReplyLayout, 'size'),
         this.clipboardWriteReplyLayout.size,
         true,
       )
       this.memory.view.setInt32(
-        response + requireField(this.clipboardWriteReplyLayout, 'result').offset,
+        response + fieldOffset(this.clipboardWriteReplyLayout, 'result'),
         result,
         true,
       )
@@ -670,8 +545,8 @@ export class CallbackBridge {
   }
 
   private readClipboardContent(pointer: number): ClipboardRepresentation | undefined {
-    const mimePointer = pointer + requireField(this.clipboardContentLayout, 'mime').offset
-    const dataPointer = pointer + requireField(this.clipboardContentLayout, 'data').offset
+    const mimePointer = pointer + fieldOffset(this.clipboardContentLayout, 'mime')
+    const dataPointer = pointer + fieldOffset(this.clipboardContentLayout, 'data')
     const mime = this.copyBorrowedString(mimePointer)
     if (!mime) return undefined
     const data = this.copyBorrowedString(dataPointer)
@@ -681,14 +556,8 @@ export class CallbackBridge {
 
   private copyBorrowedString(pointer: number): Uint8Array | undefined {
     if (!this.isReadable(pointer, this.stringLayout.size)) return undefined
-    const data = this.memory.view.getUint32(
-      pointer + requireField(this.stringLayout, 'ptr').offset,
-      true,
-    )
-    const length = this.memory.view.getUint32(
-      pointer + requireField(this.stringLayout, 'len').offset,
-      true,
-    )
+    const data = this.memory.view.getUint32(pointer + fieldOffset(this.stringLayout, 'ptr'), true)
+    const length = this.memory.view.getUint32(pointer + fieldOffset(this.stringLayout, 'len'), true)
     if (length === 0) return new Uint8Array()
     if (!this.isReadable(data, length)) return undefined
     return Uint8Array.from(this.memory.bytes.subarray(data, data + length))
@@ -702,18 +571,10 @@ export class CallbackBridge {
 
   private writeSize(pointer: number, size: TerminalSize): void {
     const layout = requireLayout(this.layouts, 'GhosttySizeReportSize')
-    this.memory.view.setUint16(pointer + requireField(layout, 'rows').offset, size.rows, true)
-    this.memory.view.setUint16(pointer + requireField(layout, 'columns').offset, size.columns, true)
-    this.memory.view.setUint32(
-      pointer + requireField(layout, 'cell_width').offset,
-      size.cellWidth,
-      true,
-    )
-    this.memory.view.setUint32(
-      pointer + requireField(layout, 'cell_height').offset,
-      size.cellHeight,
-      true,
-    )
+    this.memory.view.setUint16(pointer + fieldOffset(layout, 'rows'), size.rows, true)
+    this.memory.view.setUint16(pointer + fieldOffset(layout, 'columns'), size.columns, true)
+    this.memory.view.setUint32(pointer + fieldOffset(layout, 'cell_width'), size.cellWidth, true)
+    this.memory.view.setUint32(pointer + fieldOffset(layout, 'cell_height'), size.cellHeight, true)
   }
 
   private writeDeviceAttributes(pointer: number, attributes: DeviceAttributes): void {
@@ -721,42 +582,42 @@ export class CallbackBridge {
     const primaryLayout = requireLayout(this.layouts, 'GhosttyDeviceAttributesPrimary')
     const secondaryLayout = requireLayout(this.layouts, 'GhosttyDeviceAttributesSecondary')
     const tertiaryLayout = requireLayout(this.layouts, 'GhosttyDeviceAttributesTertiary')
-    const primary = pointer + requireField(root, 'primary').offset
-    const secondary = pointer + requireField(root, 'secondary').offset
-    const tertiary = pointer + requireField(root, 'tertiary').offset
+    const primary = pointer + fieldOffset(root, 'primary')
+    const secondary = pointer + fieldOffset(root, 'secondary')
+    const tertiary = pointer + fieldOffset(root, 'tertiary')
     const features = attributes.primary.features.slice(0, 64)
 
     this.memory.view.setUint16(
-      primary + requireField(primaryLayout, 'conformance_level').offset,
+      primary + fieldOffset(primaryLayout, 'conformance_level'),
       attributes.primary.conformanceLevel,
       true,
     )
-    const featurePointer = primary + requireField(primaryLayout, 'features').offset
+    const featurePointer = primary + fieldOffset(primaryLayout, 'features')
     for (const [index, feature] of features.entries()) {
       this.memory.view.setUint16(featurePointer + index * 2, feature, true)
     }
     this.memory.view.setUint32(
-      primary + requireField(primaryLayout, 'num_features').offset,
+      primary + fieldOffset(primaryLayout, 'num_features'),
       features.length,
       true,
     )
     this.memory.view.setUint16(
-      secondary + requireField(secondaryLayout, 'device_type').offset,
+      secondary + fieldOffset(secondaryLayout, 'device_type'),
       attributes.secondary.deviceType,
       true,
     )
     this.memory.view.setUint16(
-      secondary + requireField(secondaryLayout, 'firmware_version').offset,
+      secondary + fieldOffset(secondaryLayout, 'firmware_version'),
       attributes.secondary.firmwareVersion,
       true,
     )
     this.memory.view.setUint16(
-      secondary + requireField(secondaryLayout, 'rom_cartridge').offset,
+      secondary + fieldOffset(secondaryLayout, 'rom_cartridge'),
       attributes.secondary.romCartridge,
       true,
     )
     this.memory.view.setUint32(
-      tertiary + requireField(tertiaryLayout, 'unit_id').offset,
+      tertiary + fieldOffset(tertiaryLayout, 'unit_id'),
       attributes.tertiary.unitId,
       true,
     )
