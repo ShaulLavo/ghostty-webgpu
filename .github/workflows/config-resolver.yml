@@ -640,7 +640,7 @@ jobs:
             echo 'release rebuild archive digest changed' >&2
             exit 1
           fi
-          producer_result="$(cd package-source && bun scripts/create-release-provenance.ts \
+          producer_result="$(cd package-source && bun scripts/release-candidate/create-release-provenance.ts \
             --rebuild \
             --run-id "$NATIVE_RUN_ID" \
             --run-attempt "$NATIVE_RUN_ATTEMPT" \
@@ -794,7 +794,7 @@ jobs:
         working-directory: package-source
         run: |
           set -euo pipefail
-          pack_result="$(bun scripts/create-release-candidate.ts \
+          pack_result="$(bun scripts/release-candidate/create-release-candidate.ts \
             --pack \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
@@ -1019,7 +1019,7 @@ jobs:
         run: |
           set -euo pipefail
           smoke_provenance="$RELEASE_SMOKE_ROOT/smoke-provenance.json"
-          producer_result="$(bun scripts/create-release-provenance.ts \
+          producer_result="$(bun scripts/release-candidate/create-release-provenance.ts \
             --smoke \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
@@ -1204,7 +1204,7 @@ jobs:
             echo 'release finalizer output root already exists' >&2
             exit 1
           fi
-          finalize_result="$(bun scripts/create-release-candidate.ts \
+          finalize_result="$(bun scripts/release-candidate/create-release-candidate.ts \
             --finalize \
             --run-id "$GITHUB_RUN_ID" \
             --run-attempt "$GITHUB_RUN_ATTEMPT" \
@@ -1226,7 +1226,7 @@ jobs:
             echo 'release finalizer output shape is invalid' >&2
             exit 1
           fi
-          verify_result="$(bun scripts/create-release-candidate.ts \
+          verify_result="$(bun scripts/release-candidate/create-release-candidate.ts \
             --verify \
             --tarball "$final_tarball" \
             --identity "$final_identity" \

@@ -51,7 +51,7 @@ afterEach(() => {
 function buildZig(output: string, scalar: boolean): void {
   execFileSync(
     'bun',
-    [resolve(root, 'scripts/build-canvas-compose.ts'), '--output', output].concat(
+    [resolve(root, 'scripts/wasm/build-canvas-compose.ts'), '--output', output].concat(
       scalar ? ['--scalar'] : [],
     ),
   )

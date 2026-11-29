@@ -31,7 +31,7 @@ patch applies through Bun's normal patched dependency mechanism. Do not overlay 
 SDK, patch Waffle, or replace the installed package. The published archive already contains
 the Node framework host and browser bootstrap.
 
-The release identity in `scripts/ios-browser-dependency.ts` records the public URL, source,
+The release identity in `scripts/ios-browser/ios-browser-dependency.ts` records the public URL, source,
 byte count, SHA-256, SHA-512 integrity, and host interface. The discovered source tests require
 the installed version and host interface, matching manifest and lock, one Vitest browser
 resolution, and browser-only page imports.
@@ -45,7 +45,7 @@ be free. The fixture uses strict ports and no automatic fallback.
 ```sh
 GHOSTTY_REPORTING_EVIDENCE="$EVIDENCE" STORAGE_SCRATCH_ROOT="$SCRATCH" TMPDIR="$SHORT_TMP" \
   bun /work/heavy-runner/current/run.js --host local --class browser reporting-installed -- \
-  node scripts/ios-browser-reporting-installed.ts
+  node scripts/ios-browser/reporting/ios-browser-reporting-installed.ts
 ```
 
 The default includes exactly `scripts/ios-browser-reporting.synthetic.browser.test.ts` and
@@ -74,7 +74,7 @@ Append `--malformed` for the same three original-dispatch controls after the act
 ACK is corrupted. This uses the SDK's unchanged retry budget and retains the original encoded
 retry bodies. No reporting failure is relabeled as an ordinary task failure.
 
-The separate `scripts/ios-browser-reporting-host.test.ts` CPU control holds an actual
+The separate `scripts/ios-browser/reporting/ios-browser-reporting-host.test.ts` CPU control holds an actual
 registered host provider callback. A bounded heartbeat failure reaches the actual collector
 and starts containment while that callback remains held. Scratch stays present until the
 callback settles. It is host callback ownership evidence, not a browser lifecycle substitute.
@@ -82,7 +82,7 @@ It uses explicit port 19764 and no driver session.
 
 ```sh
 bun /work/heavy-runner/current/run.js --host local --class light reporting-unit -- \
-  bunx --no-install vitest run scripts/ios-browser-reporting.test.ts scripts/ios-browser-reporting-source.test.ts scripts/ios-browser-records.test.ts scripts/ios-browser-reporting-host.test.ts
+  bunx --no-install vitest run scripts/ios-browser/reporting/ios-browser-reporting.test.ts scripts/ios-browser/reporting/ios-browser-reporting-source.test.ts scripts/ios-browser/ios-browser-records.test.ts scripts/ios-browser/reporting/ios-browser-reporting-host.test.ts
 ```
 
 The unit accessor double tests bridge containment only. The small child realms inside the

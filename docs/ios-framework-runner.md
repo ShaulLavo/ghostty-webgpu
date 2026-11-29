@@ -21,7 +21,7 @@ The other supported stages are `viewport`, the complete five-case saved-viewport
 The equivalent explicit source command is:
 
 ```sh
-node scripts/ios-browser-launch.ts --stage viewport --udid "$SIMULATOR_UUID" --result "$RESULT_DIRECTORY/viewport.json"
+node scripts/ios-browser/ios-browser-launch.ts --stage viewport --udid "$SIMULATOR_UUID" --result "$RESULT_DIRECTORY/viewport.json"
 ```
 
 A sound selected-file run exits **4**, including when every selected case passes. Capture that status explicitly in shell automation. Infrastructure or cleanup failure exits 2. Invalid preconditions exit 3. The result preserves ordinary test failure independently, and `rootBrowserSuiteComplete` always remains false. No current root denominator is inferred from historical inventories.
@@ -29,7 +29,7 @@ A sound selected-file run exits **4**, including when every selected case passes
 The read-only verifier checks a recorded result and its separate launcher receipt:
 
 ```sh
-node scripts/ios-browser-verify.ts viewport "$RESULT_DIRECTORY/viewport.json"
+node scripts/ios-browser/ios-browser-verify.ts viewport "$RESULT_DIRECTORY/viewport.json"
 ```
 
 Verifier exit 0 means that the recorded partial-file check passed. It does not change the run's exit 4 or establish whole-root acceptance.
@@ -44,7 +44,7 @@ Ordinary `bun run test:browser` still uses Playwright, the existing browser sele
 
 ## Interpret the tests
 
-The discovered `scripts/ios-browser*.test.ts` tests include public installed-package contracts, no-browser SDK plus Vite and WebSocket controls, real Chromium with a labelled observation double, ordinary desktop input, process joining, and read-only result guards. The observation double proves Ghostty lifecycle ordering and RPC behavior. It does not prove Waffle document binding or native retirement.
+The discovered `scripts/ios-browser/**/*.test.ts` tests include public installed-package contracts, no-browser SDK plus Vite and WebSocket controls, real Chromium with a labelled observation double, ordinary desktop input, process joining, and read-only result guards. The observation double proves Ghostty lifecycle ordering and RPC behavior. It does not prove Waffle document binding or native retirement.
 
 Historical native synthetic, viewport, and bulk-snapshot results used unpublished archive 06. They are not native runs of release 0.0.111. Their unknown SDK session-context warning remains unresolved evidence, not a claim of zero unsupported Safari HTTP. This supported dependency adoption does not add native or whole-root qualification, exclusions, skips, or relaxed clocks.
 
@@ -220,8 +220,8 @@ previous-frame reads and reentrant writes. Original clocks and cleanup remain
 unchanged. These image reads are not provider screenshots.
 
 ```sh
-node scripts/ios-browser-launch.ts --stage canvas-image --udid "$SIMULATOR_UUID" --result "$NEW_ABSOLUTE_RESULT_JSON"
-node scripts/ios-browser-verify.ts canvas-image "$NEW_ABSOLUTE_RESULT_JSON"
+node scripts/ios-browser/ios-browser-launch.ts --stage canvas-image --udid "$SIMULATOR_UUID" --result "$NEW_ABSOLUTE_RESULT_JSON"
+node scripts/ios-browser/ios-browser-verify.ts canvas-image "$NEW_ABSOLUTE_RESULT_JSON"
 ```
 
 Native execution belongs to the parent after review, CI, merge and fresh intake.
@@ -236,8 +236,8 @@ DOM fixture options remain uncalled. Source-image subscription is not a provider
 screenshot. This preparation adds no native or whole-root completion credit.
 
 ```bash
-node scripts/ios-browser-launch.ts --stage displayed-frame-boundaries --udid "$SIMULATOR_UUID" --result "$NEW_ABSOLUTE_RESULT_JSON"
-node scripts/ios-browser-verify.ts displayed-frame-boundaries "$NEW_ABSOLUTE_RESULT_JSON"
+node scripts/ios-browser/ios-browser-launch.ts --stage displayed-frame-boundaries --udid "$SIMULATOR_UUID" --result "$NEW_ABSOLUTE_RESULT_JSON"
+node scripts/ios-browser/ios-browser-verify.ts displayed-frame-boundaries "$NEW_ABSOLUTE_RESULT_JSON"
 ```
 
 ## GPU texture arrays

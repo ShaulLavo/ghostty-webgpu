@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { nativeStage } from '../../ios-browser-stages.ts'
+import { nativeStage } from '../../ios-browser/ios-browser-stages.ts'
 import type { CaptureOptions } from './official-screenshot.ts'
 
 const element = { selector: '#source-capture-contract', locator: 'source-capture-contract' }

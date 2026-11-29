@@ -26,8 +26,8 @@ Use Python with `fonttools==4.66.1`. Download the release asset above, then run
 these commands from the repository root:
 
 ```sh
-python3 scripts/subset-canvas-zwj-font.py /path/to/Twemoji.Mozilla.ttf
-python3 scripts/subset-canvas-zwj-font.py /path/to/Twemoji.Mozilla.ttf --check
+python3 scripts/fonts/subset-canvas-zwj-font.py /path/to/Twemoji.Mozilla.ttf
+python3 scripts/fonts/subset-canvas-zwj-font.py /path/to/Twemoji.Mozilla.ttf --check
 ```
 
 The generator rejects other source bytes or FontTools versions. It disables the

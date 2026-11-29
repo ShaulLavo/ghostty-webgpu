@@ -1,6 +1,6 @@
 # November 2026 comparison data
 
-`results.json` holds every number in the November section of [benchmarks.md](../../benchmarks.md). `scripts/benchmark-report-2026-11.ts` turns it into that section; `../mac-m1-2026-10-10/report.mjs` calls it and writes the whole page. Regenerate and check, from the repository root:
+`results.json` holds every number in the November section of [benchmarks.md](../../benchmarks.md). `scripts/performance/benchmark-report-2026-11.ts` turns it into that section; `../mac-m1-2026-10-10/report.mjs` calls it and writes the whole page. Regenerate and check, from the repository root:
 
 ```sh
 node docs/benchmarks/mac-m1-2026-10-10/report.mjs

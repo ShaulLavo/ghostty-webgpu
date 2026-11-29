@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
-import { createLinkLineSnapshot as reference } from '../../../scripts/link-map-reference.js'
+import { createLinkLineSnapshot as reference } from '../../../scripts/performance/link-map-reference.js'
 import { createLinkLineSnapshot, type LinkCell } from '../links.js'
 
 function seededRows(): LinkCell[][] {
@@ -46,7 +46,7 @@ describe('link boundary maps', () => {
 
   it('bounds mapper work by cells plus UTF-16 text, not their product', () => {
     const output: unknown = JSON.parse(
-      execFileSync('bun', ['scripts/link-map-benchmark.ts'], { encoding: 'utf8' }),
+      execFileSync('bun', ['scripts/performance/link-map-benchmark.ts'], { encoding: 'utf8' }),
     )
     expect(output).toMatchObject({ equalOutput: true })
     if (

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createVitest } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
 import { createBrowserTestConfig } from '../../../vitest.browser.config.ts'
-import { frameworkEndReporter } from '../../../scripts/ios-browser-report.ts'
+import { frameworkEndReporter } from '../../ios-browser/ios-browser-report.ts'
 
 const report = process.env.GHOSTTY_FRAMEWORK_REPORT
 assert.ok(report)

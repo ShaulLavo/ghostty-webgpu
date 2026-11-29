@@ -3,7 +3,7 @@ import { createVitest, type BrowserCommandContext, type TestProject } from 'vite
 import { webdriverio } from '@vitest/browser-webdriverio'
 import { fileURLToPath } from 'node:url'
 import { createBrowserTestConfig } from '../../../vitest.browser.config.ts'
-import type {} from '../../ios-browser.ts'
+import type {} from '../../ios-browser/ios-browser.ts'
 
 export type CaptureOptions = Parameters<
   import('vitest/internal/browser').BrowserCommands['__vitest_takeScreenshot']

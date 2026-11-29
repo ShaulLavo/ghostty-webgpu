@@ -77,7 +77,7 @@ It reads the last rendered frame and returns strings for that frame's visible ro
 
 ## CPU copy-cost probe
 
-After building, run `bun scripts/selection-copy-probe.ts <output.json> [baseline.json]` from the package directory.
+After building, run `bun scripts/performance/selection-copy-probe.ts <output.json> [baseline.json]` from the package directory.
 The probe launches headless Chromium, writes deterministic 80-column rows into a 24-row grid, and asserts exactly 1,025 and 50,001 retained rows.
 The small fixture uses the normal native byte limit; the large fixture removes that limit through a NULL option pointer and asserts `NoValue` from its getter.
 It warms each path and records three public-then-native paired selection reads plus capped history reads.

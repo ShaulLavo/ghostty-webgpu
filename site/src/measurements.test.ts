@@ -123,7 +123,7 @@ test('refreshes the overview WebGL table without replacing product copy', () => 
       copyFileSync(fileURLToPath(new URL(file, source)), path.join(reportDirectory, file))
     for (const file of [
       'docs/benchmarks/2026-11-24/results.json',
-      'scripts/benchmark-report-2026-11.ts',
+      'scripts/performance/benchmark-report-2026-11.ts',
     ]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true })
       copyFileSync(
