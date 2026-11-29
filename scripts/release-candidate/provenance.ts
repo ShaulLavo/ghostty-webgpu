@@ -354,7 +354,7 @@ function runExactPackageSmoke(
 ): void {
   const result = runner(
     'bun',
-    [join(repositoryRoot, 'scripts/package-smoke.ts'), '--tarball', tarballPath],
+    [join(repositoryRoot, 'scripts/release/package-smoke.ts'), '--tarball', tarballPath],
     repositoryRoot,
   )
   const expected = Buffer.from(`Verified packed consumer ${provisional.tarball.sha256}\n`)

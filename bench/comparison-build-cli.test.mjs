@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { sha256 } from './comparison-build.ts'
-import { verifyHash } from '../scripts/comparison-guards.mjs'
+import { verifyHash } from '../scripts/comparison/comparison-guards.mjs'
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -26,14 +26,12 @@ async function fixture(context, run) {
   const root = join(repository, 'ghostty-webgpu')
   const git = (args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim()
   try {
-    await mkdir(join(root, 'scripts'), { recursive: true })
     await mkdir(join(root, 'bench/fixtures'), { recursive: true })
     await mkdir(join(root, 'src/core'), { recursive: true })
     await cp(join(packageRoot, 'src/core/assets.ts'), join(root, 'src/core/assets.ts'))
-    for (const name of await readdir(join(packageRoot, 'scripts'))) {
-      if (name.startsWith('comparison') || name === 'build-comparison.ts')
-        await cp(join(packageRoot, 'scripts', name), join(root, 'scripts', name))
-    }
+    await cp(join(packageRoot, 'scripts/comparison'), join(root, 'scripts/comparison'), {
+      recursive: true,
+    })
     for (const name of ['comparison-build.ts', 'comparison-fixtures.ts'])
       await cp(join(packageRoot, 'bench', name), join(root, 'bench', name))
     await cp(
@@ -71,7 +69,7 @@ async function fixture(context, run) {
     const build = (output, args = []) =>
       spawnSync(
         process.execPath,
-        [join(root, 'scripts/build-comparison.ts'), output].concat(args),
+        [join(root, 'scripts/comparison/build-comparison.ts'), output].concat(args),
         {
           cwd: root,
           encoding: 'utf8',

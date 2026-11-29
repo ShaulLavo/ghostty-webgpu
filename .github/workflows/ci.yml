@@ -89,7 +89,7 @@ jobs:
           finished_ms="$(date +%s%3N)"
           echo "JavaScript dependency setup duration_ms=$((finished_ms - started_ms))"
       - name: Check browser CI coverage and required gates
-        run: bun test scripts/ci-workflow.test.ts
+        run: bun test scripts/browser/ci-workflow.test.ts
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: '0.16.0'
@@ -137,7 +137,7 @@ jobs:
           set -euo pipefail
           state="$(bun scripts/verify-config-resolver-artifacts.ts --state either)"
           case "$state" in
-            assembled) bun scripts/package-smoke.ts --tarball "$PWD/.artifacts/ghostty-webgpu.tgz" ;;
+            assembled) bun scripts/release/package-smoke.ts --tarball "$PWD/.artifacts/ghostty-webgpu.tgz" ;;
             bootstrap) echo 'Native resolver is source-only; browser package checks passed.' ;;
             *) echo 'Invalid native resolver state' >&2; exit 1 ;;
           esac
@@ -166,7 +166,7 @@ jobs:
         run: echo 'Browser checks report for every ready PR; browser inputs did not change.'
       - name: Browser tests
         if: github.event_name != 'pull_request' || steps.paths.outputs.code == 'true'
-        run: bun scripts/browser-shard.ts --shard=1/1 --slices=6 --workers=3
+        run: bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -223,7 +223,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_COMMIT: ${{ github.sha }}
-        run: bun scripts/release.ts validate packages "$RELEASE_TAG" "$RELEASE_COMMIT"
+        run: bun scripts/release/release.ts validate packages "$RELEASE_TAG" "$RELEASE_COMMIT"
       - name: Publish tested packages as a GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

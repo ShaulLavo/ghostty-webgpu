@@ -2,9 +2,9 @@ import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { presentationLatency } from '../../scripts/comparison-latency.mjs'
-import { renderedFrame } from '../../scripts/comparison-render.mjs'
-import { quantile } from '../../scripts/comparison-report.mjs'
+import { presentationLatency } from '../../scripts/comparison/comparison-latency.mjs'
+import { renderedFrame } from '../../scripts/comparison/comparison-render.mjs'
+import { quantile } from '../../scripts/comparison/comparison-report.mjs'
 
 const directory = resolve(process.argv[2] ?? '')
 assert(directory, 'Pass a C5 output directory')

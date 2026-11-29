@@ -11,7 +11,7 @@ import { ReleaseCandidateError, validateCanonicalSemver, validateHead } from './
 
 const MAX_COMMAND_OUTPUT = 16 * 1024 * 1024
 const VERIFIER_DEPENDENCIES = [
-  'scripts/create-release-candidate.ts',
+  'scripts/release-candidate/create-release-candidate.ts',
   'scripts/config-resolver-native/canonical.ts',
   'scripts/config-resolver-native/constants.ts',
   'scripts/config-resolver-native/contract.ts',

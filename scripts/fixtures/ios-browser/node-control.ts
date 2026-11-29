@@ -3,7 +3,7 @@ import 'vitest/node'
 import '@vitest/browser-webdriverio'
 import 'webdriverio'
 import '../../../vitest.browser.config.ts'
-import { runFrameworkNode } from '../../ios-browser-node.ts'
+import { runFrameworkNode } from '../../ios-browser/ios-browser-node.ts'
 
 await runFrameworkNode(async () => {
   const target = process.argv[2]

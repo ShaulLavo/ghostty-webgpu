@@ -3,8 +3,8 @@
 Build both bundles with the same benchmark checkout and select the measured runtime independently.
 
 ```sh
-bun scripts/build-comparison.ts <baseline-bundle> --runtime-ref <baseline-ref>
-bun scripts/build-comparison.ts <treatment-bundle>
+bun scripts/comparison/build-comparison.ts <baseline-bundle> --runtime-ref <baseline-ref>
+bun scripts/comparison/build-comparison.ts <treatment-bundle>
 ```
 
 `--runtime-ref` resolves a commit once. The builder archives one runtime snapshot from that commit containing `src/`, `bridge.wasm`, `ghostty-vt.wasm` and `package.json`. Runtime imports resolve into the archive. The bundle copies `bridge.wasm` and `native.wasm` from the archive and reads the library version from its package metadata. The archive stays alive through asset copying and manifest generation, then is removed even if the build fails.

@@ -37,7 +37,7 @@ Prefer material improvements with little additional state or complexity. Keep a 
 5. Run the narrowest existing correctness or benchmark check first. Use a small schema/mechanics screen when the existing procedure calls for one. Record `screen`, the command, owned job/process IDs, output path, and window ID before launch. Preserve stdout, stderr, exit code, partial output, and cleanup evidence, including failed admission.
 6. Evaluate with the existing analyzer. A promising own-control screen advances to `qualify` and the existing required direct comparisons and broader correctness/workload checks. It is not a shipping win. Do not repeat a completed valid screen to seek a better ratio.
 
-Use `scripts/build-comparison.ts --runtime-ref` for baseline runtime selection where the existing comparison procedure applies. Build both arms with the same pinned benchmark driver. Reuse sealed local capsules for specialized Canvas, ownership, or presentation studies. The generic runner's defaults cannot replace a newer authoritative counterpart policy or a specialized endpoint.
+Use `scripts/comparison/build-comparison.ts --runtime-ref` for baseline runtime selection where the existing comparison procedure applies. Build both arms with the same pinned benchmark driver. Reuse sealed local capsules for specialized Canvas, ownership, or presentation studies. The generic runner's defaults cannot replace a newer authoritative counterpart policy or a specialized endpoint.
 
 Headed hardware, quiet admission, AC/load/backend guards, native process accounting, balanced same-session pairs, cleanup, and immutable failed windows retain their existing meaning. Linux headless or software rendering qualifies only the scopes explicitly allowed by the current procedure. CPU or latency work on another host uses that host's resource owner. Never weaken guards to fit a research budget.
 
@@ -84,8 +84,8 @@ Keep continuation state in `autoresearch-checkpoint.json` inside the existing re
 Use the helper from the repository root:
 
 ```sh
-node scripts/autoresearch-checkpoint.mjs read "$checkpoint"
-node scripts/autoresearch-checkpoint.mjs write "$checkpoint" new "$input"
+node scripts/research/autoresearch-checkpoint.mjs read "$checkpoint"
+node scripts/research/autoresearch-checkpoint.mjs write "$checkpoint" new "$input"
 # Subsequent writes use the sha256 returned by read, in place of new.
 ```
 
@@ -131,5 +131,5 @@ This loop adapts [Karpathy's program.md at 228791f](https://github.com/karpathy/
 The [setup proof](autoresearch-setup.md) records the bounded dry run. Run the checkpoint regression check with:
 
 ```sh
-node --test scripts/autoresearch-checkpoint.test.mjs
+node --test scripts/research/autoresearch-checkpoint.test.mjs
 ```

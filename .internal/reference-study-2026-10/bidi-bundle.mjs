@@ -1,7 +1,7 @@
 import { mkdtemp, rm, symlink } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { resolve, join } from 'node:path'
-import { bundleGraph } from '../../scripts/bundle-graph.mjs'
+import { bundleGraph } from '../../scripts/build/bundle-graph.mjs'
 import { gzipSync } from 'node:zlib'
 
 function command(name, args, input) {

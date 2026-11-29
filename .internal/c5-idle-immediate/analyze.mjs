@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve, join } from 'node:path'
-import { quantile } from '../../scripts/comparison-report.mjs'
+import { quantile } from '../../scripts/comparison/comparison-report.mjs'
 
 const directory = resolve(process.argv[2] ?? '')
 const report = JSON.parse(await readFile(join(directory, 'c5-results.json'), 'utf8'))
