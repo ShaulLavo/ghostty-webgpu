@@ -13,8 +13,7 @@ import type { ZigFrameOptions } from '../zig-frame.js'
 import { createRuntimeWithExports } from './runtime-fixture.js'
 import { fixtureGlyphs } from './zig-frame-fixtures.js'
 
-// The bridge from main before the plain-cell cache (sha256 42c56087…). Delete this suite and
-// the fixture when the bridge ABI changes; until then every frame must match it byte for byte.
+// The bridge from main before the plain-cell cache (sha256 42c56087…).
 const previousBridge = new URL('./fixtures/bridge-before-plain-cells.wasm', import.meta.url)
 const wasm = new URL('../../../ghostty-vt.wasm', import.meta.url)
 
@@ -31,6 +30,10 @@ async function runtimeFor(bridge: 'previous' | 'current'): Promise<GhosttyRuntim
           'bridge_build_frame',
           (exports) => ({
             ...exports,
+            bridge_pwd_changed: exports.bridge_title_changed!,
+            bridge_pwd_suffix_is_empty() {
+              throw new Error('The reference bridge has no working-directory export')
+            },
             bridge_patch_frame() {
               throw new Error('The reference bridge has no frame patch export')
             },

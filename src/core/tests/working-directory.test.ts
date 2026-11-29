@@ -1,0 +1,138 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { GhosttyRuntime } from '../runtime.js'
+import type { TerminalOptions } from '../types.js'
+
+const first = { source: 'osc7', uri: 'file://Remote.Example/a%20b/%ff' }
+const second = { source: 'osc7', uri: 'file:///other' }
+const osc7 = (uri: string) => `\x1b]7;${uri}\x07`
+
+let runtime: GhosttyRuntime | undefined
+
+afterEach(() => {
+  runtime?.dispose()
+  runtime = undefined
+})
+
+async function createTerminal(options: TerminalOptions = {}) {
+  runtime = await GhosttyRuntime.create()
+  return runtime.createTerminal({ columns: 16, rows: 3, ...options })
+}
+
+describe('working-directory provenance', () => {
+  it('keeps the exact OSC 7 URI and confirms split headers, payloads, and ST', async () => {
+    const terminal = await createTerminal()
+    expect(terminal.workingDirectory).toBeUndefined()
+    const bytes = new TextEncoder().encode(`\x1b]7;${first.uri}\x1b`)
+    for (const byte of bytes) terminal.write(Uint8Array.of(byte))
+    expect(terminal.workingDirectory).toBeUndefined()
+    terminal.write('\\some.txt')
+    expect(terminal.workingDirectory).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    expect(terminal.readLines(0, 1)[0]?.text).toBe('some.txt')
+  })
+
+  it('records multiple reports in one write at exact physical-cell boundaries', async () => {
+    const terminal = await createTerminal()
+    terminal.write(`old ${osc7(first.uri)}one.txt ${osc7(second.uri)}two`)
+    const snapshot = terminal.workingDirectoryLookup()
+    expect(snapshot({ x: 3, y: 0 })).toBeUndefined()
+    expect(snapshot({ x: 4, y: 0 })).toEqual(first)
+    expect(snapshot({ x: 11, y: 0 })).toEqual(first)
+    expect(snapshot({ x: 12, y: 0 })).toEqual(second)
+    expect(snapshot({ x: 16, y: 0 })).toBeUndefined()
+    expect(snapshot({ x: -1, y: 0 })).toBeUndefined()
+    expect(snapshot({ x: 0.5, y: 0 })).toBeUndefined()
+    expect(snapshot({ x: 0, y: 3 })).toBeUndefined()
+    terminal.reset()
+    expect(terminal.workingDirectory).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 12, y: 0 })).toBeUndefined()
+    expect(snapshot({ x: 12, y: 0 })).toEqual(second)
+  })
+
+  it('places a report at the next physical row when wrapping is pending', async () => {
+    const terminal = await createTerminal({ columns: 5 })
+    terminal.write(`${osc7(first.uri)}界abc${osc7(second.uri)}two`)
+    expect(terminal.readLines(0, 2).map(({ text }) => text)).toEqual(['界abc', 'two'])
+    expect(terminal.workingDirectoryAt({ x: 1, y: 0 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 4, y: 0 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toEqual(second)
+  })
+
+  it('keeps historical coordinates across scrolling and forgets pruned anchors', async () => {
+    const terminal = await createTerminal({ rows: 2 })
+    terminal.write(`pre\r\n${osc7(first.uri)}one\r\n${osc7(second.uri)}two\r\nthree`)
+    expect(terminal.scrollbackLength).toBe(2)
+    terminal.scrollToTop()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 2 })).toEqual(second)
+    terminal.write('\x1b[3J')
+    expect(terminal.scrollbackLength).toBe(0)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(second)
+    terminal.write(`\r\nfour\r\n\x1b[3J`)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    expect(terminal.workingDirectory).toEqual(second)
+  })
+
+  it('keeps the current PWD and discards positions after width reflow or visual clear', async () => {
+    const terminal = await createTerminal({ columns: 8 })
+    terminal.write(`${osc7(first.uri)}some.txt`)
+    terminal.resize({ columns: 4 })
+    expect(terminal.workingDirectory).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    terminal.clear()
+    expect(terminal.workingDirectory).toEqual(first)
+    terminal.write(`${osc7(first.uri)}new`)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    terminal.clear()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    terminal.write(`\x1bc${osc7(first.uri)}fresh`)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    terminal.write('\x1bc')
+    expect(terminal.workingDirectory).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+  })
+
+  it('reports the latest directory in the alternate screen and forgets an ambiguous primary tail', async () => {
+    const terminal = await createTerminal()
+    terminal.write(`${osc7(first.uri)}one\r\n${osc7(second.uri)}two\r\n`)
+    terminal.write('\x1b[?1049h')
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    terminal.write(`\x1b[H${osc7(first.uri)}alternate`)
+    expect(terminal.workingDirectory).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+    terminal.write('\x1b[?1049l')
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toBeUndefined()
+    expect(terminal.workingDirectory).toEqual(first)
+  })
+
+  it('leaves existing text beyond a backward report boundary unknown', async () => {
+    const terminal = await createTerminal()
+    terminal.write(`${osc7(first.uri)}existing\r\nother\x1b[1;4H${osc7(second.uri)}`)
+    expect(terminal.workingDirectory).toEqual(second)
+    expect(terminal.workingDirectoryAt({ x: 2, y: 0 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 3, y: 0 })).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toBeUndefined()
+  })
+
+  it.each([
+    osc7(''),
+    osc7('file://host/invalid%2'),
+    osc7('file://host/a%00'),
+    osc7('file://host/relative?query'),
+    osc7('file://user@host/secret'),
+    osc7('file://host/embedded\x00control'),
+    osc7(`file://host/${'a'.repeat(4096)}`),
+    `\x1b]7;${second.uri}\x1b[0m`,
+    `\x1b]9;9;${second.uri}\x07`,
+    `\x1b]9;9;${first.uri}\x07`,
+    `\x1b]1337;CurrentDir=${second.uri}\x1b\\`,
+  ])('leaves unverifiable or malformed reports unknown (%#)', async (report) => {
+    const terminal = await createTerminal()
+    terminal.write(`${osc7(first.uri)}known\r\n${report}unknown`)
+    expect(terminal.workingDirectory).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toBeUndefined()
+  })
+})

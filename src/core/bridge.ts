@@ -29,6 +29,7 @@ const callbackNames = [
   'bridge_size',
   'bridge_xtversion',
   'bridge_title_changed',
+  'bridge_pwd_changed',
   'bridge_decode_png',
   'bridge_unknown_sequence',
 ] as const
@@ -46,6 +47,7 @@ const nativeFunctions = {
   bridge_destroy_retained_frame: true,
   bridge_invalidate_glyph_page: true,
   bridge_patch_frame: true,
+  bridge_pwd_suffix_is_empty: true,
   bridge_read_retained_revisions: true,
   bridge_read_retained_rows: true,
   bridge_read_retained_text: true,
@@ -83,6 +85,7 @@ interface CustomOscRegistration {
 
 interface TerminalTarget {
   readonly renderHold: (held: boolean) => void
+  readonly pwdChanged: (bytes: Uint8Array) => void
   readonly customOsc: Map<number, CustomOscRegistration>
   effects: TerminalEffects
   size: TerminalSize
@@ -159,6 +162,10 @@ export class CallbackBridge {
         device_attributes: (...args: number[]) => this.deviceAttributes(...args),
         ligature_ranges: (finder: number, codepoints: number, length: number, out: number) =>
           this.ligatureRanges(finder, codepoints, length, out),
+        pwd_changed: (terminal: number, pointer: number, length: number) =>
+          this.targets
+            .get(terminal)
+            ?.pwdChanged(this.memory.bytes.subarray(pointer, pointer + length)),
         size: (...args: number[]) => this.size(...args),
         title_changed: (...args: number[]) => this.titleChanged(...args),
         write_pty: (...args: number[]) => this.writePty(...args),
@@ -244,9 +251,17 @@ export class CallbackBridge {
     effects: TerminalEffects,
     size: TerminalSize,
     renderHold: (held: boolean) => void,
+    pwdChanged: (bytes: Uint8Array) => void,
   ): void {
     const version = this.memory.allocateBytes(effects.xtversion ?? 'ghostty-webgpu')
-    this.targets.set(terminal, { customOsc: new Map(), effects, size, version, renderHold })
+    this.targets.set(terminal, {
+      customOsc: new Map(),
+      effects,
+      size,
+      version,
+      renderHold,
+      pwdChanged,
+    })
     this.installTerminalCallbacks(terminal)
   }
 
@@ -371,6 +386,7 @@ export class CallbackBridge {
       [TerminalOption.RenderHold, indexes.bridge_render_hold],
       [TerminalOption.Xtversion, indexes.bridge_xtversion],
       [TerminalOption.TitleChanged, indexes.bridge_title_changed],
+      [TerminalOption.PwdChanged, indexes.bridge_pwd_changed],
       [TerminalOption.Size, indexes.bridge_size],
       [TerminalOption.ColorScheme, indexes.bridge_color_scheme],
       [TerminalOption.DeviceAttributes, indexes.bridge_device_attributes],

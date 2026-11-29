@@ -8,14 +8,16 @@ import {
   TerminalOption,
   TerminalScreen,
 } from './abi.js'
-import type { AbiLayout, AbiLayouts, GhosttyWasmExports } from './abi.js'
+import type { AbiLayout, AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { readTerminalLines } from './grid-text.js'
 import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import { readSelectionText } from './native-text.js'
+import { Osc7Input } from './osc7-input.js'
 import type { GhosttyRuntime } from './runtime.js'
+import { WorkingDirectoryHistory, type WorkingDirectoryLookup } from './working-directory.js'
 import type {
   ReadLinesOptions,
   RgbColor,
@@ -30,6 +32,7 @@ import type {
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
   TerminalSize,
+  TerminalWorkingDirectory,
 } from './types.js'
 
 const decoder = new TextDecoder()
@@ -207,6 +210,7 @@ export const terminalResources = Symbol('terminalResources')
 
 export interface TerminalResources {
   readonly bridge: CallbackBridge
+  readonly bridgeFunctions: BridgeFunctions
   readonly exports: GhosttyWasmExports
   readonly layouts: AbiLayouts
   readonly memory: WasmMemory
@@ -230,8 +234,13 @@ export class GhosttyTerminal {
   private scrollViewportLayout?: ScrollViewportAbi
   private modeLayout?: ModeAbi
   private selectionLayout?: SizedAbi
+  private readonly directoryHistory: WorkingDirectoryHistory
+  private readonly osc7Input: Osc7Input
   private readonly writeInput = (pointer: number, length: number): void => {
     this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
+  }
+  private readonly observeWriteInput = (pointer: number, length: number): void => {
+    this.osc7Input.write(pointer, length)
   }
 
   constructor(runtime: GhosttyRuntime, options: TerminalOptions) {
@@ -242,12 +251,25 @@ export class GhosttyTerminal {
     this.effects = options.effects ?? {}
     this.sizeValue = normalizeTerminalSize(options)
     this.handleValue = this.createHandle()
+    this.directoryHistory = new WorkingDirectoryHistory(
+      this.handleValue,
+      this.resources.memory,
+      this.resources.layouts,
+      this.resources.bridgeFunctions,
+    )
+    this.osc7Input = new Osc7Input(
+      this.resources.memory,
+      this.writeInput,
+      () => this.readBoolean(TerminalData.VtGround, 'VT_GROUND'),
+      (directory) => this.reportWorkingDirectory(directory),
+    )
     try {
       this.resources.bridge.registerTerminal(
         this.handleValue,
         this.effects,
         this.sizeValue,
         (held) => this.setRenderHeld(held),
+        (bytes) => this.osc7Input.pwdChanged(bytes),
       )
       this.resize(this.sizeValue)
       this.resources.track(this)
@@ -312,8 +334,49 @@ export class GhosttyTerminal {
   }
 
   get title(): string {
+    return this.readString(TerminalData.Title, 'TITLE')
+  }
+
+  /** Latest native PWD confirmed as an OSC 7 file URI, independent of the selected screen. */
+  get workingDirectory(): TerminalWorkingDirectory | undefined {
+    this.ensureActive()
+    const current = this.directoryHistory.current
+    if (!current || this.osc7Input.pendingTerminator) return undefined
+    if (this.readString(TerminalData.Pwd, 'PWD') !== current.uri) return undefined
+    return current
+  }
+
+  /**
+   * Directory at a zero-based physical cell in the current screen buffer, including history.
+   * Reports grid intervals for append-oriented output. Positioned or rewritten text may
+   * retain the interval's directory because the grid has no per-print provenance.
+   * Alternate screens, one-column grids, discarded boundaries and width reflow are unknown.
+   */
+  workingDirectoryAt(
+    point: Readonly<{ x: number; y: number }>,
+  ): TerminalWorkingDirectory | undefined {
+    return this.workingDirectoryLookup()(point)
+  }
+
+  /** @internal Capture positions once for a synchronous series of cell lookups. */
+  workingDirectoryLookup(): WorkingDirectoryLookup {
+    this.ensureActive()
+    return this.directoryHistory.snapshot(this.activeScreen, this.sizeValue.columns, this.totalRows)
+  }
+
+  private reportWorkingDirectory(directory: TerminalWorkingDirectory | undefined): void {
+    this.directoryHistory.report(directory, {
+      screen: this.activeScreen,
+      columns: this.sizeValue.columns,
+      rows: this.sizeValue.rows,
+      scrollbackLength: this.scrollbackLength,
+      cursor: this.cursor,
+    })
+  }
+
+  private readString(key: TerminalData, name: string): string {
     const layout = requireLayout(this.resources.layouts, 'GhosttyString')
-    return this.readRequiredData(TerminalData.Title, layout.size, 'TITLE', (pointer) => {
+    return this.readRequiredData(key, layout.size, name, (pointer) => {
       const data = this.resources.memory.view.getUint32(pointer + fieldOffset(layout, 'ptr'), true)
       const length = this.resources.memory.view.getUint32(
         pointer + fieldOffset(layout, 'len'),
@@ -705,7 +768,7 @@ export class GhosttyTerminal {
 
   write(value: string | Uint8Array): void {
     this.ensureActive()
-    this.resources.memory.withBytes(value, this.writeInput)
+    this.resources.memory.withBytes(value, this.observeWriteInput)
   }
 
   resize(size: Partial<TerminalSize>): void {
@@ -721,6 +784,7 @@ export class GhosttyTerminal {
         next.cellHeight,
       ),
     )
+    if (this.sizeValue.columns !== next.columns) this.directoryHistory.resetPositions()
     this.sizeValue = next
     this.resources.bridge.updateTerminalSize(this.handleValue, next)
   }
@@ -735,12 +799,15 @@ export class GhosttyTerminal {
     }
     // E3 removes the moved rows; final CUP resolves home under the preserved origin and margins.
     this.write(visualClearSequence)
+    this.directoryHistory.resetPositions()
     this.clearSelection()
   }
 
   reset(): void {
     this.ensureActive()
     this.resources.exports.ghostty_terminal_reset(this.handleValue)
+    this.osc7Input.reset()
+    this.directoryHistory.reset()
   }
 
   dispose(): void {
@@ -748,6 +815,7 @@ export class GhosttyTerminal {
     if (this.renderHoldTimer !== undefined) clearTimeout(this.renderHoldTimer)
     this.renderHoldTimer = undefined
     this.renderHoldListeners.clear()
+    this.directoryHistory.resetPositions()
     this.resources.bridge.unregisterTerminal(this.handleValue)
     this.resources.exports.ghostty_terminal_free(this.handleValue)
     this.resources.untrack(this)
