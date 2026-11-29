@@ -134,7 +134,6 @@ describe('working-directory provenance', () => {
     osc7('file://host/a%00'),
     osc7('file://host/relative?query'),
     osc7('file://user@host/secret'),
-    osc7(`file://host/${'a'.repeat(4096)}`),
     osc7('/path/without/authority'),
   ])('leaves invalid file URI reports unknown (%#)', async (report) => {
     const terminal = await createTerminal()
@@ -142,5 +141,14 @@ describe('working-directory provenance', () => {
     expect(terminal.workingDirectory).toBeUndefined()
     expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
     expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toBeUndefined()
+  })
+
+  it('retains the last accepted report when the native parser drops an oversized sequence', async () => {
+    const terminal = await createTerminal()
+    terminal.write(
+      `${osc7(first.uri)}known\r\n${osc7(`file://host/${'a'.repeat(4096)}`)}still known`,
+    )
+    expect(terminal.workingDirectory).toEqual(first)
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toEqual(first)
   })
 })
