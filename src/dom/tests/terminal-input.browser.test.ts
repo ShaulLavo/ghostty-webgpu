@@ -4,7 +4,9 @@ import { commands, userEvent } from 'vitest/browser'
 import {
   DomTerminalRenderer as PackagedDomRenderer,
   Terminal as PackagedTerminal,
+  type TerminalApi,
 } from '../../../dist/index.js'
+import { Terminal as PackagedWorkerTerminal } from '../../../dist/worker/index.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import type { RendererTheme } from '../../render/shared/instances/types.js'
 import type {
@@ -14,7 +16,9 @@ import type {
 } from '../../render/shared/types.js'
 import { TerminalSession } from '../../term/session.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
+import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
 import type { TerminalFittedFont, TerminalKeyInput } from '../../term/types.js'
+import { testFontUrl } from '../../tests/fonts.js'
 import { createTerminalElements } from '../elements.js'
 import { createDomInputController } from '../input.js'
 import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
@@ -31,6 +35,18 @@ declare module 'vitest/internal/browser' {
 }
 
 const decoder = new TextDecoder()
+
+async function afterBatchedOutput<T>(
+  terminal: TerminalApi,
+  data: string,
+  input: () => T | Promise<T>,
+): Promise<T> {
+  // Consume the eager first write after input so the mode change takes the queued path.
+  const first = terminal.writeBatched('')
+  const queued = terminal.writeBatched(data)
+  const [result] = await Promise.all([input(), first, queued])
+  return result
+}
 
 class RecordingRenderer implements GhosttyWebGpuRenderer {
   atlasClearCount = 0
@@ -225,6 +241,30 @@ describe('Terminal DOM host', () => {
     const host = createHost(width, height)
     hosts.push(host)
     return host
+  }
+
+  async function withPackagedInput(
+    mode: 'main' | 'worker',
+    run: (terminal: TerminalApi) => Promise<void>,
+  ): Promise<void> {
+    if (mode === 'worker') await requireWorkerWebGl()
+    const terminal =
+      mode === 'main'
+        ? await PackagedTerminal.create({
+            keyboard: false,
+            rendererFactory: PackagedDomRenderer.create,
+          })
+        : await PackagedWorkerTerminal.create({
+            backend: 'webgl',
+            fonts: [{ family: 'InputTest', source: { url: testFontUrl } }],
+            keyboard: false,
+          })
+    try {
+      await terminal.open(trackedHost())
+      await run(terminal)
+    } finally {
+      await terminal.dispose()
+    }
   }
 
   async function trackedTerminal(options: GhosttyWebGpuTerminalOptions = {}): Promise<Terminal> {
@@ -1048,6 +1088,56 @@ describe('Terminal DOM host', () => {
         terminal.dispose()
       }
     },
+  )
+
+  it.each(['main', 'worker'] as const)(
+    'encodes packaged %s typed input in stream order with the latest native modes',
+    async (mode) => {
+      await withPackagedInput(mode, async (terminal) => {
+        const output: string[] = []
+        terminal.onData(({ bytes, origin }) => output.push(`${origin}:${decoder.decode(bytes)}`))
+        const arrow = { action: 'press', code: 'ArrowUp', composing: false, text: '' } as const
+        const enable = terminal.writeBatched('\x1b[?1h')
+        const pressed = terminal.key(arrow)
+        const [applicationArrow] = await Promise.all([pressed, enable])
+        expect(pressed instanceof Promise).toBe(mode === 'worker')
+        expect(decoder.decode(applicationArrow)).toBe('\x1bOA')
+
+        const normal = await afterBatchedOutput(terminal, '\x1b[?1l', () =>
+          terminal.sendGeneratedInput({ type: 'key', input: arrow }),
+        )
+        expect(decoder.decode(normal)).toBe('\x1b[A')
+        const pasted = await afterBatchedOutput(terminal, '\x1b[?2004h', () =>
+          terminal.sendGeneratedInput({ type: 'paste', data: 'paste' }),
+        )
+        expect(decoder.decode(pasted)).toBe('\x1b[200~paste\x1b[201~')
+        const sent = await afterBatchedOutput(terminal, '\x1b[5n', () => terminal.sendInput('|~界'))
+        expect(decoder.decode(sent)).toBe('|~界')
+        const plainPaste = await afterBatchedOutput(terminal, '\x1b[?2004l', () =>
+          terminal.paste('plain paste'),
+        )
+        expect(decoder.decode(plainPaste)).toBe('plain paste')
+
+        const controlC = {
+          ...arrow,
+          code: 'KeyC',
+          modifiers: { control: 'unknown' },
+          text: 'c',
+        } as const
+        expect(decoder.decode(await terminal.key(controlC))).toBe('\x03')
+        expect(await terminal.key({ ...controlC, action: 'release' })).toHaveLength(0)
+        expect(output).toEqual([
+          'input:\x1bOA',
+          'input:\x1b[A',
+          'input:\x1b[200~paste\x1b[201~',
+          'reply:\x1b[0n',
+          'input:|~界',
+          'input:plain paste',
+          'input:\x03',
+        ])
+      })
+    },
+    15_000,
   )
 
   it('preserves new text, key and composition boundaries after a consumed browser edit', async () => {

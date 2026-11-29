@@ -79,6 +79,36 @@ function pointer(terminal: TerminalApi, type: string, column: number, buttons: n
 }
 
 describe.each(['main', 'worker'] as const)('%s packaged native selection', (mode) => {
+  it('keeps selection made by an external menu action until the terminal is clicked', async () => {
+    const terminal = await create(mode)
+    await terminal.write('menu selection\r\nsecond line')
+    await eventually(() => terminal.visibleLines()[0]?.startsWith('menu selection') === true)
+    const action = document.createElement('button')
+    action.textContent = 'Select all'
+    document.body.append(action)
+    cleanups.push(() => action.remove())
+    let selection: ReturnType<TerminalApi['selectAll']> | undefined
+    action.addEventListener('click', () => {
+      selection = terminal.selectAll()
+    })
+
+    terminal.focus()
+    await userEvent.click(action)
+    expect(await selection).toBe(true)
+    expect((await terminal.getSelection())?.trimEnd()).toBe('menu selection\nsecond line')
+    await eventually(() => terminal.submittedFrame?.selection !== undefined)
+
+    const canvas = terminal.canvas!
+    const summary = terminal.submittedFrame!
+    await page.elementLocator(canvas).click({
+      position: {
+        x: summary.padding.left + summary.font.cssCellWidth / 2,
+        y: summary.padding.top + summary.font.cssCellHeight / 2,
+      },
+    })
+    await eventually(async () => (await terminal.getSelection()) === undefined)
+  }, 15_000)
+
   it('owns pointer selection synchronously and reads history through the public entry', async () => {
     const terminal = await create(mode)
     const errors: unknown[] = []
