@@ -226,6 +226,20 @@ describe('terminal history', () => {
     })
   })
 
+  it('keeps unknown and distinct directory spans inside a wrapped line', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 12, rows: 3 })
+    const oldUri = 'file://terminal-host/old%20root'
+    const currentUri = 'file://terminal-host/current'
+    terminal.write(`? \x1b]7;${oldUri}\x07old.txt \x1b]7;${currentUri}\x1b\\new.txt`)
+    const line = terminal.readLogicalLine(1)!
+    expect(line.text).toBe('? old.txt new.txt')
+    expect(line.workingDirectories).toEqual([
+      { textStart: 2, textEnd: 10, directory: { source: 'osc7', uri: oldUri } },
+      { textStart: 10, textEnd: 17, directory: { source: 'osc7', uri: currentUri } },
+    ])
+  })
+
   it('reads only the active alternate screen and restores primary history on exit', async () => {
     runtime = await GhosttyRuntime.create()
     const terminal = runtime.createTerminal({ columns: 8, rows: 3 })
