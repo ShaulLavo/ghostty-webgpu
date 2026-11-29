@@ -41,7 +41,7 @@ export function readSelectionText(
     memory.view.setUint8(pointer + layout.fields.trim!.offset, Number(options.trim ?? true))
     memory.view.setUint32(pointer + layout.fields.selection!.offset, selection, true)
     const bytes = readNativeBuffer(
-      terminal.runtime,
+      memory,
       'ghostty_terminal_selection_format_buf',
       (buffer, length, out) =>
         exports.ghostty_terminal_selection_format_buf(

@@ -2,11 +2,11 @@ import { defineBrowserCommand, playwright } from '@vitest/browser-playwright'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 import { defineConfig, type ViteUserConfig } from 'vitest/config'
-import { browserFileRoots, counterpartWasmServing } from './scripts/browser-file-roots.ts'
-import { fontLoadingFixture } from './scripts/font-loading-fixture.ts'
+import { browserFileRoots, counterpartWasmServing } from './scripts/browser/browser-file-roots.ts'
+import { fontLoadingFixture } from './scripts/browser/font-loading-fixture.ts'
 import { startupFixture } from './scripts/startup-fixture.ts'
-import { workerChunkFixture } from './scripts/worker-chunk-fixture.ts'
-import { swiftShaderArgs, swiftShaderEnv } from './scripts/swiftshader-launch.mjs'
+import { workerChunkFixture } from './scripts/browser/worker-chunk-fixture.ts'
+import { swiftShaderArgs, swiftShaderEnv } from './scripts/browser/swiftshader-launch.mjs'
 
 // Vitest's browser worker plugin only injects __vitest_browser_runner__ for static ?worker_file URLs.
 function dynamicUrlWorkerRunner(): Plugin {

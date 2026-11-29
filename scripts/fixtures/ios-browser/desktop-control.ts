@@ -5,9 +5,12 @@ import { join } from 'node:path'
 import { createVitest, type Reporter } from 'vitest/node'
 import { playwright } from '@vitest/browser-playwright'
 import { createBrowserTestConfig } from '../../../vitest.browser.config.ts'
-import { frameworkEndReporter } from '../../../scripts/ios-browser-report.ts'
+import { frameworkEndReporter } from '../../ios-browser/ios-browser-report.ts'
 import { collectDesktopInventory } from './desktop-inventory.ts'
-import { ghosttyFrameworkPlugin, rejectNativeBrowserCommand } from '../../../scripts/ios-browser.ts'
+import {
+  ghosttyFrameworkPlugin,
+  rejectNativeBrowserCommand,
+} from '../../ios-browser/ios-browser.ts'
 import type { ViteDevServer } from 'vite'
 import type { Json } from 'waffle/testing/page-runner/framework'
 

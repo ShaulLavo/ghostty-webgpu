@@ -107,17 +107,17 @@ From a fresh Fregat checkout with the documented Bun prerequisite, Git and Pytho
 bun install --frozen-lockfile
 cd packages/ghostty-webgpu
 bunx playwright install chromium
-bun scripts/correctness.ts
+bun scripts/correctness/correctness.ts
 ```
 
 The default output is `.artifacts/correctness/results.json`. To choose an output directory and reuse an existing, unmodified upstream checkout at the pinned commit:
 
 ```sh
-bun scripts/correctness.ts /path/to/results /path/to/esctest2
+bun scripts/correctness/correctness.ts /path/to/results /path/to/esctest2
 ```
 
 The runner uses an OS-assigned free port on `127.0.0.1`. It closes Chromium, stops its HTTP server and removes its temporary build and upstream checkout afterwards. A supplied checkout is retained. `TMPDIR` and `PLAYWRIGHT_BROWSERS_PATH` can choose temporary and browser-cache locations.
 
 Exit status zero means the comparison completed and its calibration, version pins and case inventory checks passed. Terminal assertion failures remain in the results. A runner, build, calibration or inventory failure exits with an error.
 
-Source: [runner](https://github.com/ShaulLavo/fregat/blob/main/packages/ghostty-webgpu/scripts/correctness.ts), [browser drivers](https://github.com/ShaulLavo/fregat/blob/main/packages/ghostty-webgpu/scripts/correctness-browser.ts), [esctest2 adapter](https://github.com/ShaulLavo/fregat/blob/main/packages/ghostty-webgpu/scripts/correctness-esctest.py).
+Source: [runner](../scripts/correctness/correctness.ts), [browser drivers](../scripts/correctness/correctness-browser.ts), [esctest2 adapter](../scripts/correctness/correctness-esctest.py).

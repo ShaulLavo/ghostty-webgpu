@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import * as fs from 'node:fs/promises'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
-import { dirname, join, posix } from 'node:path'
+import { join, posix } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { promisify } from 'node:util'
@@ -28,7 +28,7 @@ let nativeSize = geometryScenario ? { width: 922, height: 1030 } : { width: 480,
 let windowState = 'normal'
 let resized = false
 let delayedCalibrationRead = false
-const scripts = dirname(dirname(fileURLToPath(import.meta.url)))
+const scripts = fileURLToPath(new URL('../comparison/', import.meta.url))
 const require = createRequire(join(scripts, 'comparison-presentation.mjs'))
 const { PNG } = require('pngjs')
 const browserPid = 51001

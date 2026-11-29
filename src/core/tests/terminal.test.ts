@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { GhosttyResult, TerminalMode, TerminalScreen } from '../abi.js'
-import type { AbiLayouts } from '../abi.js'
+import { GhosttyResult, TerminalData, TerminalMode, TerminalScreen } from '../abi.js'
+import { fieldOffset, requireLayout } from '../memory.js'
 import { GhosttyRuntime } from '../runtime.js'
-import { GhosttyTerminal } from '../terminal.js'
+import { createRuntimeWithExports } from './runtime-fixture.js'
 
 let runtime: GhosttyRuntime | undefined
 
@@ -11,51 +11,24 @@ afterEach(() => {
   runtime = undefined
 })
 
-function createScrollbarTerminal(values: {
-  length: bigint
-  offset: bigint
-  total: bigint
-}): GhosttyTerminal {
-  const buffer = new ArrayBuffer(64)
-  const view = new DataView(buffer)
-  const layouts = {
-    GhosttyTerminalScrollbar: {
-      align: 8,
-      fields: {
-        len: { offset: 16, size: 8, type: 'u64' },
-        offset: { offset: 8, size: 8, type: 'u64' },
-        total: { offset: 0, size: 8, type: 'u64' },
-      },
-      kind: 'struct',
-      size: 24,
-    },
-  } as AbiLayouts
-  const fakeRuntime = {
-    ensureActive() {},
-    exports: {
-      ghostty_terminal_get(_terminal: number, _data: number, pointer: number) {
-        view.setBigUint64(pointer, values.total, true)
-        view.setBigUint64(pointer + 8, values.offset, true)
-        view.setBigUint64(pointer + 16, values.length, true)
+async function createScrollbarTerminal(values: { length: bigint; offset: bigint; total: bigint }) {
+  runtime = await createRuntimeWithExports('ghostty_terminal_get', (exports) => {
+    const original = exports.ghostty_terminal_get
+    if (typeof original !== 'function') throw new TypeError('Missing terminal getter')
+    return {
+      ...exports,
+      ghostty_terminal_get(terminal: number, data: number, pointer: number) {
+        if (data !== TerminalData.Scrollbar || !runtime) return original(terminal, data, pointer)
+        const layout = requireLayout(runtime.layouts, 'GhosttyTerminalScrollbar')
+        const view = runtime.memory.view
+        view.setBigUint64(pointer + fieldOffset(layout, 'total'), values.total, true)
+        view.setBigUint64(pointer + fieldOffset(layout, 'offset'), values.offset, true)
+        view.setBigUint64(pointer + fieldOffset(layout, 'len'), values.length, true)
         return GhosttyResult.Success
       },
-    },
-    layouts,
-    memory: {
-      borrow: () => 8,
-      release() {},
-      view,
-    },
-  } as unknown as GhosttyRuntime
-  return Object.assign(Object.create(GhosttyTerminal.prototype), {
-    defaultCursorBlinkValue: false,
-    defaultCursorStyleValue: 'block',
-    disposed: false,
-    effects: {},
-    handleValue: 1,
-    runtime: fakeRuntime,
-    sizeValue: { cellHeight: 16, cellWidth: 8, columns: 80, rows: 24 },
-  }) as GhosttyTerminal
+    }
+  })
+  return runtime.createTerminal()
 }
 
 describe('terminal state', () => {
@@ -187,8 +160,8 @@ describe('terminal state', () => {
 })
 
 describe('scrollbar uint64 decoding', () => {
-  it('preserves values above uint32 without truncation', () => {
-    const terminal = createScrollbarTerminal({
+  it('preserves values above uint32 without truncation', async () => {
+    const terminal = await createScrollbarTerminal({
       length: 0x100000001n,
       offset: 0x100000002n,
       total: 0x100000003n,
@@ -201,9 +174,13 @@ describe('scrollbar uint64 decoding', () => {
     })
   })
 
-  it('accepts exactly Number.MAX_SAFE_INTEGER', () => {
+  it('accepts exactly Number.MAX_SAFE_INTEGER', async () => {
     const maximum = BigInt(Number.MAX_SAFE_INTEGER)
-    const terminal = createScrollbarTerminal({ length: maximum, offset: maximum, total: maximum })
+    const terminal = await createScrollbarTerminal({
+      length: maximum,
+      offset: maximum,
+      total: maximum,
+    })
 
     expect(terminal.scrollbar).toEqual({
       length: Number.MAX_SAFE_INTEGER,
@@ -212,9 +189,9 @@ describe('scrollbar uint64 decoding', () => {
     })
   })
 
-  it('rejects Number.MAX_SAFE_INTEGER + 1 before numeric conversion', () => {
+  it('rejects Number.MAX_SAFE_INTEGER + 1 before numeric conversion', async () => {
     const unsafe = BigInt(Number.MAX_SAFE_INTEGER) + 1n
-    const terminal = createScrollbarTerminal({ length: 1n, offset: 1n, total: unsafe })
+    const terminal = await createScrollbarTerminal({ length: 1n, offset: 1n, total: unsafe })
 
     expect(() => terminal.scrollbar).toThrow('scrollbar total exceeds Number.MAX_SAFE_INTEGER')
   })

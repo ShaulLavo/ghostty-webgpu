@@ -4,8 +4,8 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { resolve, join } from 'node:path'
 import { chromium } from 'playwright'
-import { tracePhase } from '../../scripts/comparison-trace.mjs'
-import { measureCpu } from '../../scripts/comparison-guards.mjs'
+import { tracePhase } from '../../scripts/comparison/comparison-trace.mjs'
+import { measureCpu } from '../../scripts/comparison/comparison-guards.mjs'
 import { c5PresentationLatency } from './presentation.mjs'
 
 const baseline = resolve(process.env.C5_BASELINE ?? '')

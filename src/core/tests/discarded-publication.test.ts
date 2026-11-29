@@ -98,13 +98,15 @@ it('discards text inserted before a pending read fails while pruning', async () 
   terminal.write('\r\x1b[2Kabandoned 界')
   state.update()
   const pending = state[retainDisplayedFrame]()
-  const read = runtime.bridge.readRetainedRevisions.bind(runtime.bridge)
+  const read = runtime.bridgeFunctions.bridge_read_retained_revisions
   let calls = 0
-  const fail = vi.spyOn(runtime.bridge, 'readRetainedRevisions').mockImplementation((...args) => {
-    calls += 1
-    if (calls === 2) throw new Error('injected failure after text extraction')
-    read(...args)
-  })
+  const fail = vi
+    .spyOn(runtime.bridgeFunctions, 'bridge_read_retained_revisions')
+    .mockImplementation((...args) => {
+      calls += 1
+      if (calls === 2) throw new Error('injected failure after text extraction')
+      read(...args)
+    })
   try {
     expect(() => pending.readTextRows()).toThrow('after text extraction')
   } finally {
@@ -135,13 +137,15 @@ it.each([false, true])(
     terminal.write('\r\x1b[2Kabandoned 🧑‍💻')
     state.update()
     const pending = state[retainDisplayedFrame]()
-    const revisions = runtime.bridge.readRetainedRevisions.bind(runtime.bridge)
+    const revisions = runtime.bridgeFunctions.bridge_read_retained_revisions
     let calls = 0
-    const fail = vi.spyOn(runtime.bridge, 'readRetainedRevisions').mockImplementation((...args) => {
-      calls += 1
-      if (failure && calls === 2) throw new Error('injected failure after insertion')
-      revisions(...args)
-    })
+    const fail = vi
+      .spyOn(runtime.bridgeFunctions, 'bridge_read_retained_revisions')
+      .mockImplementation((...args) => {
+        calls += 1
+        if (failure && calls === 2) throw new Error('injected failure after insertion')
+        revisions(...args)
+      })
     try {
       if (failure) expect(() => pending.readTextRows()).toThrow('after insertion')
       if (!failure) expect(pending.readTextRows()[0]?.text).toContain('abandoned')
@@ -152,7 +156,7 @@ it.each([false, true])(
     terminal.write('\r\x1b[2Kretry ☕️')
     state.update()
     const retry = state[retainDisplayedFrame]()
-    const extract = vi.spyOn(runtime.bridge, 'readRetainedText')
+    const extract = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
     try {
       const previous = retry.readPreviousTextRows()
       expect(previous).toEqual(owned)
@@ -174,10 +178,10 @@ function readAndDiscard(
   pending: NativeDisplayedFrame,
   partial: boolean,
 ): void {
-  const read = runtime.bridge.readRetainedRevisions.bind(runtime.bridge)
+  const read = runtime.bridgeFunctions.bridge_read_retained_revisions
   let calls = 0
   const failure = vi
-    .spyOn(runtime.bridge, 'readRetainedRevisions')
+    .spyOn(runtime.bridgeFunctions, 'bridge_read_retained_revisions')
     .mockImplementation((...args) => {
       calls += 1
       if (partial && calls === 2) throw new Error('after pending insertion')
@@ -245,7 +249,7 @@ it.each([false, true])(
       second.update()
       const firstRetry = first[retainDisplayedFrame]()
       const secondRetry = second[retainDisplayedFrame]()
-      const extraction = vi.spyOn(runtime.bridge, 'readRetainedText')
+      const extraction = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
       try {
         const previous = firstRetry.readPreviousTextRows()
         const secondPrevious = secondRetry.readPreviousTextRows()

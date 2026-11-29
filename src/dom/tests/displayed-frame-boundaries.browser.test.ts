@@ -138,7 +138,7 @@ describe('review failure boundaries', () => {
     clock.flush()
     const accepted = terminal.visibleLines()
     terminal.onText(() => {})
-    const read = vi.spyOn(runtime.bridge, 'readRetainedText').mockReturnValue(-1)
+    const read = mockBridgeFailure('readRetainedText')
     cleanups.push(() => read.mockRestore())
     terminal.write('\rpending')
     clock.flush()
@@ -198,8 +198,8 @@ describe('review failure boundaries', () => {
     'stages $backend coordinated=$coordinated acceptance through $failure without prior text demand',
     async ({ backend, coordinated, failure }) => {
       const { terminal, session, renderer, clock, errors } = await fixture(backend, coordinated)
-      const retainedText = vi.spyOn(runtime.bridge, 'readRetainedText')
-      const capture = vi.spyOn(runtime.bridge, 'captureRetainedFrame')
+      const retainedText = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
+      const capture = vi.spyOn(runtime.bridgeFunctions, 'bridge_capture_retained_frame')
       cleanups.push(() => {
         retainedText.mockRestore()
         capture.mockRestore()
@@ -276,7 +276,7 @@ describe('review failure boundaries', () => {
       clock.flush()
       const accepted = terminal.visibleLines()
       terminal.onText(() => {})
-      const capture = vi.spyOn(runtime.bridge, operation).mockReturnValue(-1)
+      const capture = mockBridgeFailure(operation)
       const escaped: (() => void)[] = []
       const microtask = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((fn) => {
         escaped.push(fn)
@@ -304,7 +304,7 @@ describe('review failure boundaries', () => {
     terminal.write('accepted')
     clock.flush()
     const accepted = terminal.visibleLines()
-    const capture = vi.spyOn(runtime.bridge, 'captureRetainedFrame').mockReturnValue(-1)
+    const capture = mockBridgeFailure('captureRetainedFrame')
     cleanups.push(() => capture.mockRestore())
     terminal.write('pending')
     for (let attempt = 0; attempt < 6; attempt += 1) clock.flush()
@@ -440,3 +440,11 @@ it('keeps Y submitted while X notifies with both coordinated WebGPU images commi
   expect(y.terminal.submittedFrame!.frame).toBeGreaterThan(oldFrame)
   expect(y.terminal.visibleLines()[0]!.trimEnd()).toBe('Y new')
 })
+
+function mockBridgeFailure(operation: 'captureRetainedFrame' | 'readRetainedText') {
+  const exportName =
+    operation === 'captureRetainedFrame'
+      ? 'bridge_capture_retained_frame'
+      : 'bridge_read_retained_text'
+  return vi.spyOn(runtime.bridgeFunctions, exportName).mockReturnValue(-1)
+}

@@ -17,8 +17,8 @@ export function expectSnapshotTransitions(runtime: GhosttyRuntime): void {
   const terminal = runtime.createTerminal({ columns: 12, rows: 3 })
   const state = runtime.createRenderState(terminal)
   let handles: number[] = []
-  const bulkRead = runtime.bridge.readRows.bind(runtime.bridge)
-  runtime.bridge.readRows = (...args) => {
+  const bulkRead = runtime.bridgeFunctions.bridge_read_rows
+  runtime.bridgeFunctions.bridge_read_rows = (...args) => {
     handles = args
     return bulkRead(...args)
   }
@@ -58,7 +58,7 @@ export function expectSnapshotTransitions(runtime: GhosttyRuntime): void {
       state.acknowledge()
     }
   } finally {
-    runtime.bridge.readRows = bulkRead
+    runtime.bridgeFunctions.bridge_read_rows = bulkRead
     state.dispose()
     terminal.dispose()
   }

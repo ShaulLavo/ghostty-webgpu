@@ -1,11 +1,11 @@
-import type { AbiLayouts, BridgeWasmExports, GhosttyWasmExports } from './abi.js'
+import type { AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import { terminalWasmAssets } from './assets.js'
 import { CallbackBridge } from './bridge.js'
 import { createGhosttyError } from './error.js'
 import { readNodeFileUrl } from './file-url.js'
 import { parseAbiLayouts, WasmMemory } from './memory.js'
 import { GhosttyRenderState } from './render-state.js'
-import { GhosttyTerminal } from './terminal.js'
+import { GhosttyTerminal, terminalResources, type TerminalResources } from './terminal.js'
 import type { DecodedPng, RuntimeOptions, TerminalOptions, WasmSource } from './types.js'
 
 async function readFileUrl(url: URL): Promise<ArrayBuffer> {
@@ -84,18 +84,38 @@ function validateExports(exports: WebAssembly.Exports): GhosttyWasmExports {
 
 export class GhosttyRuntime {
   readonly bridge: CallbackBridge
+  readonly bridgeFunctions: BridgeFunctions
   readonly exports: GhosttyWasmExports
   readonly layouts: AbiLayouts
   readonly memory: WasmMemory
+  readonly [terminalResources]: TerminalResources
   private readonly renderStates = new Set<GhosttyRenderState>()
   private readonly terminals = new Set<GhosttyTerminal>()
   private disposed = false
 
-  private constructor(memory: WasmMemory, bridge: CallbackBridge, layouts: AbiLayouts) {
+  private constructor(
+    memory: WasmMemory,
+    bridge: Awaited<ReturnType<typeof CallbackBridge.link>>,
+    layouts: AbiLayouts,
+  ) {
     this.exports = memory.exports
-    this.bridge = bridge
+    this.bridge = bridge.callbacks
+    this.bridgeFunctions = bridge.functions
     this.layouts = layouts
     this.memory = memory
+    this[terminalResources] = {
+      bridge: this.bridge,
+      exports: this.exports,
+      layouts,
+      memory,
+      ensureActive: () => this.ensureActive(),
+      track: (terminal) => {
+        this.terminals.add(terminal)
+      },
+      untrack: (terminal) => {
+        this.terminals.delete(terminal)
+      },
+    }
   }
 
   static async create(options: RuntimeOptions = {}): Promise<GhosttyRuntime> {
@@ -116,19 +136,19 @@ export class GhosttyRuntime {
     wasmExports = validateExports(wasmInstance.exports)
     const memory = new WasmMemory(wasmExports)
     const layouts = parseAbiLayouts(memory)
-    const bridge = new CallbackBridge(wasmExports, layouts)
-    const bridgeInstance = await WebAssembly.instantiate(bridgeModule, bridge.imports)
-    bridge.install(bridgeInstance.exports as BridgeWasmExports)
+    const bridge = await CallbackBridge.link(bridgeModule, memory, layouts)
     const runtime = new GhosttyRuntime(memory, bridge, layouts)
-    if (options.decodePng) runtime.configurePngDecoder(options.decodePng)
-    return runtime
+    try {
+      if (options.decodePng) runtime.configurePngDecoder(options.decodePng)
+      return runtime
+    } catch (cause) {
+      bridge.callbacks.dispose()
+      throw cause
+    }
   }
 
   createTerminal(options: TerminalOptions = {}): GhosttyTerminal {
-    this.ensureActive()
-    const terminal = new GhosttyTerminal(this, options)
-    this.terminals.add(terminal)
-    return terminal
+    return new GhosttyTerminal(this, options)
   }
 
   createRenderState(terminal: GhosttyTerminal): GhosttyRenderState {
@@ -164,10 +184,6 @@ export class GhosttyRuntime {
 
   releaseRenderState(renderState: GhosttyRenderState): void {
     this.renderStates.delete(renderState)
-  }
-
-  releaseTerminal(terminal: GhosttyTerminal): void {
-    this.terminals.delete(terminal)
   }
 
   ensureActive(): void {

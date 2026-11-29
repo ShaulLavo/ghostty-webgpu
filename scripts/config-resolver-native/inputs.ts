@@ -107,6 +107,7 @@ function verifyCurrentCleanHead(repositoryRoot: string, expectedHead: string): v
 export function discoverOwnedPaths(repositoryRoot: string): readonly string[] {
   const paths: string[] = [...FIXED_OWNED_PATHS]
   walkOwnedDirectory(repositoryRoot, 'scripts/config-resolver-native', paths)
+  walkOwnedDirectory(repositoryRoot, 'scripts/config-resolver-proof/build', paths)
   const filtered = paths.filter((path) => path !== NATIVE_INPUTS_PATH)
   filtered.sort(compareBytes)
   for (let index = 1; index < filtered.length; index += 1) {

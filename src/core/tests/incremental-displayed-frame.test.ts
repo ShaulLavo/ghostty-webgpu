@@ -1,49 +1,41 @@
 import { retainDisplayedFrame } from '../../render/shared/displayed-frame.js'
-import { readFile } from 'node:fs/promises'
-import { afterEach, describe, expect, it } from 'vitest'
-import { CallbackBridge } from '../bridge.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyResult } from '../abi.js'
 import { GhosttyRuntime } from '../runtime.js'
 
 let runtime: GhosttyRuntime | undefined
-let probe: CallbackBridge | undefined
-let original: CallbackBridge | undefined
 let rawReads = 0
 let failRawAt = 0
 
 afterEach(() => {
-  if (runtime && original) Reflect.set(runtime, 'bridge', original)
-  probe?.dispose()
   runtime?.dispose()
   runtime = undefined
-  probe = undefined
-  original = undefined
   failRawAt = 0
+  vi.restoreAllMocks()
 })
 
 async function measuredState() {
-  runtime = await GhosttyRuntime.create()
-  original = runtime.bridge
-  probe = new CallbackBridge(
-    {
-      ...runtime.exports,
-      ghostty_render_state_row_get: (...args) => {
-        // CELLS_RAW is bridge-only; the public row binding reads cells through its iterator.
-        if (args[1] === 5) {
-          rawReads += 1
-          if (rawReads === failRawAt) return GhosttyResult.InvalidValue
-        }
-        return runtime!.exports.ghostty_render_state_row_get(...args)
+  const instantiate = WebAssembly.instantiate
+  const probe = vi.spyOn(WebAssembly, 'instantiate').mockImplementation(async (module, imports) => {
+    const env = imports?.env
+    const rowGet = env?.ghostty_render_state_row_get
+    if (typeof rowGet !== 'function') return instantiate(module, imports)
+    return instantiate(module, {
+      env: {
+        ...env,
+        ghostty_render_state_row_get: (row: number, key: number, out: number) => {
+          // CELLS_RAW is bridge-only; the public row binding reads cells through its iterator.
+          if (key === 5) {
+            rawReads += 1
+            if (rawReads === failRawAt) return GhosttyResult.InvalidValue
+          }
+          return rowGet(row, key, out)
+        },
       },
-    },
-    runtime.layouts,
-  )
-  const module = await WebAssembly.compile(
-    await readFile(new URL('../../../bridge.wasm', import.meta.url)),
-  )
-  const instance = await WebAssembly.instantiate(module, probe.imports)
-  probe.install(instance.exports as Parameters<CallbackBridge['install']>[0])
-  Reflect.set(runtime, 'bridge', probe)
+    })
+  })
+  runtime = await GhosttyRuntime.create()
+  probe.mockRestore()
   const terminal = runtime.createTerminal({ columns: 16, rows: 4 })
   const state = runtime.createRenderState(terminal)
   const capture = (full = false) => {

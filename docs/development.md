@@ -42,19 +42,19 @@ CI runs all three engines across four shards each. Its headless Firefox command 
 
 ## Where things live
 
-| Path                     | Holds                                                                                                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/core/`              | Wasm loading and typed `libghostty-vt` bindings. No DOM globals.                                                                                                                     |
-| `src/term/`              | `TerminalSession`: selection, links, events.                                                                                                                                         |
-| `src/dom/`               | The `Terminal` host: fitting, input, accessibility, clipboard.                                                                                                                       |
-| `src/render/`            | `webgpu/`, `webgl/`, `canvas/`, `pixels/`, `dom/` backends. `shared/` holds the scheduler, glyph atlas, frame contracts, and backend selection. `shaders/` holds GPU shader sources. |
-| `src/worker/`            | The `ghostty-webgpu/worker` entry.                                                                                                                                                   |
-| `src/config-resolver/`   | The host-only `ghostty-webgpu/config-resolver` entry.                                                                                                                                |
-| `scripts/*.zig`          | The Zig sources for `bridge.wasm` and `canvas-compose.wasm`.                                                                                                                         |
-| `bench/`, `scripts/`     | Benchmark entry points and their runners.                                                                                                                                            |
-| `packages/`              | The optional line editor and shader addon. `verify` builds and checks both.                                                                                                          |
-| `demo/`                  | The local terminal lab.                                                                                                                                                              |
-| `site/`, `site-classic/` | The Astro docs and landing sites. Their READMEs say how to build them.                                                                                                               |
+| Path                                  | Holds                                                                                                                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/core/`                           | Wasm loading and typed `libghostty-vt` bindings. No DOM globals.                                                                                                                     |
+| `src/term/`                           | `TerminalSession`: selection, links, events.                                                                                                                                         |
+| `src/dom/`                            | The `Terminal` host: fitting, input, accessibility, clipboard.                                                                                                                       |
+| `src/render/`                         | `webgpu/`, `webgl/`, `canvas/`, `pixels/`, `dom/` backends. `shared/` holds the scheduler, glyph atlas, frame contracts, and backend selection. `shaders/` holds GPU shader sources. |
+| `src/worker/`                         | The `ghostty-webgpu/worker` entry.                                                                                                                                                   |
+| `src/config-resolver/`                | The host-only `ghostty-webgpu/config-resolver` entry.                                                                                                                                |
+| `scripts/*.zig`, `scripts/wasm/*.zig` | The Zig sources for `bridge.wasm` and `canvas-compose.wasm`.                                                                                                                         |
+| `bench/`, `scripts/`                  | Benchmark entry points and their runners.                                                                                                                                            |
+| `packages/`                           | The optional line editor and shader addon. `verify` builds and checks both.                                                                                                          |
+| `demo/`                               | The local terminal lab.                                                                                                                                                              |
+| `site/`, `site-classic/`              | The Astro docs and landing sites. Their READMEs say how to build them.                                                                                                               |
 
 ## Change the docs
 

@@ -1,6 +1,6 @@
 import type { FrameworkResult } from 'waffle/testing/page-runner/framework'
-import type { NativeStage } from '../../ios-browser-options.ts'
-import { nativeStage } from '../../ios-browser-stages.ts'
+import type { NativeStage } from '../../ios-browser/ios-browser-options.ts'
+import { nativeStage } from '../../ios-browser/ios-browser-stages.ts'
 
 // Unit records only. These never establish actual binding, ACKs, or native qualification.
 export function resultFixture(stage: NativeStage = 'synthetic') {

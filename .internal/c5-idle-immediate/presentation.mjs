@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { renderedFrame } from '../../scripts/comparison-render.mjs'
+import { renderedFrame } from '../../scripts/comparison/comparison-render.mjs'
 
 export const c5LatencyEndpoint =
   'Chrome AnimationFrame::Presentation joined by terminal command and animation-frame identity'

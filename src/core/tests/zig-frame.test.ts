@@ -1475,8 +1475,8 @@ describe('WASM frame ownership and row bounds', () => {
       const state = runtime.createRenderState(terminal)
       state.update()
       const allocate = vi.spyOn(runtime.memory, 'allocate')
-      const createIndex = vi.spyOn(runtime.bridge, 'createGlyphIndex')
-      const freeIndex = vi.spyOn(runtime.bridge, 'destroyGlyphIndex')
+      const createIndex = vi.spyOn(runtime.bridgeFunctions, 'bridge_create_glyph_index')
+      const freeIndex = vi.spyOn(runtime.bridgeFunctions, 'bridge_destroy_glyph_index')
       builder = state.createFrameBuilder(8, 2)
       const expectedFrees = allocate.mock.calls.map(([length], index) => [
         allocate.mock.results[index]!.value as number,
@@ -1529,8 +1529,8 @@ describe('WASM frame ownership and row bounds', () => {
         return pointer
       })
       const free = vi.spyOn(memory, 'free')
-      const createIndex = vi.spyOn(runtime.bridge, 'createGlyphIndex')
-      const freeIndex = vi.spyOn(runtime.bridge, 'destroyGlyphIndex')
+      const createIndex = vi.spyOn(runtime.bridgeFunctions, 'bridge_create_glyph_index')
+      const freeIndex = vi.spyOn(runtime.bridgeFunctions, 'bridge_destroy_glyph_index')
       expect(() => state.createFrameBuilder(8, 2)).toThrow(injected)
       expect(free.mock.calls).toEqual(allocations.map(({ pointer, length }) => [pointer, length]))
       expect(freeIndex.mock.calls).toEqual(createIndex.mock.results.map(({ value }) => [value]))

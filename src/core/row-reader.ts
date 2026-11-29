@@ -1,17 +1,16 @@
 import { PACKED_CELL_WORDS, PACKED_ROW_WORDS, PackedCells } from './packed-cells.js'
-import { SnapshotReader, type ExtractSnapshot } from './snapshot-reader.js'
+import { SnapshotReader } from './snapshot-reader.js'
 import type { GhosttyRuntime } from './runtime.js'
 import type { ReadRowsOptions, RenderRow, TerminalSize } from './types.js'
 
 export class RowReader {
   private readonly snapshots: SnapshotReader
 
-  constructor(runtime: GhosttyRuntime, extract?: ExtractSnapshot) {
+  constructor(runtime: GhosttyRuntime, source: 'live' | 'retained' = 'live') {
     this.snapshots = new SnapshotReader(runtime, {
       rowWords: PACKED_ROW_WORDS,
       cellWords: PACKED_CELL_WORDS,
-      operation: 'bridge_read_rows',
-      extract: extract ?? ((...args) => runtime.bridge.readRows(...args)),
+      operation: source === 'live' ? 'bridge_read_rows' : 'bridge_read_retained_rows',
     })
   }
 

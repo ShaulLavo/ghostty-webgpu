@@ -4,7 +4,7 @@ The bounded setup dry run exercised hypothesis, isolated change, existing benchm
 
 ## Existing machinery reused
 
-The research programme owns its source snapshots, worktrees, hardware admission, sealed packets, direct comparisons, analyzers, source-applicability reports, renderer/realm matrix, and decision log. `program.md` adds autonomous continuation around those procedures. `scripts/autoresearch-checkpoint.mjs` writes only the agent's continuation checkpoint and content-addressed history.
+The research programme owns its source snapshots, worktrees, hardware admission, sealed packets, direct comparisons, analyzers, source-applicability reports, renderer/realm matrix, and decision log. `program.md` adds autonomous continuation around those procedures. `scripts/research/autoresearch-checkpoint.mjs` writes only the agent's continuation checkpoint and content-addressed history.
 
 Read the latest local research state and experiment closures before starting. At setup, the programme's generation26 report still called two Canvas prototypes unmeasured. The later `canvas-isolated-prototypes-candidate8986-r01/WIND_DOWN.md` closes both own-control experiments. Cached row-sized ImageData remains an exploratory candidate needing direct qualification. Opaque row clearing is rejected. The programme's current counterpart policy and strict presentation failures remain authoritative.
 

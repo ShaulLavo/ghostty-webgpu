@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { bundleGraph } from '../../../scripts/bundle-graph.mjs'
+import { bundleGraph } from '../../../scripts/build/bundle-graph.mjs'
 
 const result = await Bun.build({
   entrypoints: [resolve(process.argv[2])],

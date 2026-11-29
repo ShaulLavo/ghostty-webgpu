@@ -79,7 +79,7 @@ it('counts remaining dirty rows even when the global flag and some rows were alr
   runtime = await GhosttyRuntime.create()
   const terminal = runtime.createTerminal({ columns: 16, rows: 4 })
   const state = runtime.createRenderState(terminal)
-  const acknowledge = vi.spyOn(runtime.bridge, 'acknowledge')
+  const acknowledge = vi.spyOn(runtime.bridgeFunctions, 'bridge_acknowledge')
   state.update()
   state.acknowledge()
   const [handle, iterator] = acknowledge.mock.calls[0]!
@@ -164,15 +164,17 @@ it('crosses the JS boundary once for a 50-row acknowledgement', async () => {
   const terminal = runtime.createTerminal({ columns: 16, rows: 50 })
   const state = runtime.createRenderState(terminal)
   state.update()
-  const acknowledge = runtime.bridge.acknowledge.bind(runtime.bridge)
-  const calls = vi.spyOn(runtime.bridge, 'acknowledge').mockImplementation((...args) => {
-    inBridge = true
-    try {
-      return acknowledge(...args)
-    } finally {
-      inBridge = false
-    }
-  })
+  const acknowledge = runtime.bridgeFunctions.bridge_acknowledge
+  const calls = vi
+    .spyOn(runtime.bridgeFunctions, 'bridge_acknowledge')
+    .mockImplementation((...args) => {
+      inBridge = true
+      try {
+        return acknowledge(...args)
+      } finally {
+        inBridge = false
+      }
+    })
   measuring = true
   expect(state.acknowledge()).toBe(50)
   measuring = false

@@ -26,10 +26,10 @@ it('extracts only the new rows after an observed N-row scroll', async () => {
   publish()
   terminal.write('\r\nprime 🧑‍💻')
   publish()
-  const read = runtime.bridge.readRetainedText.bind(runtime.bridge)
+  const read = runtime.bridgeFunctions.bridge_read_retained_text
   let extracted = 0
   const memory = runtime.exports.memory
-  vi.spyOn(runtime.bridge, 'readRetainedText').mockImplementation((...args) => {
+  vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text').mockImplementation((...args) => {
     extracted +=
       args[3] === 0
         ? 8

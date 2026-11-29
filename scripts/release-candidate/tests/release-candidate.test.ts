@@ -905,7 +905,7 @@ function syntheticRepository(): string {
     join(root, 'package.json'),
     JSON.stringify({ name: 'ghostty-webgpu', version: '0.2.0' }),
   )
-  writeFileSync(join(root, 'scripts/create-release-candidate.ts'), 'entrypoint\n')
+  writeFileSync(join(root, 'scripts/release-candidate/create-release-candidate.ts'), 'entrypoint\n')
   writeFileSync(join(root, 'scripts/release-candidate/core.ts'), 'core\n')
   writeFileSync(join(root, 'src/config-resolver/canonicalize.ts'), 'canonicalize\n')
   for (const name of ['canonical.ts', 'constants.ts', 'contract.ts', 'link-plan.ts', 'order.ts']) {
@@ -939,8 +939,8 @@ function fixtureCommandRunner(
           'scripts/config-resolver-native/contract.ts',
           'scripts/config-resolver-native/link-plan.ts',
           'scripts/config-resolver-native/order.ts',
-          'scripts/create-release-candidate.ts',
           'scripts/release-candidate/core.ts',
+          'scripts/release-candidate/create-release-candidate.ts',
           'src/config-resolver/canonicalize.ts',
           '',
         ].join('\0'),

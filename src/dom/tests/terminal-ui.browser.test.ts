@@ -38,12 +38,13 @@ import {
   type TerminalAccessibilityController,
 } from '../accessibility.js'
 import { createDomClipboardPolicyAdapter } from '../clipboard.js'
+import { createTerminalElements } from '../elements.js'
 import { fitTerminalFont, type TerminalFitController } from '../fit.js'
 import type { TerminalSubmittedFrame, TerminalSubmittedText } from '../submitted-frame.js'
 import { createDomLinkController, type DomLinkController } from '../links.js'
 import type { CommittedPointerLayout } from '../pointer.js'
 import { createTerminalScrollbar, type TerminalScrollbarClock } from '../scrollbar.js'
-import { Terminal } from '../terminal.js'
+import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuTerminalOptions } from '../types.js'
 
 const decoder = new TextDecoder()
@@ -418,7 +419,7 @@ async function createObservedRendererHarness(
   const snapshots: RendererTextFrameSnapshot[] = []
   let renderState: RenderStateSource | undefined
   let renderer: WebGpuTerminalRenderer | WebGlTerminalRenderer | undefined
-  const retainedRows = vi.spyOn(runtime.bridge, 'readRetainedRows')
+  const retainedRows = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_rows')
   cleanups.push(() => retainedRows.mockRestore())
   let readRowsCalls = () => 0
   let readTextRowsCalls = () => 0
@@ -2858,6 +2859,48 @@ describe('integrated terminal UI host', () => {
     await Promise.resolve()
     expect(errors).toEqual([{ cause: failure, operation: 'clipboardWrite.completion' }])
   })
+
+  it.each(['before', 'after'] as const)(
+    'rejects opening when supplied elements are disposed %s the renderer factory resolves',
+    async (when) => {
+      const host = appendRoot(320, 100)
+      const elements = createTerminalElements(host)
+      cleanups.push(() => elements.dispose())
+      const started = deferred<FrameRenderer>()
+      const finish = deferred<FrameRenderer>()
+      const session = await TerminalSession.create<Event>({
+        runtime: { kind: 'borrowed', runtime },
+      })
+      const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+        autoFit: false,
+        elements,
+        rendererFactory: (options) => {
+          const renderer = new FrameRenderer(
+            elements.canvas,
+            displayedFrameListener(options),
+            options,
+          )
+          started.resolve(renderer)
+          return finish.promise
+        },
+      })
+      cleanups.push(() => terminal.dispose())
+
+      const opened = terminal.open(host)
+      const renderer = await started.promise
+      const dispose = vi.spyOn(renderer, 'dispose')
+      if (when === 'after') {
+        finish.resolve(renderer)
+        await Promise.resolve()
+      }
+      elements.dispose()
+      if (when === 'before') finish.resolve(renderer)
+      await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(terminal.lifecycle).toBe('disposed')
+      expect(host.querySelector('.ghostty-webgpu')).toBeNull()
+    },
+  )
 
   it('copies the main-thread selection and removes UI state on disposal', async () => {
     const host = appendRoot(420, 140)

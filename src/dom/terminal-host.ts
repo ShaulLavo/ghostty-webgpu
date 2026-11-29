@@ -150,6 +150,7 @@ function fittedFontSettingsEqual(
 }
 
 export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements TerminalApi<Mode> {
+  private readonly commands: LocalTerminalExecution['commands'] | WorkerTerminalExecution
   private readonly accessibility: TerminalHostAccessibility
   private documentVisible = true
   private elementVisible = true
@@ -212,6 +213,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     options: GhosttyWebGpuTerminalFromSessionOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
+    this.commands = execution.kind === 'sync' ? execution.commands : execution
     bindCanvasImage(this, this.canvasImages)
     bindStartupBackend(this, () => this.resolveStartupBackend())
     this.cleanup.add(() => this.events.disposeText())
@@ -279,7 +281,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     }
     try {
       if (this.execution.kind === 'sync')
-        this.execution.setClipboardWritePolicy(
+        this.execution.commands.setClipboardWritePolicy(
           createDomClipboardPolicyAdapter({
             onError: (cause, operation) => this.reportError(cause, operation),
             policy: options.clipboardWrite,
@@ -474,13 +476,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       const initialFit = this.prepareInitialFit(elements)
       const initialAppearance = this.execution.appearance
       renderer = await this.createRenderer(elements, initialAppearance, initialFit?.result)
-      if (!this.isOpening(generation)) {
-        const staleRenderer = renderer
-        renderer = undefined
-        invokeCleanup(
-          () => staleRenderer?.dispose(),
-          () => {},
-        )
+      if (!this.isOpening(generation) || elements.signal.aborted) {
         throw openAbortError(parent)
       }
       if (renderer) this.installRenderer(renderer)
@@ -584,17 +580,17 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   geometry(): TerminalResult<Mode, TerminalGeometry> {
     this.ensureActive()
-    return this.result(this.execution.geometry())
+    return this.result(this.commands.geometry())
   }
 
   measure(text: string): TerminalResult<Mode, number> {
     this.ensureActive()
-    return this.result(this.execution.measure(text))
+    return this.result(this.commands.measure(text))
   }
 
   measureTexts(texts: readonly string[]): TerminalResult<Mode, TerminalTextMeasurement> {
     this.ensureActive()
-    return this.result(this.execution.measureTexts(texts))
+    return this.result(this.commands.measureTexts(texts))
   }
 
   writeAndReadGeometry(data: TerminalInputData): TerminalResult<Mode, TerminalGeometry> {
@@ -603,7 +599,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer.invalidateLinks()
     const timing = this.observedOutputTiming()
     const sequence = timing?.output()
-    const geometry = this.execution.writeAndReadGeometry(data)
+    const geometry = this.commands.writeAndReadGeometry(data)
     if (timing) this.markOutputApplied(timing, sequence!)
     if (this.stateValue !== 'open') return this.result(geometry)
     this.updateScrollbar()
@@ -627,7 +623,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   /** Count retained scrollback and visible rows on the active screen. */
   lineCount(): TerminalResult<Mode, number> {
     this.ensureActive()
-    return this.result(this.execution.lineCount())
+    return this.result(this.commands.lineCount())
   }
 
   /** Read clamped, oldest-first active-screen rows [start, end), capped at TERMINAL_READ_LINES_MAX_ROWS.
@@ -638,7 +634,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     options: ReadLinesOptions = {},
   ): TerminalResult<Mode, readonly TerminalLine[]> {
     this.ensureActive()
-    return this.result(this.execution.readLines(start, end, options))
+    return this.result(this.commands.readLines(start, end, options))
   }
 
   visibleLines(): readonly string[] {
@@ -649,7 +645,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   registerLinkProvider(provider: LinkProvider<Event>): LinkProviderRegistration {
     this.ensureActive()
-    const registration = this.execution.registerLinkProvider(provider)
+    const registration = this.commands.registerLinkProvider(provider)
     this.pointer.refreshLinks()
     let disposed = false
     return Object.freeze({
@@ -687,7 +683,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const result =
       owned && this.execution.kind === 'async'
         ? this.execution.writeOwned(data as Uint8Array)
-        : this.execution.write(data)
+        : this.commands.write(data)
     if (timing) this.markOutputApplied(timing, sequence!)
     if (this.stateValue !== 'open') return result
     this.updateScrollbar()
@@ -701,7 +697,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer.invalidateLinks()
     const timing = this.observedOutputTiming()
     const sequence = timing?.output()
-    const result = this.execution.writeln(data)
+    const result = this.commands.writeln(data)
     if (timing) this.markOutputApplied(timing, sequence!)
     if (this.stateValue !== 'open') return this.result(result)
     this.updateScrollbar()
@@ -713,14 +709,14 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.ensureOpen()
     this.writeQueue.noteInput()
     if (this.claimText('text', data)) return this.emptyInputResult()
-    return this.result(this.execution.sendInput(data))
+    return this.result(this.commands.sendInput(data))
   }
 
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
     this.ensureOpen()
     this.writeQueue.noteInput()
     if (this.claimText('paste', data)) return this.emptyInputResult()
-    return this.result(this.execution.paste(data))
+    return this.result(this.commands.paste(data))
   }
 
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult> {
@@ -731,16 +727,16 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       this.claimInput({ type: 'key', input })
     )
       return this.emptyInputResult()
-    return this.result(this.execution.key(input))
+    return this.result(this.commands.key(input))
   }
 
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult> {
     this.ensureOpen()
     this.writeQueue.noteInput()
-    if (input.type === 'key') return this.result(this.execution.key(input.input))
-    if (input.type === 'paste') return this.result(this.execution.paste(input.data))
+    if (input.type === 'key') return this.result(this.commands.key(input.input))
+    if (input.type === 'paste') return this.result(this.commands.paste(input.data))
     return this.result(
-      this.execution.sendInput(input.type === 'composition' ? input.text : input.data),
+      this.commands.sendInput(input.type === 'composition' ? input.text : input.data),
     )
   }
 
@@ -759,7 +755,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.writeQueue.flush()
     this.input.resetTransientState()
     this.pointer.cancel()
-    return this.result(this.execution.reset())
+    return this.result(this.commands.reset())
   }
 
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void> {
@@ -780,46 +776,46 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
-    return this.result(this.execution.scrollToTop())
+    return this.result(this.commands.scrollToTop())
   }
 
   scrollToBottom(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
-    return this.result(this.execution.scrollToBottom())
+    return this.result(this.commands.scrollToBottom())
   }
 
   scrollBy(delta: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
-    return this.result(this.execution.scrollBy(delta))
+    return this.result(this.commands.scrollBy(delta))
   }
 
   scrollToRow(row: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
-    return this.result(this.execution.scrollToRow(row))
+    return this.result(this.commands.scrollToRow(row))
   }
 
   getSelection(
     options: TerminalSelectionFormatOptions = {},
   ): TerminalResult<Mode, string | undefined> {
     this.ensureOpen()
-    return this.result(this.execution.getSelection(options))
+    return this.result(this.commands.getSelection(options))
   }
 
   selectionCoordinates(): TerminalResult<Mode, Readonly<SelectionCoordinates> | undefined> {
     this.ensureOpen()
-    return this.result(this.execution.selectionCoordinates())
+    return this.result(this.commands.selectionCoordinates())
   }
 
   clearSelection(): TerminalResult<Mode, boolean> {
     this.ensureOpen()
     this.pointer.cancel()
-    return this.result(this.execution.clearSelection())
+    return this.result(this.commands.clearSelection())
   }
 
   selectAll(): TerminalResult<Mode, boolean> {
     this.ensureOpen()
     this.pointer.cancel()
-    const result = this.execution.selectAll()
+    const result = this.commands.selectAll()
     return this.result(
       result instanceof Promise
         ? result.then((value) => value.selectionChanged)
@@ -830,7 +826,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   selectRange(start: SelectionPoint, end: SelectionPoint): TerminalResult<Mode, boolean> {
     this.ensureOpen()
     this.pointer.cancel()
-    const result = this.execution.selectRange(start, end)
+    const result = this.commands.selectRange(start, end)
     return this.result(
       result instanceof Promise
         ? result.then((value) => value.selectionChanged)
@@ -841,7 +837,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   selectLines(startRow: number, endRow: number): TerminalResult<Mode, boolean> {
     this.ensureOpen()
     this.pointer.cancel()
-    const result = this.execution.selectLines(startRow, endRow)
+    const result = this.commands.selectLines(startRow, endRow)
     return this.result(
       result instanceof Promise
         ? result.then((value) => value.selectionChanged)
@@ -888,7 +884,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   setAppearance(options: TerminalAppearanceOptions): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     this.writeQueue.flush()
-    return this.result(this.execution.setAppearance(options))
+    return this.result(this.commands.setAppearance(options))
   }
 
   dispose(): TerminalResult<Mode, void> {
@@ -976,7 +972,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.execution.commitLayout(result.font, result.padding)
     this.fittedFont = result.font
     this.layoutCommitted = true
-    this.execution.resize(result.grid)
+    this.execution.commands.resize(result.grid)
     return measured
   }
 
@@ -1152,11 +1148,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private subscribeToSession(): void {
     this.trackSubscription(
-      this.execution.on('appearance', ({ appearance }) => this.handleAppearance(appearance)),
+      this.commands.on('appearance', ({ appearance }) => this.handleAppearance(appearance)),
     )
-    this.trackSubscription(this.execution.on('bell', () => this.events.emit('bell', undefined)))
+    this.trackSubscription(this.commands.on('bell', () => this.events.emit('bell', undefined)))
     this.trackSubscription(
-      this.execution.on('data', ({ bytes, origin }) => {
+      this.commands.on('data', ({ bytes, origin }) => {
         if (origin === 'input') {
           this.writeQueue.noteInput()
           this.observedOutputTiming()?.input()
@@ -1165,7 +1161,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       }),
     )
     this.trackSubscription(
-      this.execution.on('error', (error) => {
+      this.commands.on('error', (error) => {
         this.events.emit('error', error)
         // The opening catch owns cleanup so its rejection retains the actor failure.
         if (
@@ -1178,14 +1174,14 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         }
       }),
     )
-    this.trackSubscription(this.execution.on('renderRequest', () => this.handleRenderRequest()))
-    this.trackSubscription(this.execution.on('resize', ({ grid }) => this.handleResize(grid)))
-    this.trackSubscription(this.execution.on('scroll', (scroll) => this.handleScroll(scroll)))
+    this.trackSubscription(this.commands.on('renderRequest', () => this.handleRenderRequest()))
+    this.trackSubscription(this.commands.on('resize', ({ grid }) => this.handleResize(grid)))
+    this.trackSubscription(this.commands.on('scroll', (scroll) => this.handleScroll(scroll)))
     this.trackSubscription(
-      this.execution.on('selection', (selection) => this.handleSelection(selection)),
+      this.commands.on('selection', (selection) => this.handleSelection(selection)),
     )
     this.trackSubscription(
-      this.execution.on('title', ({ title }) => this.events.emit('title', title)),
+      this.commands.on('title', ({ title }) => this.events.emit('title', title)),
     )
   }
 
@@ -1312,7 +1308,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.layoutCommitted = true
     if (paddingChanged || scrollbarWidthChanged) this.pointer.invalidateLinks()
     this.writeQueue.flush()
-    this.execution.resize(result.grid)
+    this.execution.commands.resize(result.grid)
     // Padding can change without native cells changing; submit its new layout with owned rows.
     if (paddingChanged || scrollbarWidthChanged)
       this.renderer?.refreshRows?.(0, result.grid.rows - 1)
@@ -1330,7 +1326,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = font
     this.layoutCommitted = true
     this.writeQueue.flush()
-    this.execution.resize({
+    this.execution.commands.resize({
       cellHeight: font.cssCellHeight,
       cellWidth: font.cssCellWidth,
       columns: grid.columns,

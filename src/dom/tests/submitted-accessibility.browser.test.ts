@@ -346,7 +346,7 @@ describe('accessibility from real submitted native frames', () => {
     const { terminal, clock } = harness
     const accessibility = controller(terminal)
     const update = vi.spyOn(accessibility, 'update')
-    const extraction = vi.spyOn(runtime.bridge, 'readRetainedText')
+    const extraction = vi.spyOn(runtime.bridgeFunctions, 'bridge_read_retained_text')
     const timers = vi.spyOn(window, 'setTimeout')
     cleanups.push(() => {
       update.mockRestore()

@@ -96,7 +96,7 @@ export class ZigFrameBuilder {
       for (let offset = 140; offset <= 160; offset += 4) this.setUint(offset, 0)
       this.cellPointer = this.allocate(columns * rows * 64)
       this.glyphPointer = this.allocate(columns * rows * 96)
-      this.index = this.runtime.bridge.createGlyphIndex()
+      this.index = this.runtime.bridgeFunctions.bridge_create_glyph_index()
       if (!this.index)
         throw createGhosttyError('frame_builder', 'Unable to allocate the glyph index')
       this.ranges = this.allocate(rows * 16)
@@ -249,7 +249,7 @@ export class ZigFrameBuilder {
       })
       assertGhosttyResult(
         'bridge_build_bidi_frame',
-        this.runtime.bridge.buildBidiFrame(
+        this.runtime.bridgeFunctions.bridge_build_bidi_frame(
           this.state,
           this.iterator,
           this.cells,
@@ -260,7 +260,7 @@ export class ZigFrameBuilder {
     } else {
       assertGhosttyResult(
         'bridge_build_frame',
-        this.runtime.bridge.buildFrame(
+        this.runtime.bridgeFunctions.bridge_build_frame(
           this.state,
           this.iterator,
           this.cells,
@@ -286,7 +286,7 @@ export class ZigFrameBuilder {
   /** Retries a build that reported missing glyphs, rewriting only the cells that waited on them. */
   retryMissing(options: ZigFrameOptions): number {
     this.ensureActive()
-    const patched = this.runtime.bridge.patchFrame(this.frame)
+    const patched = this.runtime.bridgeFunctions.bridge_patch_frame(this.frame)
     if (patched === 0) return this.build(options)
     if (patched === 2)
       throw createGhosttyError('frame_builder', 'The native frame could not finish missing glyphs')
@@ -356,7 +356,7 @@ export class ZigFrameBuilder {
         1,
       ])
     if (!glyph) data[11] = 1
-    this.runtime.bridge.registerGlyph(key, this.entry)
+    this.runtime.bridgeFunctions.bridge_register_glyph(key, this.entry)
   }
 
   /** Joined runs need a full rebuild because cell reuse ignores neighboring cells. */
@@ -371,13 +371,13 @@ export class ZigFrameBuilder {
 
   clearGlyphs(): void {
     this.ensureActive()
-    this.runtime.bridge.clearGlyphs(this.index)
+    this.runtime.bridgeFunctions.bridge_clear_glyphs(this.index)
     this.deferredGlyphs = false
   }
 
   invalidateGlyphPage(page: AtlasPageIdentity): void {
     this.ensureActive()
-    this.runtime.bridge.invalidateGlyphPage(
+    this.runtime.bridgeFunctions.bridge_invalidate_glyph_page(
       this.index,
       page.kind === 'color' ? 1 : 0,
       page.layer,
@@ -390,14 +390,14 @@ export class ZigFrameBuilder {
     const data = new Float32Array(this.runtime.memory.bytes.buffer, this.entry, 12)
     data.fill(0)
     data[11] = 2
-    this.runtime.bridge.registerGlyph(key, this.entry)
+    this.runtime.bridgeFunctions.bridge_register_glyph(key, this.entry)
     this.deferredGlyphs = true
   }
 
   retryDeferredGlyphs(): boolean {
     this.ensureActive()
     this.deferredGlyphs = false
-    const changed = this.runtime.bridge.retryDeferredGlyphs(this.index)
+    const changed = this.runtime.bridgeFunctions.bridge_retry_deferred_glyphs(this.index) !== 0
     // The rebuild that follows retries this frame, so it keeps the ranges already built.
     if (changed) this.setUint(44, 2)
     return changed
@@ -408,11 +408,11 @@ export class ZigFrameBuilder {
     this.disposed = true
     if (this.frame) {
       const cache = this.runtime.memory.view.getUint32(this.frame + 112, true)
-      if (cache) this.runtime.bridge.destroyFrameCache(cache)
+      if (cache) this.runtime.bridgeFunctions.bridge_destroy_frame_cache(cache)
     }
     if (this.ligatureHandle) this.runtime.bridge.unregisterLigatureFinder(this.ligatureHandle)
     this.ligatureHandle = 0
-    if (this.index) this.runtime.bridge.destroyGlyphIndex(this.index)
+    if (this.index) this.runtime.bridgeFunctions.bridge_destroy_glyph_index(this.index)
     this.index = 0
     for (const allocation of this.allocations)
       this.runtime.memory.free(allocation.pointer, allocation.length)

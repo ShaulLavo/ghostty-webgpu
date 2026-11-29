@@ -93,15 +93,20 @@ test.each(['.', 'packages/ghostty-webgpu'])(
 )
 
 test.each([
-  ['main.zig', 'maximum_payload_bytes = 128 * 1024', 'maximum_payload_bytes = 64 * 1024'],
-  ['build.zig', 'config.simd = false', 'config.simd = true'],
+  [
+    'config-resolver-native/main.zig',
+    'maximum_payload_bytes = 128 * 1024',
+    'maximum_payload_bytes = 64 * 1024',
+  ],
+  ['config-resolver-native/build.zig', 'config.simd = false', 'config.simd = true'],
+  ['config-resolver-proof/build/workspace.ts', "LANG: 'C.UTF-8'", "LANG: 'C'"],
 ])(
   'native source changes in %s invalidate input identity and bootstrap state',
   (file, from, to) => {
     const family = nativeInputFixture('.')
     const originalInputs = createNativeInputs(family)
     expect(verifyNativeRepositoryState(family, 'bootstrap')).toBe('bootstrap')
-    const path = join(family, 'scripts/config-resolver-native', file)
+    const path = join(family, 'scripts', file)
     const original = readFileSync(path, 'utf8')
     expect(original).toContain(from)
     writeFileSync(path, original.replace(from, to))

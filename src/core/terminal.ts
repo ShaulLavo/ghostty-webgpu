@@ -8,10 +8,11 @@ import {
   TerminalOption,
   TerminalScreen,
 } from './abi.js'
-import type { AbiLayout, AbiLayouts } from './abi.js'
+import type { AbiLayout, AbiLayouts, GhosttyWasmExports } from './abi.js'
+import type { CallbackBridge } from './bridge.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { readTerminalLines } from './grid-text.js'
-import { fieldOffset, requireLayout } from './memory.js'
+import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import { readSelectionText } from './native-text.js'
 import type { GhosttyRuntime } from './runtime.js'
@@ -202,8 +203,21 @@ function nativePointTag(point: TerminalPoint): PointTag {
   throw createGhosttyError('ghostty_terminal_grid_ref', `Unknown point tag: ${String(point.tag)}`)
 }
 
+export const terminalResources = Symbol('terminalResources')
+
+export interface TerminalResources {
+  readonly bridge: CallbackBridge
+  readonly exports: GhosttyWasmExports
+  readonly layouts: AbiLayouts
+  readonly memory: WasmMemory
+  ensureActive(): void
+  track(terminal: GhosttyTerminal): void
+  untrack(terminal: GhosttyTerminal): void
+}
+
 export class GhosttyTerminal {
   readonly runtime: GhosttyRuntime
+  private readonly resources: TerminalResources
   private readonly effects: TerminalEffects
   private defaultCursorBlinkValue = false
   private defaultCursorStyleValue: TerminalCursorStyle = 'block'
@@ -217,22 +231,29 @@ export class GhosttyTerminal {
   private modeLayout?: ModeAbi
   private selectionLayout?: SizedAbi
   private readonly writeInput = (pointer: number, length: number): void => {
-    this.runtime.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
+    this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
   }
 
   constructor(runtime: GhosttyRuntime, options: TerminalOptions) {
     this.runtime = runtime
+    const owner: { readonly [terminalResources]: TerminalResources } = runtime
+    this.resources = owner[terminalResources]
+    this.resources.ensureActive()
     this.effects = options.effects ?? {}
     this.sizeValue = normalizeTerminalSize(options)
     this.handleValue = this.createHandle()
     try {
-      this.runtime.bridge.registerTerminal(this.handleValue, this.effects, this.sizeValue, (held) =>
-        this.setRenderHeld(held),
+      this.resources.bridge.registerTerminal(
+        this.handleValue,
+        this.effects,
+        this.sizeValue,
+        (held) => this.setRenderHeld(held),
       )
       this.resize(this.sizeValue)
+      this.resources.track(this)
     } catch (cause) {
-      this.runtime.bridge.unregisterTerminal(this.handleValue)
-      this.runtime.exports.ghostty_terminal_free(this.handleValue)
+      this.resources.bridge.unregisterTerminal(this.handleValue)
+      this.resources.exports.ghostty_terminal_free(this.handleValue)
       throw cause
     }
   }
@@ -272,7 +293,7 @@ export class GhosttyTerminal {
     canCapture?: () => boolean,
   ): () => void {
     this.ensureActive()
-    return this.runtime.bridge.subscribeCustomOsc(
+    return this.resources.bridge.subscribeCustomOsc(
       this.handleValue,
       number,
       generation,
@@ -291,11 +312,14 @@ export class GhosttyTerminal {
   }
 
   get title(): string {
-    const layout = requireLayout(this.runtime.layouts, 'GhosttyString')
+    const layout = requireLayout(this.resources.layouts, 'GhosttyString')
     return this.readRequiredData(TerminalData.Title, layout.size, 'TITLE', (pointer) => {
-      const data = this.runtime.memory.view.getUint32(pointer + fieldOffset(layout, 'ptr'), true)
-      const length = this.runtime.memory.view.getUint32(pointer + fieldOffset(layout, 'len'), true)
-      return decoder.decode(this.runtime.memory.bytes.subarray(data, data + length))
+      const data = this.resources.memory.view.getUint32(pointer + fieldOffset(layout, 'ptr'), true)
+      const length = this.resources.memory.view.getUint32(
+        pointer + fieldOffset(layout, 'len'),
+        true,
+      )
+      return decoder.decode(this.resources.memory.bytes.subarray(data, data + length))
     })
   }
 
@@ -321,8 +345,8 @@ export class GhosttyTerminal {
   }
 
   get scrollbar(): TerminalScrollbar {
-    const abi = (this.scrollbarLayout ??= scrollbarAbi(this.runtime.layouts))
-    const memory = this.runtime.memory
+    const abi = (this.scrollbarLayout ??= scrollbarAbi(this.resources.layouts))
+    const memory = this.resources.memory
     const pointer = this.getRequired(TerminalData.Scrollbar, abi.size, 'SCROLLBAR')
     try {
       const view = memory.view
@@ -360,7 +384,7 @@ export class GhosttyTerminal {
       TerminalData.ScrollbackMaxLines,
       4,
       'SCROLLBACK_MAX_LINES',
-      (pointer) => this.runtime.memory.view.getUint32(pointer, true),
+      (pointer) => this.resources.memory.view.getUint32(pointer, true),
     )
   }
 
@@ -370,7 +394,7 @@ export class GhosttyTerminal {
       TerminalData.ScrollbackMaxBytes,
       4,
       'SCROLLBACK_MAX_BYTES',
-      (pointer) => this.runtime.memory.view.getUint32(pointer, true),
+      (pointer) => this.resources.memory.view.getUint32(pointer, true),
     )
   }
 
@@ -380,12 +404,12 @@ export class GhosttyTerminal {
 
   get hasSelection(): boolean {
     this.ensureActive()
-    const abi = (this.selectionLayout ??= selectionAbi(this.runtime.layouts))
-    const memory = this.runtime.memory
+    const abi = (this.selectionLayout ??= selectionAbi(this.resources.layouts))
+    const memory = this.resources.memory
     const pointer = memory.borrow(abi.size)
     try {
       memory.view.setUint32(pointer + abi.sizeField, abi.size, true)
-      const result = this.runtime.exports.ghostty_terminal_get(
+      const result = this.resources.exports.ghostty_terminal_get(
         this.handleValue,
         TerminalData.Selection,
         pointer,
@@ -460,12 +484,12 @@ export class GhosttyTerminal {
 
   isModeEnabled(mode: TerminalMode): boolean {
     this.ensureActive()
-    const abi = (this.modeLayout ??= modeAbi(this.runtime.layouts))
-    const memory = this.runtime.memory
+    const abi = (this.modeLayout ??= modeAbi(this.resources.layouts))
+    const memory = this.resources.memory
     const pointer = memory.borrow(abi.size)
     try {
       memory.view.setUint16(pointer + abi.mode, mode, true)
-      const result = this.runtime.exports.ghostty_terminal_get(
+      const result = this.resources.exports.ghostty_terminal_get(
         this.handleValue,
         TerminalData.Mode,
         pointer,
@@ -480,10 +504,10 @@ export class GhosttyTerminal {
 
   setMode(mode: TerminalMode, enabled: boolean): void {
     this.ensureActive()
-    const abi = (this.modeLayout ??= modeAbi(this.runtime.layouts))
+    const abi = (this.modeLayout ??= modeAbi(this.resources.layouts))
     this.setAllocatedOption(TerminalOption.Mode, abi.size, 'MODE', (pointer) => {
-      this.runtime.memory.view.setUint16(pointer + abi.mode, mode, true)
-      this.runtime.memory.view.setUint8(pointer + abi.value, Number(enabled))
+      this.resources.memory.view.setUint16(pointer + abi.mode, mode, true)
+      this.resources.memory.view.setUint8(pointer + abi.value, Number(enabled))
     })
     if (mode === TerminalMode.SynchronizedOutput) this.setRenderHeld(enabled)
   }
@@ -502,7 +526,7 @@ export class GhosttyTerminal {
       4,
       'SCROLLBACK_MAX_LINES',
       (pointer) => {
-        this.runtime.memory.view.setUint32(pointer, value, true)
+        this.resources.memory.view.setUint32(pointer, value, true)
       },
     )
   }
@@ -520,7 +544,7 @@ export class GhosttyTerminal {
       4,
       'SCROLLBACK_MAX_BYTES',
       (pointer) => {
-        this.runtime.memory.view.setUint32(pointer, value, true)
+        this.resources.memory.view.setUint32(pointer, value, true)
       },
     )
   }
@@ -549,16 +573,16 @@ export class GhosttyTerminal {
 
   selectAll(): boolean {
     this.ensureActive()
-    const abi = (this.selectionLayout ??= selectionAbi(this.runtime.layouts))
-    const pointer = this.runtime.memory.borrow(abi.size)
+    const abi = (this.selectionLayout ??= selectionAbi(this.resources.layouts))
+    const pointer = this.resources.memory.borrow(abi.size)
     try {
-      this.runtime.memory.view.setUint32(pointer + abi.sizeField, abi.size, true)
-      const result = this.runtime.exports.ghostty_terminal_select_all(this.handleValue, pointer)
+      this.resources.memory.view.setUint32(pointer + abi.sizeField, abi.size, true)
+      const result = this.resources.exports.ghostty_terminal_select_all(this.handleValue, pointer)
       if (result === GhosttyResult.NoValue) return false
       assertGhosttyResult('ghostty_terminal_select_all', result)
       assertGhosttyResult(
         'ghostty_terminal_set(SELECTION)',
-        this.runtime.exports.ghostty_terminal_set(
+        this.resources.exports.ghostty_terminal_set(
           this.handleValue,
           TerminalOption.Selection,
           pointer,
@@ -566,7 +590,7 @@ export class GhosttyTerminal {
       )
       return true
     } finally {
-      this.runtime.memory.release(pointer, abi.size)
+      this.resources.memory.release(pointer, abi.size)
     }
   }
 
@@ -577,18 +601,18 @@ export class GhosttyTerminal {
 
   linkAt(point: TerminalPoint): string | undefined {
     this.ensureActive()
-    const pointLayout = requireLayout(this.runtime.layouts, 'GhosttyPoint')
-    const refLayout = requireLayout(this.runtime.layouts, 'GhosttyGridRef')
-    const pointPointer = this.runtime.memory.allocate(pointLayout.size)
-    const refPointer = this.runtime.memory.allocate(refLayout.size)
+    const pointLayout = requireLayout(this.resources.layouts, 'GhosttyPoint')
+    const refLayout = requireLayout(this.resources.layouts, 'GhosttyGridRef')
+    const pointPointer = this.resources.memory.allocate(pointLayout.size)
+    const refPointer = this.resources.memory.allocate(refLayout.size)
     try {
       this.initializePoint(pointPointer, pointLayout, point)
-      this.runtime.memory.view.setUint32(
+      this.resources.memory.view.setUint32(
         refPointer + fieldOffset(refLayout, 'size'),
         refLayout.size,
         true,
       )
-      const result = this.runtime.exports.ghostty_terminal_grid_ref(
+      const result = this.resources.exports.ghostty_terminal_grid_ref(
         this.handleValue,
         pointPointer,
         refPointer,
@@ -596,16 +620,16 @@ export class GhosttyTerminal {
       if (result === GhosttyResult.NoValue) return undefined
       assertGhosttyResult('ghostty_terminal_grid_ref', result)
       const bytes = readNativeBuffer(
-        this.runtime,
+        this.resources.memory,
         'ghostty_grid_ref_hyperlink_uri',
         (buffer, length, out) =>
-          this.runtime.exports.ghostty_grid_ref_hyperlink_uri(refPointer, buffer, length, out),
+          this.resources.exports.ghostty_grid_ref_hyperlink_uri(refPointer, buffer, length, out),
       )
       if (!bytes || bytes.length === 0) return undefined
       return decoder.decode(bytes)
     } finally {
-      this.runtime.memory.free(refPointer, refLayout.size)
-      this.runtime.memory.free(pointPointer, pointLayout.size)
+      this.resources.memory.free(refPointer, refLayout.size)
+      this.resources.memory.free(pointPointer, pointLayout.size)
     }
   }
 
@@ -633,7 +657,7 @@ export class GhosttyTerminal {
         `palette must contain exactly ${paletteLength} colors`,
       )
     }
-    const layout = requireLayout(this.runtime.layouts, 'GhosttyColorRgb')
+    const layout = requireLayout(this.resources.layouts, 'GhosttyColorRgb')
     const size = layout.size * paletteLength
     this.setAllocatedOption(TerminalOption.ColorPalette, size, 'COLOR_PALETTE', (pointer) => {
       for (let index = 0; index < palette.length; index += 1) {
@@ -655,7 +679,7 @@ export class GhosttyTerminal {
       4,
       'DEFAULT_CURSOR_STYLE',
       (pointer) => {
-        this.runtime.memory.view.setInt32(pointer, value, true)
+        this.resources.memory.view.setInt32(pointer, value, true)
       },
     )
     this.defaultCursorStyleValue = style
@@ -673,7 +697,7 @@ export class GhosttyTerminal {
       1,
       'DEFAULT_CURSOR_BLINK',
       (pointer) => {
-        this.runtime.memory.view.setUint8(pointer, Number(blink))
+        this.resources.memory.view.setUint8(pointer, Number(blink))
       },
     )
     this.defaultCursorBlinkValue = blink
@@ -681,7 +705,7 @@ export class GhosttyTerminal {
 
   write(value: string | Uint8Array): void {
     this.ensureActive()
-    this.runtime.memory.withBytes(value, this.writeInput)
+    this.resources.memory.withBytes(value, this.writeInput)
   }
 
   resize(size: Partial<TerminalSize>): void {
@@ -689,7 +713,7 @@ export class GhosttyTerminal {
     const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
     assertGhosttyResult(
       'ghostty_terminal_resize',
-      this.runtime.exports.ghostty_terminal_resize(
+      this.resources.exports.ghostty_terminal_resize(
         this.handleValue,
         next.columns,
         next.rows,
@@ -698,7 +722,7 @@ export class GhosttyTerminal {
       ),
     )
     this.sizeValue = next
-    this.runtime.bridge.updateTerminalSize(this.handleValue, next)
+    this.resources.bridge.updateTerminalSize(this.handleValue, next)
   }
 
   clear(): void {
@@ -716,7 +740,7 @@ export class GhosttyTerminal {
 
   reset(): void {
     this.ensureActive()
-    this.runtime.exports.ghostty_terminal_reset(this.handleValue)
+    this.resources.exports.ghostty_terminal_reset(this.handleValue)
   }
 
   dispose(): void {
@@ -724,28 +748,28 @@ export class GhosttyTerminal {
     if (this.renderHoldTimer !== undefined) clearTimeout(this.renderHoldTimer)
     this.renderHoldTimer = undefined
     this.renderHoldListeners.clear()
-    this.runtime.bridge.unregisterTerminal(this.handleValue)
-    this.runtime.exports.ghostty_terminal_free(this.handleValue)
-    this.runtime.releaseTerminal(this)
+    this.resources.bridge.unregisterTerminal(this.handleValue)
+    this.resources.exports.ghostty_terminal_free(this.handleValue)
+    this.resources.untrack(this)
     this.disposed = true
     this.handleValue = 0
   }
 
   private createHandle(): number {
-    const out = this.runtime.memory.allocateOpaque()
+    const out = this.resources.memory.allocateOpaque()
     try {
       assertGhosttyResult(
         'ghostty_terminal_new',
-        this.runtime.exports.ghostty_terminal_new(
+        this.resources.exports.ghostty_terminal_new(
           0,
           out,
           this.sizeValue.columns,
           this.sizeValue.rows,
         ),
       )
-      return this.runtime.memory.takeOpaque(out, 'ghostty_terminal_new')
+      return this.resources.memory.takeOpaque(out, 'ghostty_terminal_new')
     } finally {
-      this.runtime.memory.freeOpaque(out)
+      this.resources.memory.freeOpaque(out)
     }
   }
 
@@ -759,18 +783,18 @@ export class GhosttyTerminal {
     try {
       return read(pointer)
     } finally {
-      this.runtime.memory.release(pointer, size)
+      this.resources.memory.release(pointer, size)
     }
   }
 
   /** Borrows `size` bytes filled by ghostty_terminal_get; the caller releases them. */
   private getRequired(data: TerminalData, size: number, name: string): number {
     this.ensureActive()
-    const memory = this.runtime.memory
+    const memory = this.resources.memory
     const pointer = memory.borrow(size)
     let result: number = GhosttyResult.InvalidValue
     try {
-      result = this.runtime.exports.ghostty_terminal_get(this.handleValue, data, pointer)
+      result = this.resources.exports.ghostty_terminal_get(this.handleValue, data, pointer)
     } finally {
       // A trap or failure must not leave the shared scratch region claimed.
       if (result !== GhosttyResult.Success) memory.release(pointer, size)
@@ -788,9 +812,9 @@ export class GhosttyTerminal {
   ): number {
     const pointer = this.getRequired(data, size, name)
     try {
-      return read(this.runtime.memory.view, pointer)
+      return read(this.resources.memory.view, pointer)
     } finally {
-      this.runtime.memory.release(pointer, size)
+      this.resources.memory.release(pointer, size)
     }
   }
 
@@ -801,14 +825,14 @@ export class GhosttyTerminal {
     read: (pointer: number) => T,
   ): T | undefined {
     this.ensureActive()
-    const pointer = this.runtime.memory.borrow(size)
+    const pointer = this.resources.memory.borrow(size)
     try {
-      const result = this.runtime.exports.ghostty_terminal_get(this.handleValue, data, pointer)
+      const result = this.resources.exports.ghostty_terminal_get(this.handleValue, data, pointer)
       if (result === GhosttyResult.NoValue) return undefined
       assertGhosttyResult(`ghostty_terminal_get(${name})`, result)
       return read(pointer)
     } finally {
-      this.runtime.memory.release(pointer, size)
+      this.resources.memory.release(pointer, size)
     }
   }
 
@@ -838,36 +862,36 @@ export class GhosttyTerminal {
     name: string,
     write: (pointer: number) => void,
   ): void {
-    const pointer = this.runtime.memory.borrow(size)
+    const pointer = this.resources.memory.borrow(size)
     try {
       write(pointer)
       assertGhosttyResult(
         `ghostty_terminal_set(${name})`,
-        this.runtime.exports.ghostty_terminal_set(this.handleValue, option, pointer),
+        this.resources.exports.ghostty_terminal_set(this.handleValue, option, pointer),
       )
     } finally {
-      this.runtime.memory.release(pointer, size)
+      this.resources.memory.release(pointer, size)
     }
   }
 
   private setNullOption(option: TerminalOption, name: string): void {
     assertGhosttyResult(
       `ghostty_terminal_set(${name})`,
-      this.runtime.exports.ghostty_terminal_set(this.handleValue, option, 0),
+      this.resources.exports.ghostty_terminal_set(this.handleValue, option, 0),
     )
   }
 
   private scrollViewport(tag: ScrollViewportTag, value = 0): void {
     this.ensureActive()
-    const abi = (this.scrollViewportLayout ??= scrollViewportAbi(this.runtime.layouts))
-    const memory = this.runtime.memory
+    const abi = (this.scrollViewportLayout ??= scrollViewportAbi(this.resources.layouts))
+    const memory = this.resources.memory
     const pointer = memory.borrow(abi.size)
     try {
       const view = memory.view
       view.setInt32(pointer + abi.tag, tag, true)
       if (tag === ScrollViewportTag.Delta) view.setInt32(pointer + abi.delta, value, true)
       if (tag === ScrollViewportTag.Row) view.setUint32(pointer + abi.row, value, true)
-      this.runtime.exports.ghostty_terminal_scroll_viewport(this.handleValue, pointer)
+      this.resources.exports.ghostty_terminal_scroll_viewport(this.handleValue, pointer)
     } finally {
       memory.release(pointer, abi.size)
     }
@@ -877,17 +901,17 @@ export class GhosttyTerminal {
     validateUnsigned('x', point.x, uint16Max, 'ghostty_terminal_grid_ref')
     validateUnsigned('y', point.y, uint32Max, 'ghostty_terminal_grid_ref')
     const tag = nativePointTag(point)
-    const union = requireLayout(this.runtime.layouts, 'GhosttyPointValue')
-    const coordinate = requireLayout(this.runtime.layouts, 'GhosttyPointCoordinate')
-    this.runtime.memory.view.setInt32(pointer + fieldOffset(layout, 'tag'), tag, true)
+    const union = requireLayout(this.resources.layouts, 'GhosttyPointValue')
+    const coordinate = requireLayout(this.resources.layouts, 'GhosttyPointCoordinate')
+    this.resources.memory.view.setInt32(pointer + fieldOffset(layout, 'tag'), tag, true)
     const coordinatePointer =
       pointer + fieldOffset(layout, 'value') + fieldOffset(union, 'coordinate')
-    this.runtime.memory.view.setUint16(
+    this.resources.memory.view.setUint16(
       coordinatePointer + fieldOffset(coordinate, 'x'),
       point.x,
       true,
     )
-    this.runtime.memory.view.setUint32(
+    this.resources.memory.view.setUint32(
       coordinatePointer + fieldOffset(coordinate, 'y'),
       point.y,
       true,
@@ -895,14 +919,14 @@ export class GhosttyTerminal {
   }
 
   private readColor(data: TerminalData, name: string): RgbColor | undefined {
-    const layout = requireLayout(this.runtime.layouts, 'GhosttyColorRgb')
+    const layout = requireLayout(this.resources.layouts, 'GhosttyColorRgb')
     return this.readOptionalData(data, layout.size, name, (pointer) =>
       this.decodeColor(pointer, layout),
     )
   }
 
   private readPalette(data: TerminalData, name: string): readonly RgbColor[] {
-    const layout = requireLayout(this.runtime.layouts, 'GhosttyColorRgb')
+    const layout = requireLayout(this.resources.layouts, 'GhosttyColorRgb')
     const size = layout.size * paletteLength
     return this.readRequiredData(data, size, name, (pointer) => {
       const colors: RgbColor[] = []
@@ -915,9 +939,9 @@ export class GhosttyTerminal {
 
   private decodeColor(pointer: number, layout: AbiLayout): RgbColor {
     return {
-      b: this.runtime.memory.view.getUint8(pointer + fieldOffset(layout, 'b')),
-      g: this.runtime.memory.view.getUint8(pointer + fieldOffset(layout, 'g')),
-      r: this.runtime.memory.view.getUint8(pointer + fieldOffset(layout, 'r')),
+      b: this.resources.memory.view.getUint8(pointer + fieldOffset(layout, 'b')),
+      g: this.resources.memory.view.getUint8(pointer + fieldOffset(layout, 'g')),
+      r: this.resources.memory.view.getUint8(pointer + fieldOffset(layout, 'r')),
     }
   }
 
@@ -927,20 +951,20 @@ export class GhosttyTerminal {
       this.setNullOption(option, name)
       return
     }
-    const layout = requireLayout(this.runtime.layouts, 'GhosttyColorRgb')
+    const layout = requireLayout(this.resources.layouts, 'GhosttyColorRgb')
     this.setAllocatedOption(option, layout.size, name, (pointer) => {
       this.writeColor(pointer, layout, validateColor(color))
     })
   }
 
   private writeColor(pointer: number, layout: AbiLayout, color: RgbColor): void {
-    this.runtime.memory.view.setUint8(pointer + fieldOffset(layout, 'r'), color.r)
-    this.runtime.memory.view.setUint8(pointer + fieldOffset(layout, 'g'), color.g)
-    this.runtime.memory.view.setUint8(pointer + fieldOffset(layout, 'b'), color.b)
+    this.resources.memory.view.setUint8(pointer + fieldOffset(layout, 'r'), color.r)
+    this.resources.memory.view.setUint8(pointer + fieldOffset(layout, 'g'), color.g)
+    this.resources.memory.view.setUint8(pointer + fieldOffset(layout, 'b'), color.b)
   }
 
   private ensureActive(): void {
-    this.runtime.ensureActive()
+    this.resources.ensureActive()
     if (!this.disposed) return
     throw createGhosttyError('terminal', 'The terminal has been disposed')
   }
