@@ -286,7 +286,8 @@ snapshot budget return `undefined`.
 Ghostty recognizes OSC 7 and other native directory reports. The logical line's
 `workingDirectories` contains UTF-16 spans tied to the corresponding grid intervals. These
 intervals follow append-oriented output. Cursor-addressed rewrites can reuse an earlier interval.
-Gaps indicate unknown provenance. The URI preserves the reported host and escaping.
+When directory history reaches its limit, it samples repeated reports and can discard older
+positions. Gaps indicate unknown provenance. The URI preserves the reported host and escaping.
 
 Link providers receive the viewport row and, when available, a third argument with the logical
 line and the corresponding buffer row. A provider can return a range with `textStart` and

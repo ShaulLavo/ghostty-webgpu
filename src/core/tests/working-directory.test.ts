@@ -20,6 +20,23 @@ async function createTerminal(options: TerminalOptions = {}) {
   return runtime.createTerminal({ columns: 16, rows: 3, ...options })
 }
 
+async function observePositionReads() {
+  let reads = 0
+  runtime = await createRuntimeWithExports('ghostty_tracked_grid_ref_point', (exports) => {
+    const native = exports as GhosttyWasmExports
+    return {
+      ...native,
+      ghostty_tracked_grid_ref_point(
+        ...args: Parameters<GhosttyWasmExports['ghostty_tracked_grid_ref_point']>
+      ) {
+        reads += 1
+        return native.ghostty_tracked_grid_ref_point(...args)
+      },
+    }
+  })
+  return { terminal: runtime.createTerminal({ columns: 16, rows: 2 }), reads: () => reads }
+}
+
 describe('working-directory provenance', () => {
   it('keeps the exact OSC 7 URI across split headers, payloads, and ST', async () => {
     const terminal = await createTerminal()
@@ -103,27 +120,29 @@ describe('working-directory provenance', () => {
     })
   })
 
-  it('keeps the first and latest reports through a long run of the same directory', async () => {
-    let positionReads = 0
-    runtime = await createRuntimeWithExports('ghostty_tracked_grid_ref_point', (exports) => {
-      const native = exports as GhosttyWasmExports
-      return {
-        ...native,
-        ghostty_tracked_grid_ref_point(
-          ...args: Parameters<GhosttyWasmExports['ghostty_tracked_grid_ref_point']>
-        ) {
-          positionReads += 1
-          return native.ghostty_tracked_grid_ref_point(...args)
-        },
-      }
+  it('keeps each retained report when the first of three repeated reports is pruned', async () => {
+    const terminal = await createTerminal({ rows: 3 })
+    const lines = ['old.txt', 'retained.txt', 'latest.txt']
+    terminal.write(`${lines.map((line) => `${osc7(first.uri)}${line}\r\n`).join('')}live.txt`)
+    terminal.write('\x1b[3J')
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'retained.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 12, directory: first }],
     })
-    const terminal = runtime.createTerminal({ columns: 16, rows: 2 })
+    expect(terminal.readLogicalLine(1)).toMatchObject({
+      text: 'latest.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 10, directory: first }],
+    })
+  })
+
+  it('keeps the first and latest reports through a long run of the same directory', async () => {
+    const { terminal, reads } = await observePositionReads()
     const reportCount = 1025
     terminal.write(
       `${osc7(first.uri)}first.txt\r\n${`${osc7(first.uri)}repeated.txt\r\n`.repeat(reportCount - 2)}${osc7(first.uri)}last.txt\r\nlive.txt`,
     )
-    expect(positionReads).toBeGreaterThan(0)
-    expect(positionReads).toBeLessThanOrEqual(reportCount * 8)
+    expect(reads()).toBeGreaterThan(0)
+    expect(reads()).toBeLessThanOrEqual(reportCount * 4)
     expect(terminal.readLogicalLine(0)).toMatchObject({
       text: 'first.txt',
       workingDirectories: [{ textStart: 0, textEnd: 9, directory: first }],
@@ -133,6 +152,26 @@ describe('working-directory provenance', () => {
       text: 'last.txt',
       workingDirectories: [{ textStart: 0, textEnd: 8, directory: first }],
     })
+  })
+
+  it('updates reports at the same position without rescanning earlier boundaries', async () => {
+    const { terminal, reads } = await observePositionReads()
+    terminal.write(
+      Array.from(
+        { length: 128 },
+        (_, index) => `${osc7(`file:///dir-${index}`)}row${index}\r\n`,
+      ).join(''),
+    )
+    const priorReads = reads()
+    const reportCount = 1025
+    terminal.write(`${osc7(first.uri).repeat(reportCount)}live.txt`)
+    expect(reads() - priorReads).toBeLessThanOrEqual(reportCount * 4)
+    expect(terminal.readLogicalLine(0)?.workingDirectories).toEqual([
+      { textStart: 0, textEnd: 4, directory: { source: 'osc', uri: 'file:///dir-0' } },
+    ])
+    expect(terminal.readLogicalLine(128)?.workingDirectories).toEqual([
+      { textStart: 0, textEnd: 8, directory: first },
+    ])
   })
 
   it('keeps the current PWD and discards positions after width reflow or visual clear', async () => {

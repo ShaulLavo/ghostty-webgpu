@@ -39,6 +39,7 @@ interface CoordinateOutput {
 }
 
 const anchorLimit = 1024
+const anchorHeadroom = 32
 const unknownDirectory = (): undefined => undefined
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 const fileUri =
@@ -117,9 +118,11 @@ export class WorkingDirectoryHistory {
     directory: TerminalWorkingDirectory | undefined,
   ): void {
     const anchors = this.primary
-    if (anchors.length > 0) {
-      this.withPositions((output) => this.trimForAppend(columns, offset, directory?.uri, output))
-    }
+    if (
+      anchors.length > 0 &&
+      this.withPositions((output) => this.updateOrTrim(columns, offset, cursor, directory, output))
+    )
+      return
     if (!directory && !anchors.at(-1)?.directory) return
 
     const anchor = this.createAnchor(cursor, directory)
@@ -128,33 +131,55 @@ export class WorkingDirectoryHistory {
       return
     }
     anchors.push(anchor)
-    if (anchors.length > anchorLimit) this.free(anchors.splice(0, anchors.length - anchorLimit))
+    if (anchors.length > anchorLimit) this.compact()
   }
 
-  private trimForAppend(
+  private updateOrTrim(
     columns: number,
     offset: number,
-    uri: string | undefined,
+    cursor: Cell & { pendingWrap: boolean },
+    directory: TerminalWorkingDirectory | undefined,
     output: CoordinateOutput,
-  ): void {
+  ): boolean {
     const anchors = this.primary
-    const tail = this.resolveOffset(anchors.at(-1)!, columns, output)
-    if (tail < 0 || tail >= offset) {
-      const index = this.resolve(columns, output).findIndex((anchor) => anchor.offset >= offset)
-      if (index !== -1) this.free(anchors.splice(index))
+    const last = anchors.at(-1)!
+    const tail = this.resolveOffset(last, columns, output)
+    if (tail >= 0 && tail < offset) return false
+    if (tail === offset && last.x === cursor.x && last.after === cursor.pendingWrap) {
+      last.directory = directory
+      return true
     }
-    const start = anchors.at(-2)
-    const confirmation = anchors.at(-1)
-    if (!uri || start?.directory?.uri !== uri || confirmation?.directory?.uri !== uri) return
+    if (tail === offset) {
+      this.freeAnchor(anchors.pop()!)
+      return false
+    }
+    const index = this.resolve(columns, output).findIndex((anchor) => anchor.offset >= offset)
+    if (index !== -1) this.free(anchors.splice(index))
+    return false
+  }
 
-    const startOffset = this.resolveOffset(start, columns, output)
-    const confirmationOffset = this.resolveOffset(confirmation, columns, output)
-    if (startOffset < 0 || confirmationOffset <= startOffset) {
-      this.resolve(columns, output)
-      return
+  private compact(): void {
+    const anchors = this.primary
+    let kept = 0
+    for (const [index, anchor] of anchors.entries()) {
+      const uri = anchor.directory?.uri
+      // Thin interior reports while keeping the boundaries of each unchanged run.
+      if (
+        index % 2 === 1 &&
+        uri &&
+        anchors[kept - 1]?.directory?.uri === uri &&
+        anchors[index + 1]?.directory?.uri === uri
+      ) {
+        this.freeAnchor(anchor)
+        continue
+      }
+      anchors[kept] = anchor
+      kept += 1
     }
-    // Keep the first boundary and refresh the latest confirmation for prefix pruning.
-    this.free(anchors.splice(-1))
+    anchors.length = kept
+    // Free a block of old positions when thinning leaves the history near capacity.
+    const excess = kept - (anchorLimit - anchorHeadroom)
+    if (excess > 0) this.free(anchors.splice(0, excess))
   }
 
   snapshot(screen: TerminalScreen, columns: number, totalRows: number): WorkingDirectoryLookup {
@@ -173,10 +198,12 @@ export class WorkingDirectoryHistory {
   }
 
   private free(anchors: readonly Anchor[]): void {
-    for (const { ref, guard } of anchors) {
-      this.memory.exports.ghostty_tracked_grid_ref_free(ref)
-      if (guard !== 0) this.memory.exports.ghostty_tracked_grid_ref_free(guard)
-    }
+    for (const anchor of anchors) this.freeAnchor(anchor)
+  }
+
+  private freeAnchor({ ref, guard }: Anchor): void {
+    this.memory.exports.ghostty_tracked_grid_ref_free(ref)
+    if (guard !== 0) this.memory.exports.ghostty_tracked_grid_ref_free(guard)
   }
 
   private createAnchor(
