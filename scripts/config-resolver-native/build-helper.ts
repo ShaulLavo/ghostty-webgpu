@@ -1,9 +1,11 @@
 import { join } from 'node:path'
 import { BuildFailure } from '../config-resolver-proof/build/identity'
 import { runBuildHelper } from '../config-resolver-proof/build/run'
+import { PROOF_TARGET_CONTRACT } from '../config-resolver-proof/proof-contract'
 import { assertNoEmbeddedFontPayloads } from './artifacts'
 import { NATIVE_BUILD_ROOT, NATIVE_TARGET_CONFIG } from './constants'
 import { loadBuildRecipe, type NativeTargetRecipe } from './contract'
+import { normalizeGeneratedModule } from './generated-diagnostics'
 import { expandNativeToken, projectObservedLinkArgv } from './link-plan'
 
 const scriptDir = import.meta.dirname
@@ -40,6 +42,10 @@ runBuildHelper({
     return { target: expandRecipeTarget(recipe.value.targets[target]), sha256: recipe.sha256 }
   },
   projectLinkPlan: projectObservedLinkArgv,
+  normalizeGeneratedInput(path, target) {
+    // The recipe pins translate-c diagnostics under the proof work root.
+    normalizeGeneratedModule(path, root, PROOF_TARGET_CONTRACT[target].root)
+  },
   inspectBundle(helper, target, linkArgv) {
     assertNoEmbeddedFontPayloads(
       helper,

@@ -174,13 +174,16 @@ function materializeGeneratedModules(
   if (result.status !== 0) throw new BuildFailure(`${kind} generated input materialization failed`)
   assertGeneratedModuleDirectory(work)
   return work.generatedModules
-    .map((module) => ({
-      role: 'generated-resource-source' as const,
-      id: module.id,
-      ...fileIdentity(module.path),
-      acquisition,
-      generation,
-    }))
+    .map((module) => {
+      work.dialect.normalizeGeneratedInput?.(module.path, work.target)
+      return {
+        role: 'generated-resource-source' as const,
+        id: module.id,
+        ...fileIdentity(module.path),
+        acquisition,
+        generation,
+      }
+    })
     .sort(recordOrder)
 }
 

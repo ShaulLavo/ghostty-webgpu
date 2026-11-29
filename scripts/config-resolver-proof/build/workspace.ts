@@ -29,6 +29,7 @@ export type BuildDialect = {
   readonly targetConfig: (target: ProofTarget) => BuildTarget
   readonly loadRecipe: (target: ProofTarget) => RecipeSnapshot
   readonly projectLinkPlan: (argv: readonly string[], target: ProofTarget) => readonly string[]
+  readonly normalizeGeneratedInput?: (path: string, target: ProofTarget) => void
   readonly inspectBundle?: (
     helper: string,
     target: ProofTarget,
