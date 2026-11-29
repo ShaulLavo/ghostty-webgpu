@@ -501,6 +501,9 @@ test('portable reports link beside their artifact and checked-in reports use des
   }
   const review = { coverage: 'Reviewed', links: [{ label: 'screen', path: 'screen.png' }] }
   const portable = markdown(artifact, review)
+  const reportScript = portable.match(/`node (scripts\/[^ ]+) [^`]+`/)?.[1]
+  assert(reportScript)
+  assert(existsSync(new URL(`../../${reportScript}`, import.meta.url)))
   assert(portable.includes('[comparison.json](comparison.json)'))
   assert(portable.includes('[screen](screen.png)'))
   assert(!portable.includes('](benchmarks/mac-m1/comparison.json)'))

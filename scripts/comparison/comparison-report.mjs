@@ -589,7 +589,7 @@ export function markdown(artifact, review = {}, artifactDirectory = '.') {
     'Run `node comparison-runner.mjs --headed --output results` on AC power for headed hardware measurements.',
     '`--headed` selects the browser window independently of `--smoke`, which selects correctness checks.',
     'Hardware runs default to Vulkan Chromium headless-shell on Linux and headed Chromium on macOS; smoke runs default to headless on both. Select one count and path per quiet window; the configured matrix has a bounded budget of ten minutes per case.',
-    'Regenerate the checked-in report with `node scripts/comparison-report.mjs docs/benchmarks/mac-m1/comparison.json docs/benchmarks.md docs/benchmarks/mac-m1/review.json`.',
+    'From the repository root, render a saved result with `node scripts/comparison/comparison-report.mjs results/comparison.json results/comparison.md`.',
     '',
     '## Environment',
     '',
