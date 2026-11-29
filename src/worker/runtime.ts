@@ -411,7 +411,7 @@ export class TerminalWorkerRuntime {
     execution.commitLayout(font, padding)
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
-    execution.resize({
+    execution.commands.resize({
       columns,
       rows,
       cellWidth: font.cssCellWidth,
@@ -613,7 +613,7 @@ export class TerminalWorkerRuntime {
     ]
     for (const event of events) {
       this.subscriptions.push(
-        native.on(event, (value) => {
+        native.commands.on(event, (value) => {
           if (event === 'renderRequest') this.renderer?.schedule()
           if (event === 'scroll') this.renderer?.notifyScroll()
           if (event === 'selection') this.renderer?.notifySelectionChange()
@@ -693,83 +693,83 @@ export class TerminalWorkerRuntime {
         const family = request.args[0].font?.family
         if (family && !this.initialize.faces.some((face) => face.family === family))
           throw workerError('capability', 'font.family', { faceCount: this.faces.length })
-        const result = native.setAppearance(...request.args)
+        const result = native.commands.setAppearance(...request.args)
         if (this.layout) this.applyLayout(this.layout)
         this.renderer?.setTheme(native.appearance.rendererTheme)
         this.renderer?.setCursorBlinkEnabled(native.appearance.cursor.blink)
         return result
       }
       case 'geometry':
-        return native.geometry()
+        return native.commands.geometry()
       case 'measure':
-        return native.measure(...request.args)
+        return native.commands.measure(...request.args)
       case 'measureTexts':
-        return native.measureTexts(...request.args)
+        return native.commands.measureTexts(...request.args)
       case 'writeAndReadGeometry': {
-        const geometry = native.writeAndReadGeometry(...request.args)
+        const geometry = native.commands.writeAndReadGeometry(...request.args)
         this.noteWrite()
         return geometry
       }
       case 'write': {
-        const result = native.write(...request.args)
+        const result = native.commands.write(...request.args)
         this.noteWrite()
         return result
       }
       case 'writeln': {
-        const result = native.writeln(...request.args)
+        const result = native.commands.writeln(...request.args)
         this.noteWrite()
         return result
       }
       case 'sendInput':
-        return native.sendInput(...request.args)
+        return native.commands.sendInput(request.args[0])
       case 'paste':
-        return native.paste(...request.args)
+        return native.commands.paste(request.args[0])
       case 'key':
-        return native.key(...request.args)
+        return native.commands.key(request.args[0])
       case 'reset':
-        return native.reset()
+        return native.commands.reset()
       case 'lineCount':
-        return native.lineCount()
+        return native.commands.lineCount()
       case 'readLines':
-        return native.readLines(...request.args)
+        return native.commands.readLines(...request.args)
       case 'scrollToTop':
-        return native.scrollToTop()
+        return native.commands.scrollToTop()
       case 'scrollToBottom':
-        return native.scrollToBottom()
+        return native.commands.scrollToBottom()
       case 'scrollBy':
-        return native.scrollBy(...request.args)
+        return native.commands.scrollBy(...request.args)
       case 'scrollWheel':
-        return native.scrollWheel(...request.args)
+        return native.pointer.scrollWheel(...request.args)
       case 'scrollToRow':
-        return native.scrollToRow(...request.args)
+        return native.commands.scrollToRow(...request.args)
       case 'getSelection':
-        return native.getSelection(...request.args)
+        return native.commands.getSelection(...request.args)
       case 'selectionSnapshot':
         return native.selectionSnapshot(...request.args)
       case 'selectionPress':
-        return native.selectionPress(...request.args)
+        return native.selectionGesture.selectionPress(...request.args)
       case 'selectionDrag':
-        return native.selectionDrag(...request.args)
+        return native.selectionGesture.selectionDrag(...request.args)
       case 'selectionAutoscrollTick':
-        return native.selectionAutoscrollTick(...request.args)
+        return native.selectionGesture.selectionAutoscrollTick(...request.args)
       case 'selectionRelease':
-        return native.selectionRelease(...request.args)
+        return native.selectionGesture.selectionRelease(...request.args)
       case 'resetSelectionGesture':
-        return native.resetSelectionGesture(...request.args)
+        return native.selectionGesture.resetSelectionGesture(...request.args)
       case 'mouse':
         return native.mouse(...request.args)
       case 'resetMouseTracking':
-        return native.resetMouseTracking(...request.args)
+        return native.pointer.resetMouseTracking()
       case 'selectionCoordinates':
-        return native.selectionCoordinates()
+        return native.commands.selectionCoordinates()
       case 'clearSelection':
-        return native.clearSelection()
+        return native.commands.clearSelection()
       case 'selectAll':
-        return native.selectAll()
+        return native.commands.selectAll()
       case 'selectRange':
-        return native.selectRange(...request.args)
+        return native.commands.selectRange(...request.args)
       case 'selectLines':
-        return native.selectLines(...request.args)
+        return native.commands.selectLines(...request.args)
       case 'resolveLinkSnapshot':
         return native.resolveLinkSnapshot(...request.args)
       case 'resolveLinkDiscovery':
@@ -833,7 +833,7 @@ export class TerminalWorkerRuntime {
       }
       try {
         this.output = data.sequence
-        this.native().write(data.data)
+        this.native().commands.write(data.data)
         this.renderer?.notifyWrite()
         port.postMessage({ ...this.identity(), type: 'output-ack', sequence: this.output })
         if (this.outputWaiter && this.output >= this.outputWaiter.sequence)

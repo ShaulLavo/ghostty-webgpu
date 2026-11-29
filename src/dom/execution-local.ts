@@ -7,41 +7,31 @@ import {
   type DisplayedFrameOptions,
 } from '../render/shared/displayed-frame.js'
 import { copiedFrameRow } from '../render/shared/frame-row.js'
-import type { SelectionPoint } from '../core/selection.js'
-import type { ReadLinesOptions, TerminalSelectionFormatOptions } from '../core/types.js'
+import type { TerminalSelectionFormatOptions } from '../core/types.js'
 import type {
   RendererFrameSnapshot,
   RendererTextFrameSnapshot,
   WebGpuTerminalRendererOptions,
 } from '../render/shared/types.js'
-import type { LinkLineSnapshot, LinkProvider, LinkResolution } from '../term/links.js'
+import type { LinkLineSnapshot, LinkResolution } from '../term/links.js'
 import {
   linkProjectionEquals,
   type LinkProjection,
   type NativeLinkRequest,
   type NativeLinkDiscoveryRequest,
 } from '../term/link-snapshot.js'
-import { TerminalSession } from '../term/session.js'
+import { TerminalSession, type TerminalSessionKeyOptions } from '../term/session.js'
 import {
   NativeSelectionHistory,
   assertSelectionIdentity,
   type SelectionIdentity,
 } from '../term/selection-history.js'
-import type { TerminalSessionKeyOptions } from '../term/session.js'
 import type {
-  TerminalAppearanceOptions,
-  TerminalClipboardWritePolicy,
   TerminalFittedFont,
-  TerminalGrid,
   TerminalInputData,
   TerminalKeyInput,
   TerminalLinkRequest,
   TerminalMouseInput,
-  TerminalSelectionDragInput,
-  TerminalSelectionPressInput,
-  TerminalSelectionReleaseInput,
-  TerminalSessionEventType,
-  TerminalSessionListener,
   TerminalSessionOptions,
 } from '../term/types.js'
 import type { TerminalElementPadding } from './elements.js'
@@ -53,6 +43,46 @@ import {
   type TerminalSubmittedSnapshot,
 } from './submitted-frame.js'
 import { encodeTerminalViewport } from './viewport-encode.js'
+
+type SessionCommands = Pick<
+  TerminalSession<Event>,
+  | 'on'
+  | 'setClipboardWritePolicy'
+  | 'lineCount'
+  | 'readLines'
+  | 'registerLinkProvider'
+  | 'geometry'
+  | 'measure'
+  | 'measureTexts'
+  | 'writeAndReadGeometry'
+  | 'write'
+  | 'writeln'
+  | 'sendInput'
+  | 'paste'
+  | 'key'
+  | 'reset'
+  | 'scrollToTop'
+  | 'scrollToBottom'
+  | 'scrollBy'
+  | 'scrollToRow'
+  | 'getSelection'
+  | 'selectionCoordinates'
+  | 'clearSelection'
+  | 'selectAll'
+  | 'selectRange'
+  | 'selectLines'
+  | 'setAppearance'
+  | 'resize'
+>
+
+type SelectionGesture = Pick<
+  NativeSelectionHistory,
+  | 'resetSelectionGesture'
+  | 'selectionAutoscrollTick'
+  | 'selectionDrag'
+  | 'selectionPress'
+  | 'selectionRelease'
+>
 
 type SubmittedTextFrame = DisplayedTextFrame & {
   readonly [capturedSubmission]: CapturedSubmission
@@ -109,16 +139,20 @@ export class LocalTerminalExecution {
   private summaryValue?: TerminalSubmittedSnapshot
   private linkEpoch = 0
 
+  readonly commands: Readonly<SessionCommands>
+  readonly selectionGesture: SelectionGesture
   private readonly selectionHistory: NativeSelectionHistory
 
   constructor(
     private readonly session: TerminalSession<Event>,
     private readonly generation = 1,
   ) {
+    this.commands = session
     this.selectionHistory = new NativeSelectionHistory(session, () => ({
       generation: this.generation,
       layout: this.layout?.identity ?? 0,
     }))
+    this.selectionGesture = this.selectionHistory
     // Capability getters run with the intent object as their receiver.
     // oxlint-disable-next-line typescript/no-this-alias
     const execution = this
@@ -221,34 +255,10 @@ export class LocalTerminalExecution {
     return this.session.mouse(input)
   }
 
-  resetMouseTracking(): void {
-    this.session.resetMouseTracking()
-  }
-
   selectionSnapshot(options?: TerminalSelectionFormatOptions, expected?: SelectionIdentity) {
     const snapshot = this.selectionHistory.selectionSnapshot(options)
     if (expected) assertSelectionIdentity(expected, snapshot)
     return snapshot
-  }
-
-  selectionPress(input: TerminalSelectionPressInput, expected?: SelectionIdentity) {
-    return this.selectionHistory.selectionPress(input, expected)
-  }
-
-  selectionDrag(input: TerminalSelectionDragInput, expected?: SelectionIdentity) {
-    return this.selectionHistory.selectionDrag(input, expected)
-  }
-
-  selectionAutoscrollTick(input: TerminalSelectionDragInput, expected?: SelectionIdentity) {
-    return this.selectionHistory.selectionAutoscrollTick(input, expected)
-  }
-
-  selectionRelease(input?: TerminalSelectionReleaseInput, expected?: SelectionIdentity) {
-    return this.selectionHistory.selectionRelease(input, expected)
-  }
-
-  resetSelectionGesture(): void {
-    this.selectionHistory.resetSelectionGesture()
   }
 
   get appearance() {
@@ -270,7 +280,6 @@ export class LocalTerminalExecution {
     return this.summaryValue
   }
 
-  // Host controllers receive these intents, never the native session or its render source.
   readonly input = {
     getSelection: (options?: TerminalSelectionFormatOptions) => this.session.getSelection(options),
     selectionCoordinates: () => this.session.selectionCoordinates(),
@@ -286,17 +295,6 @@ export class LocalTerminalExecution {
     resetMouseTracking: () => this.session.resetMouseTracking(),
     scrollWheel: (delta: number, horizontal: boolean) =>
       this.session.scrollWheel(delta, horizontal),
-  }
-  readonly selectionGesture = {
-    resetSelectionGesture: () => this.resetSelectionGesture(),
-    selectionAutoscrollTick: (input: TerminalSelectionDragInput, expected?: SelectionIdentity) =>
-      this.selectionAutoscrollTick(input, expected),
-    selectionDrag: (input: TerminalSelectionDragInput, expected?: SelectionIdentity) =>
-      this.selectionDrag(input, expected),
-    selectionPress: (input: TerminalSelectionPressInput, expected?: SelectionIdentity) =>
-      this.selectionPress(input, expected),
-    selectionRelease: (input?: TerminalSelectionReleaseInput, expected?: SelectionIdentity) =>
-      this.selectionRelease(input, expected),
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),
@@ -324,94 +322,6 @@ export class LocalTerminalExecution {
         ownedLine,
       )
     },
-  }
-
-  on<TType extends TerminalSessionEventType>(
-    type: TType,
-    listener: TerminalSessionListener<TType>,
-  ) {
-    return this.session.on(type, listener)
-  }
-  setClipboardWritePolicy(policy?: TerminalClipboardWritePolicy): void {
-    this.session.setClipboardWritePolicy(policy)
-  }
-  lineCount() {
-    return this.session.lineCount()
-  }
-  readLines(start: number, end: number, options?: ReadLinesOptions) {
-    return this.session.readLines(start, end, options)
-  }
-  registerLinkProvider(provider: LinkProvider<Event>) {
-    return this.session.registerLinkProvider(provider)
-  }
-  geometry() {
-    return this.session.geometry()
-  }
-  measure(text: string) {
-    return this.session.measure(text)
-  }
-  measureTexts(texts: readonly string[]) {
-    return this.session.measureTexts(texts)
-  }
-  writeAndReadGeometry(data: TerminalInputData) {
-    return this.session.writeAndReadGeometry(data)
-  }
-  write(data: TerminalInputData) {
-    return this.session.write(data)
-  }
-  writeln(data: TerminalInputData) {
-    return this.session.writeln(data)
-  }
-  sendInput(data: TerminalInputData) {
-    return this.session.sendInput(data)
-  }
-  paste(data: TerminalInputData) {
-    return this.session.paste(data)
-  }
-  key(input: TerminalKeyInput) {
-    return this.session.key(input)
-  }
-  reset() {
-    return this.session.reset()
-  }
-  scrollToTop() {
-    return this.session.scrollToTop()
-  }
-  scrollToBottom() {
-    return this.session.scrollToBottom()
-  }
-  scrollBy(delta: number) {
-    return this.session.scrollBy(delta)
-  }
-  scrollWheel(delta: number, horizontal: boolean) {
-    return this.session.scrollWheel(delta, horizontal)
-  }
-  scrollToRow(row: number) {
-    return this.session.scrollToRow(row)
-  }
-  getSelection(options?: TerminalSelectionFormatOptions) {
-    return this.session.getSelection(options)
-  }
-  selectionCoordinates() {
-    return this.session.selectionCoordinates()
-  }
-  clearSelection() {
-    return this.session.clearSelection()
-  }
-  selectAll() {
-    return this.session.selectAll()
-  }
-  selectRange(start: SelectionPoint, end: SelectionPoint) {
-    return this.session.selectRange(start, end)
-  }
-  selectLines(startRow: number, endRow: number) {
-    return this.session.selectLines(startRow, endRow)
-  }
-  setAppearance(options: TerminalAppearanceOptions) {
-    return this.session.setAppearance(options)
-  }
-  resize(grid: Partial<TerminalGrid>) {
-    return this.session.resize(grid)
   }
 
   get renderHeld(): boolean {
@@ -602,6 +512,7 @@ export class LocalTerminalExecution {
     options: Omit<WebGpuTerminalRendererOptions, 'renderState'> & DisplayedFrameOptions,
     signal: AbortSignal,
   ): Promise<GhosttyWebGpuRenderer> {
+    signal.throwIfAborted()
     const rendererOptions: WebGpuTerminalRendererOptions & DisplayedFrameOptions = {
       ...options,
       bidi: this.session.bidi,
@@ -609,7 +520,7 @@ export class LocalTerminalExecution {
       [captureSubmission]: () => this.sampleSubmission(),
     }
     const renderer = await factory(rendererOptions, signal)
-    if (this.disposed) {
+    if (this.disposed || signal.aborted) {
       renderer.dispose()
       signal.throwIfAborted()
       throw createGhosttyError(

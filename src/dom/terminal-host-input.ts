@@ -116,7 +116,7 @@ export class TerminalHostInput {
         selectionReadback: {
           hasSelection: () =>
             this.source.execution.kind === 'sync'
-              ? this.source.execution.selectionCoordinates() !== undefined
+              ? this.source.execution.input.selectionCoordinates() !== undefined
               : this.source.execution.submittedFrame?.selection !== undefined,
           copy: () => this.copyUserSelection(view, elements.signal),
         },
@@ -169,7 +169,7 @@ export class TerminalHostInput {
   private async copyUserSelection(view: Window, signal: AbortSignal): Promise<void> {
     const text =
       this.source.execution.kind === 'sync'
-        ? this.source.execution.getSelection()
+        ? this.source.execution.input.getSelection()
         : this.source.execution.selectionSnapshot().then((snapshot) => snapshot.selection?.text)
     if (text === undefined) return
     const copy = this.options.copySelection

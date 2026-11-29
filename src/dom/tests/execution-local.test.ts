@@ -16,7 +16,7 @@ describe('local terminal execution owner', () => {
     const execution = await LocalTerminalExecution.create({})
     cleanups.push(() => execution.dispose())
     const order: string[] = []
-    execution.on('data', ({ bytes }) => order.push(`data:${decoder.decode(bytes)}`))
+    execution.commands.on('data', ({ bytes }) => order.push(`data:${decoder.decode(bytes)}`))
     const bytes = execution.input.key(
       { action: 'press', code: 'KeyA', composing: false, text: 'a' },
       { onEncoded: (encoded) => order.push(`encoded:${decoder.decode(encoded)}`) },
@@ -24,7 +24,7 @@ describe('local terminal execution owner', () => {
     order.push(`return:${decoder.decode(bytes)}`)
     expect(order).toEqual(['encoded:a', 'data:a', 'return:a'])
 
-    execution.write('\u001b[5n')
+    execution.commands.write('\u001b[5n')
     expect(order.at(-1)).toBe('data:\u001b[0n')
   })
 
@@ -38,25 +38,25 @@ describe('local terminal execution owner', () => {
     const before: number[][] = []
     const after: number[][] = []
     native.on('data', ({ bytes }) => before.push(Array.from(bytes)))
-    execution.on('data', ({ bytes }) => after.push(Array.from(bytes)))
+    execution.commands.on('data', ({ bytes }) => after.push(Array.from(bytes)))
     // A native status query proves both byte observers are attached before testing no read reply.
     native.write('\u001b[5n')
-    execution.write('\u001b[5n')
+    execution.commands.write('\u001b[5n')
     expect(after).toEqual(before)
     expect(after).toEqual([[27, 91, 48, 110]])
     before.length = 0
     after.length = 0
 
     native.write('\u001b]52;c;?\u0007')
-    execution.write('\u001b]52;c;?\u0007')
+    execution.commands.write('\u001b]52;c;?\u0007')
     expect(after).toEqual(before)
     expect(after).toEqual([])
     const writes: TerminalClipboardWrite[] = []
-    execution.setClipboardWritePolicy((write) => {
+    execution.commands.setClipboardWritePolicy((write) => {
       writes.push(write)
       return 'success'
     })
-    execution.write('\u001b]52;c;?\u0007')
+    execution.commands.write('\u001b]52;c;?\u0007')
     expect(writes).toEqual([])
     expect(after).toEqual([])
   })
@@ -66,24 +66,24 @@ describe('local terminal execution owner', () => {
     cleanups.push(() => execution.dispose())
     const errors: Array<{ cause: unknown; operation: string }> = []
     const writes: TerminalClipboardWrite[] = []
-    execution.on('error', (error) => errors.push(error))
-    execution.write('\u001b]52;c;ZGVuaWVk\u0007')
+    execution.commands.on('error', (error) => errors.push(error))
+    execution.commands.write('\u001b]52;c;ZGVuaWVk\u0007')
     expect(errors).toEqual([])
-    execution.setClipboardWritePolicy((write) => {
+    execution.commands.setClipboardWritePolicy((write) => {
       writes.push(write)
       return 'success'
     })
-    execution.write('\u001b]52;c;Y29waWVk\u0007')
-    execution.write('\u001b]52;c;cmVwbGFjZWQ=\u0007')
+    execution.commands.write('\u001b]52;c;Y29waWVk\u0007')
+    execution.commands.write('\u001b]52;c;cmVwbGFjZWQ=\u0007')
     expect(decoder.decode(writes[0]!.contents[0]!.data)).toBe('copied')
     expect(decoder.decode(writes[1]!.contents[0]!.data)).toBe('replaced')
-    execution.write('\u001b]52;c;%%%\u0007')
+    execution.commands.write('\u001b]52;c;%%%\u0007')
     expect(writes).toHaveLength(2)
     const failure = new TypeError('Policy rejected the write')
-    execution.setClipboardWritePolicy(() => {
+    execution.commands.setClipboardWritePolicy(() => {
       throw failure
     })
-    execution.write('\u001b]52;c;ZmFpbA==\u0007')
+    execution.commands.write('\u001b]52;c;ZmFpbA==\u0007')
     expect(errors).toEqual([{ cause: failure, operation: 'clipboardWrite' }])
   })
 
@@ -98,7 +98,7 @@ describe('local terminal execution owner', () => {
     )
     expect(session.grid.cellWidth).not.toBe(font.cssCellWidth)
     execution.commitLayout(font, { bottom: 0, left: 3, right: 0, top: 4 })
-    execution.write('initial')
+    execution.commands.write('initial')
     session.renderState.update()
     execution.submit({ cursor: session.renderState.readCursor(), rows: [] })
     const summary = execution.submittedFrame!
@@ -110,12 +110,12 @@ describe('local terminal execution owner', () => {
       rows: session.grid.rows,
     })
     expect(summary.rows[0]?.text.trimEnd()).toBe('initial')
-    execution.write('\rchanged')
+    execution.commands.write('\rchanged')
     session.renderState.update()
     expect(execution.submittedFrame).toBe(summary)
     expect(execution.textFrame()?.rows[0]?.text.trimEnd()).toBe('initial')
     expect(execution.captureViewport(800, 400)).toBeUndefined()
-    execution.resize({ columns: session.grid.columns + 1, rows: session.grid.rows - 1 })
+    execution.commands.resize({ columns: session.grid.columns + 1, rows: session.grid.rows - 1 })
     session.renderState.update()
     execution.submit({ cursor: session.renderState.readCursor(), rows: [] })
     const resized = execution.submittedFrame!
@@ -142,28 +142,28 @@ describe('local terminal execution owner', () => {
     execution.submit({ cursor: session.renderState.readCursor(), rows: [] })
     const displayed = execution.submittedFrame
 
-    execution.write('\x1b[?2027h')
+    execution.commands.write('\x1b[?2027h')
     const texts: readonly string[] = ['👩‍💻中é✈️', '']
-    const measured = execution.measureTexts(texts)
+    const measured = execution.commands.measureTexts(texts)
     expect(measured.texts.map((text) => text.cells)).toEqual([7, 0])
-    expect(execution.measure(texts[0]!)).toBe(7)
+    expect(execution.commands.measure(texts[0]!)).toBe(7)
     expect(measured.geometry).toEqual(session.geometry())
-    expect(execution.geometry()).toEqual(session.geometry())
+    expect(execution.commands.geometry()).toEqual(session.geometry())
 
-    execution.on('title', () => execution.write('later'))
-    const origin = execution.writeAndReadGeometry('\x1b[32m中> \x1b[0m\x1b]0;prompt\x07')
+    execution.commands.on('title', () => execution.commands.write('later'))
+    const origin = execution.commands.writeAndReadGeometry('\x1b[32m中> \x1b[0m\x1b]0;prompt\x07')
     expect(origin.cursor).toMatchObject({ x: 4, y: 0, pendingWrap: false })
     expect(origin.revision).toBeLessThan(execution.revision)
-    expect(execution.geometry()).toEqual(session.geometry())
-    expect(execution.geometry().cursor).not.toEqual(origin.cursor)
+    expect(execution.commands.geometry()).toEqual(session.geometry())
+    expect(execution.commands.geometry().cursor).not.toEqual(origin.cursor)
     expect(execution.submittedFrame).toBe(displayed)
     expect(execution.captureViewport(60, 60)).toBeUndefined()
 
     execution.dispose()
-    expect(() => execution.geometry()).toThrow('disposed')
-    expect(() => execution.measure('late')).toThrow('disposed')
-    expect(() => execution.measureTexts(texts)).toThrow('disposed')
-    expect(() => execution.writeAndReadGeometry('late')).toThrow('disposed')
+    expect(() => execution.commands.geometry()).toThrow('disposed')
+    expect(() => execution.commands.measure('late')).toThrow('disposed')
+    expect(() => execution.commands.measureTexts(texts)).toThrow('disposed')
+    expect(() => execution.commands.writeAndReadGeometry('late')).toThrow('disposed')
   })
 
   it('keeps atomic selection and projected gesture identity with the native owner', async () => {
@@ -176,10 +176,10 @@ describe('local terminal execution owner', () => {
       1,
     )
     execution.commitLayout(font, { bottom: 0, left: 0, right: 0, top: 0 })
-    execution.write('owned selection')
+    execution.commands.write('owned selection')
     session.renderState.update()
     execution.submit({ cursor: session.renderState.readCursor(), rows: [] })
-    execution.selectRange({ x: 0, y: 0 }, { x: 4, y: 0 })
+    execution.commands.selectRange({ x: 0, y: 0 }, { x: 4, y: 0 })
     const snapshot = execution.selectionSnapshot()
     expect(snapshot instanceof Promise).toBe(false)
     expect(snapshot.generation).toBe(7)
@@ -198,12 +198,14 @@ describe('local terminal execution owner', () => {
       repeatIntervalNanoseconds: 500_000_000n,
       timeNanoseconds: 1n,
     }
-    execution.selectionPress(press, snapshot)
-    execution.write('new revision')
-    expect(() => execution.selectionRelease(press.viewport, snapshot)).toThrow('identity changed')
-    execution.resetSelectionGesture()
+    execution.selectionGesture.selectionPress(press, snapshot)
+    execution.commands.write('new revision')
+    expect(() => execution.selectionGesture.selectionRelease(press.viewport, snapshot)).toThrow(
+      'identity changed',
+    )
+    execution.selectionGesture.resetSelectionGesture()
     expect(
-      execution.selectionDrag({
+      execution.selectionGesture.selectionDrag({
         geometry: {
           cellWidth: 10,
           columns: session.grid.columns,
@@ -221,9 +223,9 @@ describe('local terminal execution owner', () => {
     execution.dispose()
     execution.dispose()
     expect(execution.submittedFrame).toBeUndefined()
-    expect(() => execution.write('late')).toThrow()
+    expect(() => execution.commands.write('late')).toThrow()
     expect(() => execution.input.paste('late')).toThrow()
     expect(() => execution.pointer.resetMouseTracking()).toThrow()
-    expect(() => execution.lineCount()).toThrow()
+    expect(() => execution.commands.lineCount()).toThrow()
   })
 })

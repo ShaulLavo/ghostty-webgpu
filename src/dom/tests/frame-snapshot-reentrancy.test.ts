@@ -104,7 +104,7 @@ it.each([
   async ({ damaged, readFirst }) => {
     const terminal = await createTerminal(false, true)
     const { execution, state } = terminal
-    execution.write('\x1b[?25lone')
+    execution.commands.write('\x1b[?25lone')
     state.update()
     terminal.capture().notify('drawn')
     expect(terminal.publications).toBe(1)
@@ -116,7 +116,7 @@ it.each([
     terminal.relay.subscribe(() => {
       seen.push(execution.frameSnapshot())
     })
-    if (damaged) execution.write('\r\ntwo')
+    if (damaged) execution.commands.write('\r\ntwo')
     state.update()
     expect(state.snapshotVersion === firstVersion).toBe(!damaged)
     terminal.capture().notify('drawn')
@@ -137,14 +137,14 @@ it.each([
 it('reads frameSnapshot from a canvas-image listener without native retention', async () => {
   const terminal = await createTerminal(false, false)
   const { execution, state } = terminal
-  execution.write('\x1b[?25lone')
+  execution.commands.write('\x1b[?25lone')
   state.update()
   terminal.capture().notify('drawn')
   const seen: ReturnType<LocalTerminalExecution['frameSnapshot']>[] = []
   terminal.relay.subscribe(() => {
     seen.push(execution.frameSnapshot())
   })
-  execution.write('\r\ntwo')
+  execution.commands.write('\r\ntwo')
   state.update()
   terminal.capture().notify('drawn')
 
@@ -183,10 +183,10 @@ it.each(['mouse', 'press'] as const)(
   async (route) => {
     const terminal = await createTerminal(true, true)
     const { execution, state } = terminal
-    execution.write('\x1b[?25l\x1b[?1000h\x1b[?1006hone')
+    execution.commands.write('\x1b[?25l\x1b[?1000h\x1b[?1006hone')
     state.update()
     terminal.capture().notify('drawn')
-    execution.write('\r\ntwo')
+    execution.commands.write('\r\ntwo')
     state.update()
     const capturedVersion = state.snapshotVersion
     const capturedRevision = execution.revision
@@ -194,9 +194,9 @@ it.each(['mouse', 'press'] as const)(
 
     const versions: (number | undefined)[] = []
     terminal.relay.subscribe(() => {
-      execution.write('\r\nthree')
+      execution.commands.write('\r\nthree')
       if (route === 'mouse') execution.mouse(mouseInput)
-      else execution.selectionPress(pressInput)
+      else execution.selectionGesture.selectionPress(pressInput)
       versions.push(state.snapshotVersion)
     })
     frame.notify('drawn')
@@ -204,7 +204,7 @@ it.each(['mouse', 'press'] as const)(
     expect(terminal.reported).toEqual([])
     expect(capturedVersion).toBe(2)
     expect(versions).toEqual([3])
-    expect(execution.getSelection()).toBeUndefined()
+    expect(execution.commands.getSelection()).toBeUndefined()
     expect(terminal.publications).toBe(2)
     expect(rowText(execution.textFrame()?.rows)).toEqual(['one', 'two', '', ''])
     expect.soft(execution.submittedFrame?.snapshotVersion).toBe(capturedVersion)
@@ -217,10 +217,10 @@ it.each(['mouse', 'press'] as const)(
 it('keeps GPU submission revision and scrollbar with its text when a canvas-image listener writes', async () => {
   const terminal = await createTerminal(false, true)
   const { execution, state } = terminal
-  execution.write('\x1b[?25lone')
+  execution.commands.write('\x1b[?25lone')
   state.update()
   terminal.capture().notify('drawn')
-  execution.write('\r\ntwo')
+  execution.commands.write('\r\ntwo')
   state.update()
   const capturedVersion = state.snapshotVersion
   const capturedRevision = execution.revision
@@ -228,7 +228,7 @@ it('keeps GPU submission revision and scrollbar with its text when a canvas-imag
   const frame = terminal.capture()
 
   terminal.relay.subscribe(() => {
-    execution.write('\r\n3\r\n4\r\n5')
+    execution.commands.write('\r\n3\r\n4\r\n5')
   })
   frame.notify('drawn')
 
@@ -250,17 +250,17 @@ it.each([false, true])(
   async (cached) => {
     const terminal = await createTerminal(true, true)
     const { execution, state } = terminal
-    execution.write('\x1b[?25lone two')
+    execution.commands.write('\x1b[?25lone two')
     state.update()
     terminal.capture().notify('drawn')
     const submitted = execution.submittedFrame
     const first = cached ? execution.frameSnapshot() : undefined
-    execution.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+    execution.commands.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
     state.update()
     const frame = terminal.capture()
 
     terminal.relay.subscribe(() => {
-      execution.clearSelection()
+      execution.commands.clearSelection()
     })
     frame.notify('drawn')
 
@@ -274,7 +274,7 @@ it.each([false, true])(
 
 async function publishedOne() {
   const f = await createTerminal(false, true)
-  f.execution.write('\x1b[?25lone')
+  f.execution.commands.write('\x1b[?25lone')
   f.state.update()
   f.capture().notify('drawn')
   return f
@@ -284,7 +284,7 @@ it('reads lazy submitted text during a retained image listener', async () => {
   const f = await publishedOne()
   const seen: (string[] | undefined)[] = []
   f.relay.subscribe(() => seen.push(rowText(f.execution.textFrame()?.rows)))
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   f.capture().notify('drawn')
   expect(f.reported).toEqual([])
@@ -293,7 +293,7 @@ it('reads lazy submitted text during a retained image listener', async () => {
 
 it('keeps A readable between coordinated acceptance and notification', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   const frame = f.capture()
   expect(rowText(f.execution.frameSnapshot()?.rows)).toEqual(['one', '', '', ''])
@@ -307,11 +307,11 @@ it.each(['snapshot', 'text', 'patches'])(
   'keeps published history after a drop for %s',
   async (read) => {
     const f = await publishedOne()
-    f.execution.write('\r\ntwo')
-    f.execution.selectRange({ x: 0, y: 0 }, { x: 1, y: 0 })
+    f.execution.commands.write('\r\ntwo')
+    f.execution.commands.selectRange({ x: 0, y: 0 }, { x: 1, y: 0 })
     f.state.update()
     const frame = f.capture()
-    const subscription = f.relay.subscribe(() => f.execution.clearSelection())
+    const subscription = f.relay.subscribe(() => f.execution.commands.clearSelection())
     frame.notify('drawn')
     if (subscription.kind === 'subscription') subscription.dispose()
     expect(f.publications).toBe(1)
@@ -336,7 +336,7 @@ it('settles a nested retained publication without discarding its successor', asy
     nested = true
     f.capture().notify('drawn')
   })
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   f.capture().notify('drawn')
   expect(f.reported).toEqual([])
@@ -346,7 +346,7 @@ it('settles a nested retained publication without discarding its successor', asy
 
 it('settles disposal before a replacement observer captures', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   f.capture()
   f.observer.dispose()
@@ -359,7 +359,7 @@ it('settles disposal before a replacement observer captures', async () => {
 
 it('keeps unread A readable after accepted B is disposed without publication', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   f.capture()
   f.observer.dispose()
@@ -369,7 +369,7 @@ it('keeps unread A readable after accepted B is disposed without publication', a
 
 it('keeps undamaged non-retained A available during its listener', async () => {
   const f = await createTerminal(false, false)
-  f.execution.write('\x1b[?25lone')
+  f.execution.commands.write('\x1b[?25lone')
   f.state.update()
   f.capture().notify('drawn')
   const seen: (string[] | undefined)[] = []
@@ -382,11 +382,11 @@ it('keeps undamaged non-retained A available during its listener', async () => {
 
 it('captures the bottom scrollbar before a GPU listener scrolls', async () => {
   const f = await createTerminal(false, true)
-  f.execution.write('\x1b[?25l1\r\n2\r\n3\r\n4\r\n5\r\n6')
+  f.execution.commands.write('\x1b[?25l1\r\n2\r\n3\r\n4\r\n5\r\n6')
   f.state.update()
   expect(f.execution.scrollbar).toEqual({ length: 4, offset: 2, total: 6 })
   const frame = f.capture()
-  f.relay.subscribe(() => f.execution.scrollBy(-1))
+  f.relay.subscribe(() => f.execution.commands.scrollBy(-1))
   frame.notify('drawn')
   expect(f.publications).toBe(1)
   expect(f.execution.scrollbar.offset).toBe(1)
@@ -395,11 +395,11 @@ it('captures the bottom scrollbar before a GPU listener scrolls', async () => {
 
 it('captures row-renderer metadata before a listener writes without scrolling', async () => {
   const f = await createTerminal(false, false, true)
-  f.execution.write('\x1b[?25lone')
+  f.execution.commands.write('\x1b[?25lone')
   f.state.update()
   const revision = f.execution.revision
   const frame = f.capture()
-  f.relay.subscribe(() => f.execution.write('X'))
+  f.relay.subscribe(() => f.execution.commands.write('X'))
   frame.notify('drawn')
   expect(f.publications).toBe(1)
   expect(f.reported).toEqual([])
@@ -410,7 +410,7 @@ it('captures row-renderer metadata before a listener writes without scrolling', 
 
 it('clones only the literal public worker text-frame schema', async () => {
   const f = await createTerminal(false, false, true, true)
-  f.execution.write('\x1b[?25lone')
+  f.execution.commands.write('\x1b[?25lone')
   f.state.update()
   f.capture().notify('drawn')
   const clone = structuredClone(f.execution.textFrame()!)
@@ -421,7 +421,7 @@ it('clones only the literal public worker text-frame schema', async () => {
 it('keeps the effective grid-bump layout through resubmission', async () => {
   const f = await publishedOne()
   const layouts = [f.execution.submittedFrame!.layout]
-  f.execution.resize({ columns: 12 })
+  f.execution.commands.resize({ columns: 12 })
   f.state.update()
   f.capture().notify('drawn')
   layouts.push(f.execution.submittedFrame!.layout)
@@ -436,11 +436,11 @@ it('keeps the effective grid-bump layout through resubmission', async () => {
 
 it('captures the held revision before a listener writes', async () => {
   const f = await publishedOne()
-  f.execution.write('\x1b[?2026h')
+  f.execution.commands.write('\x1b[?2026h')
   f.state.update()
   const revision = f.execution.revision
   const frame = f.capture()
-  f.relay.subscribe(() => f.execution.write('pending'))
+  f.relay.subscribe(() => f.execution.commands.write('pending'))
   frame.notify('drawn')
   expect(f.execution.textFrame()?.renderHeld).toBe(true)
   expect(f.execution.submittedFrame?.nativeRevision).toBe(revision)
@@ -449,10 +449,10 @@ it('captures the held revision before a listener writes', async () => {
 
 it('keeps the submitted old grid after a listener resize drops B', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   const frame = f.capture()
-  const subscription = f.relay.subscribe(() => f.execution.resize({ columns: 12 }))
+  const subscription = f.relay.subscribe(() => f.execution.commands.resize({ columns: 12 }))
   frame.notify('drawn')
   if (subscription.kind === 'subscription') subscription.dispose()
   expect(f.publications).toBe(1)
@@ -480,14 +480,14 @@ it('does not roll back a native publication after its installed submission callb
     },
   })
   cleanups.push(() => observer.dispose())
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   expect(() => observer.emit(f.state, f.state.readCursor(), undefined, [1])).toThrow(
     'after installation',
   )
   expect(() => old.rows).toThrow('retired')
   expect(rowText(f.execution.frameSnapshot()?.rows)).toEqual(['one', 'two', '', ''])
-  f.execution.write('\r\nthree')
+  f.execution.commands.write('\r\nthree')
   f.state.update()
   expect(() => observer.emit(f.state, f.state.readCursor(), undefined, [2])).not.toThrow()
   expect(rowText(f.execution.frameSnapshot()?.rows)).toEqual(['one', 'two', 'three', ''])
@@ -495,7 +495,7 @@ it('does not roll back a native publication after its installed submission callb
 
 it('does not replace a captured layout with a newer unrelated host layout', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   const frame = f.capture()
   f.execution.commitLayout(
@@ -514,7 +514,7 @@ it('does not replace a captured layout with a newer unrelated host layout', asyn
 
 it('owns and deeply freezes fresh captured selection coordinates without copying them', async () => {
   const f = await publishedOne()
-  f.execution.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+  f.execution.commands.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
   const coordinates = f.session.selectionCoordinates()!
   const before = f.execution.sampleSubmission()
   const captured = new CapturedSubmission({ ...before, selection: coordinates })
@@ -532,7 +532,7 @@ it('owns and deeply freezes fresh captured selection coordinates without copying
 
 it('fully recaptures acknowledged rows after a publication-only invalidation', async () => {
   const f = await publishedOne()
-  f.execution.write('\r\ntwo')
+  f.execution.commands.write('\r\ntwo')
   f.state.update()
   const frame = f.capture()
   const subscription = f.relay.subscribe(() => f.observer.invalidate())
