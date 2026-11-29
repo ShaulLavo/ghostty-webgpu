@@ -70,46 +70,53 @@ export interface WorkerFrameDelta extends Omit<WorkerSubmission, 'snapshot' | 's
   readonly buffer: ArrayBuffer
 }
 
+type SessionCommands = LocalTerminalExecution['commands']
+type WorkerSessionInput = {
+  [Command in 'sendInput' | 'paste' | 'key']: (
+    input: Parameters<SessionCommands[Command]>[0],
+  ) => ReturnType<SessionCommands[Command]>
+}
 type NativeCommands = Pick<
-  LocalTerminalExecution,
+  SessionCommands,
+  | 'lineCount'
+  | 'readLines'
   | 'geometry'
   | 'measure'
   | 'measureTexts'
   | 'writeAndReadGeometry'
   | 'write'
   | 'writeln'
-  | 'sendInput'
-  | 'paste'
-  | 'key'
   | 'reset'
-  | 'lineCount'
-  | 'readLines'
   | 'scrollToTop'
   | 'scrollToBottom'
   | 'scrollBy'
-  | 'scrollWheel'
   | 'scrollToRow'
   | 'getSelection'
   | 'selectionCoordinates'
-  | 'selectionSnapshot'
-  | 'selectionPress'
-  | 'selectionDrag'
-  | 'selectionAutoscrollTick'
-  | 'selectionRelease'
-  | 'resetSelectionGesture'
-  | 'mouse'
-  | 'resetMouseTracking'
   | 'clearSelection'
   | 'selectAll'
   | 'selectRange'
   | 'selectLines'
-  | 'frameSnapshot'
-  | 'resolveLinkSnapshot'
-  | 'resolveLinkDiscovery'
-  | 'captureViewport'
   | 'setAppearance'
->
+> &
+  Pick<
+    LocalTerminalExecution,
+    | 'selectionSnapshot'
+    | 'mouse'
+    | 'frameSnapshot'
+    | 'resolveLinkSnapshot'
+    | 'resolveLinkDiscovery'
+    | 'captureViewport'
+  > &
+  LocalTerminalExecution['selectionGesture'] &
+  WorkerSessionInput
+
 export interface WorkerCommands extends NativeCommands {
+  scrollWheel(
+    delta: number,
+    horizontal: boolean,
+  ): ReturnType<LocalTerminalExecution['pointer']['scrollWheel']>
+  resetMouseTracking(): void
   open(canvas: OffscreenCanvas, layout: WorkerLayout): TerminalFittedFont
   layout(layout: WorkerLayout): void
   focused(focused: boolean): void

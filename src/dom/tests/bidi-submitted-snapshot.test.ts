@@ -55,24 +55,24 @@ it.each([
         : { onTextFrame: publish, needsFrameRows: () => true }),
     })
     cleanups.push(() => observer.dispose())
-    execution.write('\x1b[?25lab שלום cd')
-    execution.selectionPress({
+    execution.commands.write('\x1b[?25lab שלום cd')
+    execution.selectionGesture.selectionPress({
       viewport: { x: 3, y: 0 },
       position: { x: 35, y: 5 },
       repeatDistance: 10,
       repeatIntervalNanoseconds: 500_000_000n,
       timeNanoseconds: 1_000_000_000n,
     })
-    execution.selectionDrag({
+    execution.selectionGesture.selectionDrag({
       viewport: { x: 1, y: 0 },
       position: { x: 15, y: 5 },
       geometry: { columns: 20, cellWidth: 10, paddingLeft: 0, screenHeight: 80 },
     })
-    execution.selectionRelease({ x: 1, y: 0 })
+    execution.selectionGesture.selectionRelease({ x: 1, y: 0 })
     const state = session.renderState
     state.update()
     expect(state.renderHeld).toBe(false)
-    expect(execution.getSelection()).toBe('b ם')
+    expect(execution.commands.getSelection()).toBe('b ם')
     expect(selectedColumns(state.readRows()[0]?.cells)).toEqual([1, 2, 6])
     const frame = observer.capture(state, state.readCursor(), undefined, [0, 1, 2, 3])
     state.acknowledge()
@@ -86,8 +86,8 @@ it.each([
     if (readBeforeClear)
       expect(selectedColumns(execution.frameSnapshot()?.rows[0]?.renderCells)).toEqual([1, 2, 6])
 
-    execution.clearSelection()
-    expect(execution.getSelection()).toBeUndefined()
+    execution.commands.clearSelection()
+    expect(execution.commands.getSelection()).toBeUndefined()
     expect(execution.captureViewport(800, 400)).toBeUndefined()
     expect(execution.submittedFrame).toBe(submitted)
     expect(state.snapshotVersion).toBe(submitted?.snapshotVersion)
@@ -150,7 +150,7 @@ async function submittedFixture(entry = 'main', bidi = true) {
     observer.dispose()
     relay.dispose()
   })
-  execution.write('\x1b[?25lab שלום cd')
+  execution.commands.write('\x1b[?25lab שלום cd')
   const state = session.renderState
   const capture = () => observer.capture(state, state.readCursor(), undefined, [0, 1, 2, 3])
   const publishFrame = () => {
@@ -164,19 +164,19 @@ async function submittedFixture(entry = 'main', bidi = true) {
 }
 
 function visualDrag(execution: LocalTerminalExecution, start = 3, end = 1, y = 0) {
-  execution.selectionPress({
+  execution.selectionGesture.selectionPress({
     viewport: { x: start, y },
     position: { x: start * 10 + 5, y: y * 20 + 5 },
     repeatDistance: 10,
     repeatIntervalNanoseconds: 500_000_000n,
     timeNanoseconds: 1_000_000_000n,
   })
-  execution.selectionDrag({
+  execution.selectionGesture.selectionDrag({
     viewport: { x: end, y },
     position: { x: end * 10 + 5, y: y * 20 + 5 },
     geometry: { columns: 20, cellWidth: 10, paddingLeft: 0, screenHeight: 80 },
   })
-  execution.selectionRelease({ x: end, y })
+  execution.selectionGesture.selectionRelease({ x: end, y })
 }
 
 function snapshotSelection(execution: LocalTerminalExecution) {
@@ -196,7 +196,7 @@ it('captures before a reentrant canvas-image listener clears selection', async (
   let during: ReturnType<LocalTerminalExecution['frameSnapshot']>
   let notifications = 0
   f.relay.subscribe(() => {
-    f.execution.clearSelection()
+    f.execution.commands.clearSelection()
     during = f.execution.frameSnapshot()
     notifications += 1
   })
@@ -207,28 +207,28 @@ it('captures before a reentrant canvas-image listener clears selection', async (
   expect(notifications).toBe(1)
   expect(during).toBeUndefined()
   expect(f.publications).toHaveLength(2)
-  expect(f.execution.getSelection()).toBeUndefined()
+  expect(f.execution.commands.getSelection()).toBeUndefined()
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
 })
 
 it.each(['main', 'worker'])('preserves native programmatic selection through %s', async (entry) => {
   const f = await submittedFixture(entry)
-  f.execution.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+  f.execution.commands.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
   f.publishFrame()
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [0, 1, 2] }])
 })
 
 it.each(['main', 'worker'])('owns the nonzero captured offset through %s', async (entry) => {
   const f = await submittedFixture(entry)
-  f.execution.write('\x1b[2J\x1b[3;1Hab שלום cd')
+  f.execution.commands.write('\x1b[2J\x1b[3;1Hab שלום cd')
   visualDrag(f.execution, 3, 1, 2)
-  f.execution.write('\r\n'.repeat(5))
-  f.execution.scrollToRow(1)
+  f.execution.commands.write('\r\n'.repeat(5))
+  f.execution.commands.scrollToRow(1)
   f.publishFrame()
   expect(f.session.scrollbar.offset).toBe(1)
   const version = nativeVersion(f.state)
-  f.execution.scrollToBottom()
+  f.execution.commands.scrollToBottom()
   expect(f.session.scrollbar.offset).toBe(4)
   expect(f.state.snapshotVersion).toBe(version)
   expect(snapshotSelection(f.execution)).toEqual([{ y: 1, columns: [1, 2, 6] }])
@@ -236,10 +236,10 @@ it.each(['main', 'worker'])('owns the nonzero captured offset through %s', async
 
 it('keeps a submitted wide lead and its tail after clear', async () => {
   const f = await submittedFixture()
-  f.execution.write('\r\x1b[2Ka界b שלום cd')
+  f.execution.commands.write('\r\x1b[2Ka界b שלום cd')
   visualDrag(f.execution, 1, 2)
   f.publishFrame()
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2] }])
 })
 
@@ -247,13 +247,13 @@ it('reuses held membership until output advances the native snapshot', async () 
   const f = await submittedFixture()
   visualDrag(f.execution)
   f.publishFrame()
-  f.execution.write('\x1b[?2026h\r\noutput')
+  f.execution.commands.write('\x1b[?2026h\r\noutput')
   f.publishFrame()
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   const held = f.execution.frameSnapshot()
   expect(held?.renderHeld).toBe(true)
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
-  f.execution.write('\x1b[?2026l')
+  f.execution.commands.write('\x1b[?2026l')
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
   const cached = f.execution.frameSnapshot()
   const version = nativeVersion(f.state)
@@ -283,7 +283,7 @@ it('reads captured membership twice without borrowing live pins', async () => {
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
   expect(point).not.toHaveBeenCalled()
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   point.mockClear()
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
@@ -303,7 +303,7 @@ it('does not publish discarded or superseded captured membership', async () => {
   superseded.notify()
   expect(f.publications).toHaveLength(1)
   expect(f.execution.textFrame()).toBe(previous)
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   f.publishFrame()
   expect(f.publications).toHaveLength(2)
   expect(snapshotSelection(f.execution)).toEqual([])
@@ -313,7 +313,7 @@ it('preserves worker resubmission and structured cloning', async () => {
   const f = await submittedFixture('worker')
   visualDrag(f.execution)
   f.publishFrame()
-  f.execution.clearSelection()
+  f.execution.commands.clearSelection()
   f.execution.submit(f.execution.textFrame()!)
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
   const clone = structuredClone(f.execution.textFrame())
@@ -334,7 +334,7 @@ it('keeps the native captured grid after resize without update', async () => {
   visualDrag(f.execution)
   f.publishFrame()
   const version = nativeVersion(f.state)
-  f.execution.resize({ columns: 12 })
+  f.execution.commands.resize({ columns: 12 })
   expect(f.state.snapshotVersion).toBe(version)
   const snapshot = f.execution.frameSnapshot()
   expect(snapshot?.rows[0]?.cells).toHaveLength(20)
@@ -347,8 +347,8 @@ it('keeps captured membership after a programmatic replacement', async () => {
   const f = await submittedFixture()
   visualDrag(f.execution)
   f.publishFrame()
-  f.execution.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
-  expect(f.execution.getSelection()).toBe('a')
+  f.execution.commands.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
+  expect(f.execution.commands.getSelection()).toBe('a')
   expect(snapshotSelection(f.execution)).toEqual([{ y: 0, columns: [1, 2, 6] }])
 })
 
@@ -360,7 +360,7 @@ it.each([false, true])(
     f.publishFrame()
     const previous = cached ? f.execution.frameSnapshot() : undefined
     const version = nativeVersion(f.state)
-    f.execution.write('changed')
+    f.execution.commands.write('changed')
     f.state.update()
     expect(f.state.snapshotVersion).toBeGreaterThan(version)
     expect(f.execution.frameSnapshot()).toBe(previous)
@@ -371,12 +371,12 @@ it('does not decorate a newer native snapshot with an older submitted mask', asy
   const f = await submittedFixture()
   visualDrag(f.execution)
   f.publishFrame()
-  f.execution.write('\r\nB')
+  f.execution.commands.write('\r\nB')
   f.state.update()
   const version = nativeVersion(f.state)
   const frame = f.capture()
   f.relay.subscribe(() => {
-    f.execution.write('\r\nthree')
+    f.execution.commands.write('\r\nthree')
     f.execution.mouse({
       event: { action: 'press', button: 'left', x: 45, y: 35 },
       state: {
@@ -405,7 +405,7 @@ it('does not decorate a newer native snapshot with an older submitted mask', asy
 
 it('shares the native no-mask reader and preserves packed rows', async () => {
   const f = await submittedFixture()
-  f.execution.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+  f.execution.commands.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
   f.publishFrame()
   const first = f.publications.at(-1)![displayedRows]
   expect(first).toBeDefined()

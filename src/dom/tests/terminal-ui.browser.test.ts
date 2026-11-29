@@ -38,12 +38,13 @@ import {
   type TerminalAccessibilityController,
 } from '../accessibility.js'
 import { createDomClipboardPolicyAdapter } from '../clipboard.js'
+import { createTerminalElements } from '../elements.js'
 import { fitTerminalFont, type TerminalFitController } from '../fit.js'
 import type { TerminalSubmittedFrame, TerminalSubmittedText } from '../submitted-frame.js'
 import { createDomLinkController, type DomLinkController } from '../links.js'
 import type { CommittedPointerLayout } from '../pointer.js'
 import { createTerminalScrollbar, type TerminalScrollbarClock } from '../scrollbar.js'
-import { Terminal } from '../terminal.js'
+import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuTerminalOptions } from '../types.js'
 
 const decoder = new TextDecoder()
@@ -2857,6 +2858,39 @@ describe('integrated terminal UI host', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(errors).toEqual([{ cause: failure, operation: 'clipboardWrite.completion' }])
+  })
+
+  it('rejects opening when the supplied elements are disposed during renderer startup', async () => {
+    const host = appendRoot(320, 100)
+    const elements = createTerminalElements(host)
+    cleanups.push(() => elements.dispose())
+    const started = deferred<FrameRenderer>()
+    const finish = deferred<void>()
+    const session = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
+    const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+      autoFit: false,
+      elements,
+      rendererFactory: async (options) => {
+        const renderer = new FrameRenderer(
+          elements.canvas,
+          displayedFrameListener(options),
+          options,
+        )
+        started.resolve(renderer)
+        await finish.promise
+        return renderer
+      },
+    })
+    cleanups.push(() => terminal.dispose())
+
+    const opened = terminal.open(host)
+    const renderer = await started.promise
+    elements.dispose()
+    finish.resolve()
+    await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
+    expect(renderer.disposed).toBe(true)
+    expect(terminal.lifecycle).toBe('disposed')
+    expect(host.querySelector('.ghostty-webgpu')).toBeNull()
   })
 
   it('copies the main-thread selection and removes UI state on disposal', async () => {

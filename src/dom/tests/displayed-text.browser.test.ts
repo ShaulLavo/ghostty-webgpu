@@ -553,15 +553,15 @@ it.each([false, true])(
     )
     const resize = session.on('resize', ({ grid }) => renderer.resize(grid))
     cleanups.push(() => resize.dispose())
-    execution.write('\x1b[?25lone')
+    execution.commands.write('\x1b[?25lone')
     clock.flush()
     const layouts = [execution.submittedFrame!.layout]
-    execution.resize({ columns: 12 })
+    execution.commands.resize({ columns: 12 })
     clock.flush()
     layouts.push(execution.submittedFrame!.layout)
     expect(execution.submittedFrame!.rowPatches).toHaveLength(4)
     if (clean) {
-      execution.write('\x1b[?1000h')
+      execution.commands.write('\x1b[?1000h')
       renderer.notifyWrite()
       clock.flush()
       expect(execution.submittedFrame!.nativeRevision).toBe(execution.revision)

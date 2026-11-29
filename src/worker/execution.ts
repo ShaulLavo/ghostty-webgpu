@@ -489,16 +489,16 @@ export class WorkerTerminalExecution {
   geometry() {
     return this.request('geometry', [])
   }
-  measure(...args: Parameters<LocalTerminalExecution['measure']>) {
+  measure(...args: Parameters<WorkerCommands['measure']>) {
     return this.request('measure', args)
   }
-  measureTexts(...args: Parameters<LocalTerminalExecution['measureTexts']>) {
+  measureTexts(...args: Parameters<WorkerCommands['measureTexts']>) {
     return this.request('measureTexts', args)
   }
-  writeAndReadGeometry(...args: Parameters<LocalTerminalExecution['writeAndReadGeometry']>) {
+  writeAndReadGeometry(...args: Parameters<WorkerCommands['writeAndReadGeometry']>) {
     return this.request('writeAndReadGeometry', args)
   }
-  write(data: Parameters<LocalTerminalExecution['write']>[0]) {
+  write(data: Parameters<WorkerCommands['write']>[0]) {
     if (!(data instanceof Uint8Array)) return this.request('write', [data])
     // Cloning a view copies its whole backing buffer twice; copy the bytes once and transfer.
     // A subclass's slice() may return a view of the caller's buffer, so construct the copy.
@@ -507,16 +507,16 @@ export class WorkerTerminalExecution {
   writeOwned(data: Uint8Array) {
     return this.request('write', [data], [data.buffer as ArrayBuffer])
   }
-  writeln(...args: Parameters<LocalTerminalExecution['writeln']>) {
+  writeln(...args: Parameters<WorkerCommands['writeln']>) {
     return this.request('writeln', args)
   }
-  sendInput(...args: Parameters<LocalTerminalExecution['sendInput']>) {
+  sendInput(...args: Parameters<WorkerCommands['sendInput']>) {
     return this.request('sendInput', args)
   }
-  paste(...args: Parameters<LocalTerminalExecution['paste']>) {
+  paste(...args: Parameters<WorkerCommands['paste']>) {
     return this.request('paste', args)
   }
-  key(...args: Parameters<LocalTerminalExecution['key']>) {
+  key(...args: Parameters<WorkerCommands['key']>) {
     return this.request('key', args)
   }
   reset() {
@@ -525,7 +525,7 @@ export class WorkerTerminalExecution {
   lineCount() {
     return this.request('lineCount', [])
   }
-  readLines(...args: Parameters<LocalTerminalExecution['readLines']>) {
+  readLines(...args: Parameters<WorkerCommands['readLines']>) {
     return this.request('readLines', args)
   }
   scrollToTop() {
@@ -534,13 +534,13 @@ export class WorkerTerminalExecution {
   scrollToBottom() {
     return this.request('scrollToBottom', [])
   }
-  scrollBy(...args: Parameters<LocalTerminalExecution['scrollBy']>) {
+  scrollBy(...args: Parameters<WorkerCommands['scrollBy']>) {
     return this.request('scrollBy', args)
   }
-  scrollToRow(...args: Parameters<LocalTerminalExecution['scrollToRow']>) {
+  scrollToRow(...args: Parameters<WorkerCommands['scrollToRow']>) {
     return this.request('scrollToRow', args)
   }
-  getSelection(...args: Parameters<LocalTerminalExecution['getSelection']>) {
+  getSelection(...args: Parameters<WorkerCommands['getSelection']>) {
     return this.request('getSelection', args)
   }
   selectionCoordinates() {
@@ -552,40 +552,39 @@ export class WorkerTerminalExecution {
   selectAll() {
     return this.request('selectAll', [])
   }
-  selectRange(...args: Parameters<LocalTerminalExecution['selectRange']>) {
+  selectRange(...args: Parameters<WorkerCommands['selectRange']>) {
     return this.request('selectRange', args)
   }
-  selectLines(...args: Parameters<LocalTerminalExecution['selectLines']>) {
+  selectLines(...args: Parameters<WorkerCommands['selectLines']>) {
     return this.request('selectLines', args)
   }
-  setAppearance(...args: Parameters<LocalTerminalExecution['setAppearance']>) {
+  setAppearance(...args: Parameters<WorkerCommands['setAppearance']>) {
     return this.request('setAppearance', args)
   }
   frameSnapshot() {
     return this.request('frameSnapshot', [])
   }
-  captureViewport(...args: Parameters<LocalTerminalExecution['captureViewport']>) {
+  captureViewport(...args: Parameters<WorkerCommands['captureViewport']>) {
     return this.request('captureViewport', args)
   }
 
-  selectionSnapshot(...args: Parameters<LocalTerminalExecution['selectionSnapshot']>) {
+  selectionSnapshot(...args: Parameters<WorkerCommands['selectionSnapshot']>) {
     return this.request('selectionSnapshot', args)
   }
 
   readonly selectionGesture = {
     resetSelectionGesture: () => this.request('resetSelectionGesture', []),
-    selectionPress: (...args: Parameters<LocalTerminalExecution['selectionPress']>) =>
+    selectionPress: (...args: Parameters<WorkerCommands['selectionPress']>) =>
       this.request('selectionPress', args),
-    selectionDrag: (...args: Parameters<LocalTerminalExecution['selectionDrag']>) =>
+    selectionDrag: (...args: Parameters<WorkerCommands['selectionDrag']>) =>
       this.request('selectionDrag', args),
-    selectionAutoscrollTick: (
-      ...args: Parameters<LocalTerminalExecution['selectionAutoscrollTick']>
-    ) => this.request('selectionAutoscrollTick', args),
-    selectionRelease: (...args: Parameters<LocalTerminalExecution['selectionRelease']>) =>
+    selectionAutoscrollTick: (...args: Parameters<WorkerCommands['selectionAutoscrollTick']>) =>
+      this.request('selectionAutoscrollTick', args),
+    selectionRelease: (...args: Parameters<WorkerCommands['selectionRelease']>) =>
       this.request('selectionRelease', args),
   }
   readonly pointer = {
-    mouse: (input: Parameters<LocalTerminalExecution['mouse']>[0]) =>
+    mouse: (input: Parameters<WorkerCommands['mouse']>[0]) =>
       this.request('mouse', [input, this.selectionIdentity]),
     mouseTracking: () => this.confirmed().mouseTracking,
     resetMouseTracking: () => this.request('resetMouseTracking', []),
