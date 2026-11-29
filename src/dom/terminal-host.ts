@@ -476,13 +476,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       const initialFit = this.prepareInitialFit(elements)
       const initialAppearance = this.execution.appearance
       renderer = await this.createRenderer(elements, initialAppearance, initialFit?.result)
-      if (!this.isOpening(generation)) {
-        const staleRenderer = renderer
-        renderer = undefined
-        invokeCleanup(
-          () => staleRenderer?.dispose(),
-          () => {},
-        )
+      if (!this.isOpening(generation) || elements.signal.aborted) {
         throw openAbortError(parent)
       }
       if (renderer) this.installRenderer(renderer)

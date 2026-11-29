@@ -2860,38 +2860,47 @@ describe('integrated terminal UI host', () => {
     expect(errors).toEqual([{ cause: failure, operation: 'clipboardWrite.completion' }])
   })
 
-  it('rejects opening when the supplied elements are disposed during renderer startup', async () => {
-    const host = appendRoot(320, 100)
-    const elements = createTerminalElements(host)
-    cleanups.push(() => elements.dispose())
-    const started = deferred<FrameRenderer>()
-    const finish = deferred<void>()
-    const session = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
-    const terminal = createGhosttyWebGpuTerminalFromSession(session, {
-      autoFit: false,
-      elements,
-      rendererFactory: async (options) => {
-        const renderer = new FrameRenderer(
-          elements.canvas,
-          displayedFrameListener(options),
-          options,
-        )
-        started.resolve(renderer)
-        await finish.promise
-        return renderer
-      },
-    })
-    cleanups.push(() => terminal.dispose())
+  it.each(['before', 'after'] as const)(
+    'rejects opening when supplied elements are disposed %s the renderer factory resolves',
+    async (when) => {
+      const host = appendRoot(320, 100)
+      const elements = createTerminalElements(host)
+      cleanups.push(() => elements.dispose())
+      const started = deferred<FrameRenderer>()
+      const finish = deferred<FrameRenderer>()
+      const session = await TerminalSession.create<Event>({
+        runtime: { kind: 'borrowed', runtime },
+      })
+      const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+        autoFit: false,
+        elements,
+        rendererFactory: (options) => {
+          const renderer = new FrameRenderer(
+            elements.canvas,
+            displayedFrameListener(options),
+            options,
+          )
+          started.resolve(renderer)
+          return finish.promise
+        },
+      })
+      cleanups.push(() => terminal.dispose())
 
-    const opened = terminal.open(host)
-    const renderer = await started.promise
-    elements.dispose()
-    finish.resolve()
-    await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
-    expect(renderer.disposed).toBe(true)
-    expect(terminal.lifecycle).toBe('disposed')
-    expect(host.querySelector('.ghostty-webgpu')).toBeNull()
-  })
+      const opened = terminal.open(host)
+      const renderer = await started.promise
+      const dispose = vi.spyOn(renderer, 'dispose')
+      if (when === 'after') {
+        finish.resolve(renderer)
+        await Promise.resolve()
+      }
+      elements.dispose()
+      if (when === 'before') finish.resolve(renderer)
+      await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
+      expect(dispose).toHaveBeenCalledOnce()
+      expect(terminal.lifecycle).toBe('disposed')
+      expect(host.querySelector('.ghostty-webgpu')).toBeNull()
+    },
+  )
 
   it('copies the main-thread selection and removes UI state on disposal', async () => {
     const host = appendRoot(420, 140)
