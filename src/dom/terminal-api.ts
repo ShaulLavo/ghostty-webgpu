@@ -5,7 +5,9 @@ import type {
   TerminalGeometry,
   TerminalTextMeasurement,
   TerminalLine,
+  TerminalLogicalLine,
   TerminalSelectionFormatOptions,
+  TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
 import type { RendererFrameSnapshot } from '../render/shared/types.js'
@@ -86,6 +88,10 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
     end: number,
     options?: ReadLinesOptions,
   ): TerminalResult<Mode, readonly TerminalLine[]>
+  /** Reads the logical line containing a physical buffer row, including scrollback. */
+  readLogicalLine(row: number): TerminalResult<Mode, TerminalLogicalLine | undefined>
+  /** Last working-directory report from the terminal stream, if known. */
+  getWorkingDirectory(): TerminalResult<Mode, TerminalWorkingDirectory | undefined>
   write(data: TerminalInputData): TerminalResult<Mode, TerminalMutationResult>
   writeBatched(
     data: TerminalInputData,

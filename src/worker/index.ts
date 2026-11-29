@@ -64,6 +64,13 @@ export const Terminal = Object.freeze({
 export { TerminalWorkerError } from '../transport/worker-errors.js'
 export { TerminalWorkerPool, type TerminalWorkerPoolOptions } from './pool.js'
 export type { TerminalApi, TerminalResult } from '../dom/terminal-api.js'
+export type {
+  TerminalLogicalCell,
+  TerminalLogicalLine,
+  TerminalWorkingDirectory,
+  TerminalWorkingDirectorySpan,
+} from '../core/types.js'
+export type { LinkProviderContext, LogicalLinkRange } from '../term/links.js'
 export type { TerminalBatchedWriteOptions, TerminalWriteQueueOptions } from '../dom/write-queue.js'
 export type {
   TerminalSubmittedFrame,

@@ -732,6 +732,10 @@ export class TerminalWorkerRuntime {
         return native.commands.lineCount()
       case 'readLines':
         return native.commands.readLines(...request.args)
+      case 'readLogicalLine':
+        return native.commands.readLogicalLine(...request.args)
+      case 'getWorkingDirectory':
+        return native.commands.getWorkingDirectory()
       case 'scrollToTop':
         return native.commands.scrollToTop()
       case 'scrollToBottom':

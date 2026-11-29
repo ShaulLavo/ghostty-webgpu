@@ -11,7 +11,7 @@ import {
 import type { AbiLayout, AbiLayouts, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
-import { readTerminalLines } from './grid-text.js'
+import { readTerminalLines, readTerminalLogicalLine } from './grid-text.js'
 import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import { readSelectionText } from './native-text.js'
@@ -21,6 +21,7 @@ import type {
   RgbColor,
   TerminalColors,
   TerminalLine,
+  TerminalLogicalLine,
   CustomOscObservation,
   TerminalCursor,
   TerminalCursorStyle,
@@ -371,6 +372,12 @@ export class GhosttyTerminal {
   readLines(start: number, end: number, options: ReadLinesOptions = {}): readonly TerminalLine[] {
     this.ensureActive()
     return readTerminalLines(this, start, end, options)
+  }
+
+  /** Reads a soft-wrapped buffer line. Invalid rows and reads beyond the snapshot budget return undefined. */
+  readLogicalLine(row: number): TerminalLogicalLine | undefined {
+    this.ensureActive()
+    return readTerminalLogicalLine(this, row)
   }
 
   /** Actual retained physical rows, excluding the active screen. */

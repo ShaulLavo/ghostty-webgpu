@@ -14,8 +14,10 @@ import type {
   TerminalGeometry,
   TerminalTextMeasurement,
   TerminalLine,
+  TerminalLogicalLine,
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
+  TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { RendererFrameSnapshot, RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
@@ -635,6 +637,16 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   ): TerminalResult<Mode, readonly TerminalLine[]> {
     this.ensureActive()
     return this.result(this.commands.readLines(start, end, options))
+  }
+
+  readLogicalLine(row: number): TerminalResult<Mode, TerminalLogicalLine | undefined> {
+    this.ensureActive()
+    return this.result(this.commands.readLogicalLine(row))
+  }
+
+  getWorkingDirectory(): TerminalResult<Mode, TerminalWorkingDirectory | undefined> {
+    this.ensureActive()
+    return this.result(this.commands.getWorkingDirectory())
   }
 
   visibleLines(): readonly string[] {
