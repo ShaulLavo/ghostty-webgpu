@@ -57,6 +57,7 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   readonly submittedFrame: TerminalSubmittedFrame | undefined
   readonly textarea: HTMLTextAreaElement | undefined
 
+  /** Send input from an extension or input owner without offering it back to input handlers. */
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult>
   open(parent: HTMLElement): Promise<void>
   connectInput(handler: TerminalInputHandler): TerminalResult<Mode, TerminalInputConnection>
@@ -73,6 +74,8 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   focusNextLink(): Promise<boolean>
   registerLinkProvider(provider: LinkProvider<Event>): LinkProviderRegistration
   setAccessibilityEnabled(enabled: boolean): boolean
+  /** Set the terminal input's accessible name before or after opening. */
+  setAccessibleLabel(label: string): void
   onText(listener: (text: TerminalSubmittedText) => void): GhosttyWebGpuTerminalSubscription
   visibleLines(): readonly string[]
 
@@ -98,8 +101,11 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
     options?: TerminalBatchedWriteOptions,
   ): Promise<TerminalMutationResult>
   writeln(data: TerminalInputData): TerminalResult<Mode, TerminalMutationResult>
+  /** Send text or bytes directly without applying paste formatting. */
   sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult>
+  /** Send paste input using the terminal's current bracketed paste mode. */
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult>
+  /** Encode a physical key in the current native keyboard mode. */
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult>
   reset(): TerminalResult<Mode, TerminalMutationResult>
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void>

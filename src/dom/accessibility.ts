@@ -7,7 +7,6 @@ type AccessibilitySnapshot = Pick<RendererTextFrameSnapshot, 'cursor' | 'painted
 }
 
 export interface TerminalAccessibilityOptions {
-  readonly label?: string
   readonly liveRegionMaxCharacters?: number
   readonly liveRegionMaxEntries?: number
   readonly root: HTMLElement
@@ -54,10 +53,8 @@ interface TextareaAttributes {
   readonly activeDescendant: string | null
   readonly controls: string | null
   readonly describedBy: string | null
-  readonly label: string | null
 }
 
-const defaultLabel = 'Terminal input'
 const defaultLiveRegionMaxCharacters = 1_024
 const defaultLiveRegionMaxEntries = 8
 let accessibilityId = 0
@@ -70,12 +67,6 @@ function positiveSafeInteger(name: string, value: number): number {
 function nonNegativeSafeInteger(name: string, value: number): number {
   if (Number.isSafeInteger(value) && value >= 0) return value
   throw new RangeError(`${name} must be a non-negative safe integer`)
-}
-
-function nonEmptyLabel(value: string | undefined): string {
-  const label = value ?? defaultLabel
-  if (label.trim().length > 0) return label
-  throw new TypeError('label must not be empty')
 }
 
 function withIdReference(current: string | null, id: string): string {
@@ -252,7 +243,6 @@ class OwnedTerminalAccessibility implements TerminalAccessibilityController {
     )
     restoreAttribute(this.textarea, 'aria-controls', this.textareaAttributes.controls)
     restoreAttribute(this.textarea, 'aria-describedby', this.textareaAttributes.describedBy)
-    restoreAttribute(this.textarea, 'aria-label', this.textareaAttributes.label)
     this.mirror.remove()
     this.cursorStatus.remove()
     this.liveRegion.remove()
@@ -424,7 +414,6 @@ export function createTerminalAccessibility(
   const document = options.root.ownerDocument
   if (options.textarea.ownerDocument !== document)
     throw new TypeError('root and textarea must belong to the same document')
-  const label = nonEmptyLabel(options.label)
   const maxEntries = positiveSafeInteger(
     'liveRegionMaxEntries',
     options.liveRegionMaxEntries ?? defaultLiveRegionMaxEntries,
@@ -455,7 +444,6 @@ export function createTerminalAccessibility(
     activeDescendant: options.textarea.getAttribute('aria-activedescendant'),
     controls: options.textarea.getAttribute('aria-controls'),
     describedBy: options.textarea.getAttribute('aria-describedby'),
-    label: options.textarea.getAttribute('aria-label'),
   }
   options.textarea.setAttribute(
     'aria-controls',
@@ -465,7 +453,6 @@ export function createTerminalAccessibility(
     'aria-describedby',
     withIdReference(textareaAttributes.describedBy, cursorStatus.id),
   )
-  options.textarea.setAttribute('aria-label', label)
   options.root.append(mirror, cursorStatus, liveRegion)
 
   let controller: OwnedTerminalAccessibility

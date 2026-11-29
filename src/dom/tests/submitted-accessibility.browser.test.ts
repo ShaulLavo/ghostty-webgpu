@@ -891,7 +891,7 @@ const packagedAssets = {
   bridge: new URL('../../../bridge.wasm', import.meta.url).href,
 }
 
-async function packagedFixture(mode: 'main' | 'webgl' | 'webgpu') {
+async function packagedFixture(mode: 'main' | 'webgl' | 'webgpu', mirror = true) {
   if (mode === 'webgpu') requireWebGpu()
   if (mode === 'webgl') await requireWorkerWebGl()
   const host = document.createElement('div')
@@ -899,7 +899,8 @@ async function packagedFixture(mode: 'main' | 'webgl' | 'webgpu') {
   document.body.append(host)
   cleanups.push(() => host.remove())
   const options = {
-    accessibility: { label: 'Packaged accessible input' },
+    accessibility: mirror ? {} : (false as const),
+    accessibleLabel: 'Packaged accessible input',
     appearance: { cursor: { blink: false }, font: { family: packagedFamily, size: 16 } },
     padding: { bottom: 4, left: 5, right: 6, top: 3 },
   }
@@ -933,13 +934,38 @@ async function packagedFixture(mode: 'main' | 'webgl' | 'webgpu') {
   observeText(terminal)
   await terminal.open(host)
   await expect.poll(() => publishedFrame(terminal), { timeout: 5_000 }).toBeDefined()
-  await expectDisplayed({ terminal }, publishedFrame(terminal)!)
+  if (mirror) await expectDisplayed({ terminal }, publishedFrame(terminal)!)
   return { terminal, host, errors }
 }
 
 describe.each(['main', 'webgl', 'webgpu'] as const)(
   '%s packaged submitted accessibility',
   (mode) => {
+    it('keeps the public input label through accessibility mirror toggles', async () => {
+      const { host, terminal } = await packagedFixture(mode, false)
+      const root = page.elementLocator(host)
+      const mirror = root.getByRole('list', { name: 'Terminal screen' })
+      const label = (name: string) => root.getByRole('textbox', { name, exact: true })
+
+      await expect.element(label('Packaged accessible input')).toBeInTheDocument()
+      await expect.element(mirror).not.toBeInTheDocument()
+      terminal.setAccessibleLabel('Shell input')
+      await expect.element(label('Shell input')).toBeInTheDocument()
+
+      expect(terminal.setAccessibilityEnabled(true)).toBe(true)
+      await expect.element(mirror).toBeInTheDocument()
+      await expect.element(label('Shell input')).toBeInTheDocument()
+      terminal.setAccessibleLabel('Build output input')
+      expect(() => terminal.setAccessibleLabel('   ')).toThrow(TypeError)
+      await expect.element(label('Build output input')).toBeInTheDocument()
+
+      expect(terminal.setAccessibilityEnabled(false)).toBe(true)
+      await expect.element(mirror).not.toBeInTheDocument()
+      await expect.element(label('Build output input')).toBeInTheDocument()
+      expect(terminal.setAccessibilityEnabled(true)).toBe(true)
+      await expect.element(label('Build output input')).toBeInTheDocument()
+    }, 20_000)
+
     it('pairs accessible rows, scroll positions and the caret with submitted font and grid changes', async () => {
       const harness = await packagedFixture(mode)
       const { terminal } = harness

@@ -612,7 +612,8 @@ async function start(): Promise<void> {
   demoToken = token
   updateSecurityStatus()
   const current = await Terminal.create({
-    accessibility: { label: 'Interactive PTY terminal' },
+    accessibility: {},
+    accessibleLabel: 'Interactive PTY terminal',
     appearance: {
       cursor: { blink: false },
       font: {

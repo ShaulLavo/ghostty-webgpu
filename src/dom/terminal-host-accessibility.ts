@@ -29,6 +29,7 @@ interface AccessibilitySource {
 
 export class TerminalHostAccessibility {
   private elements?: TerminalElements
+  private label?: string
   private accessibility?: TerminalAccessibilityController
   private accessibilityTimer?: number
   private accessibilityFrame?: TerminalSubmittedSnapshot
@@ -36,11 +37,15 @@ export class TerminalHostAccessibility {
 
   constructor(
     private readonly options: false | GhosttyWebGpuTerminalAccessibilityOptions | undefined,
+    label: string | undefined,
     private readonly source: AccessibilitySource,
-  ) {}
+  ) {
+    if (label !== undefined) this.setLabel(label)
+  }
 
   attach(elements: TerminalElements): void {
     this.elements = elements
+    if (this.label !== undefined) elements.textarea.setAttribute('aria-label', this.label)
     elements.textarea.addEventListener(
       'focus',
       () => {
@@ -50,6 +55,13 @@ export class TerminalHostAccessibility {
     )
     if (!this.options) return
     this.enableAccessibility(elements)
+  }
+
+  setLabel(label: string): void {
+    if (typeof label !== 'string' || label.trim().length === 0)
+      throw new TypeError('accessibleLabel must be a non-empty string')
+    this.label = label
+    this.elements?.textarea.setAttribute('aria-label', label)
   }
 
   setEnabled(enabled: boolean, elements: TerminalElements | undefined): boolean {
@@ -152,7 +164,6 @@ export class TerminalHostAccessibility {
   private createAccessibility(elements: TerminalElements): TerminalAccessibilityController {
     const options = this.options || undefined
     return createTerminalAccessibility({
-      ...(options?.label === undefined ? {} : { label: options.label }),
       ...(options?.liveRegionMaxCharacters === undefined
         ? {}
         : { liveRegionMaxCharacters: options.liveRegionMaxCharacters }),

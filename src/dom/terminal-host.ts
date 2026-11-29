@@ -219,11 +219,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     bindCanvasImage(this, this.canvasImages)
     bindStartupBackend(this, () => this.resolveStartupBackend())
     this.cleanup.add(() => this.events.disposeText())
-    this.accessibility = new TerminalHostAccessibility(options.accessibility, {
-      frame: () => this.execution.submittedFrame,
-      visible: () => this.documentVisible,
-      onError: (cause, operation) => this.reportError(cause, operation),
-    })
+    this.accessibility = new TerminalHostAccessibility(
+      options.accessibility,
+      options.accessibleLabel,
+      {
+        frame: () => this.execution.submittedFrame,
+        visible: () => this.documentVisible,
+        onError: (cause, operation) => this.reportError(cause, operation),
+      },
+    )
     this.autoFit = options.autoFit !== false
     this.compositorAsset = options.compositorAsset
     this.fitEnvironment = options.fitEnvironment
@@ -717,23 +721,28 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(result)
   }
 
-  sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
+  private prepareProgrammaticInput(): void {
+    this.ensureOpen()
+    this.writeQueue.flush()
+    // A queued write can dispose the terminal from an output listener.
     this.ensureOpen()
     this.writeQueue.noteInput()
+  }
+
+  sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
+    this.prepareProgrammaticInput()
     if (this.claimText('text', data)) return this.emptyInputResult()
     return this.result(this.commands.sendInput(data))
   }
 
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
-    this.ensureOpen()
-    this.writeQueue.noteInput()
+    this.prepareProgrammaticInput()
     if (this.claimText('paste', data)) return this.emptyInputResult()
     return this.result(this.commands.paste(data))
   }
 
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult> {
-    this.ensureOpen()
-    this.writeQueue.noteInput()
+    this.prepareProgrammaticInput()
     if (
       (this.inputOwner || this.extensionDispatch.input) &&
       this.claimInput({ type: 'key', input })
@@ -743,8 +752,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult> {
-    this.ensureOpen()
-    this.writeQueue.noteInput()
+    this.prepareProgrammaticInput()
     if (input.type === 'key') return this.result(this.commands.key(input.input))
     if (input.type === 'paste') return this.result(this.commands.paste(input.data))
     return this.result(
@@ -873,6 +881,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   setAccessibilityEnabled(enabled: boolean): boolean {
     this.ensureActive()
     return this.accessibility.setEnabled(enabled, this.elementsValue)
+  }
+
+  setAccessibleLabel(label: string): void {
+    this.ensureActive()
+    this.accessibility.setLabel(label)
   }
 
   setCursorInactiveStyle(style: InactiveCursorStyle | undefined): TerminalResult<Mode, boolean> {
