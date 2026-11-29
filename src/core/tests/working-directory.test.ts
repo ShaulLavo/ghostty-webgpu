@@ -154,6 +154,21 @@ describe('working-directory provenance', () => {
     })
   })
 
+  it('reclaims erased report positions before compacting history', async () => {
+    const terminal = await createTerminal({ rows: 2 })
+    const report = osc7(first.uri)
+    terminal.write(`${`${report}history.txt\r\n`.repeat(1023)}${report}retained.txt\r\n`)
+    terminal.write(`\x1b[3J${report}latest.txt`)
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'retained.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 12, directory: first }],
+    })
+    expect(terminal.readLogicalLine(1)).toMatchObject({
+      text: 'latest.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 10, directory: first }],
+    })
+  })
+
   it('updates reports at the same position without rescanning earlier boundaries', async () => {
     const { terminal, reads } = await observePositionReads()
     terminal.write(

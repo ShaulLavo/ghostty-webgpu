@@ -131,6 +131,8 @@ export class WorkingDirectoryHistory {
       return
     }
     anchors.push(anchor)
+    if (anchors.length <= anchorLimit) return
+    this.withPositions((output) => this.resolve(columns, output))
     if (anchors.length > anchorLimit) this.compact()
   }
 
