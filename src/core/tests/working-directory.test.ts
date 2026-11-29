@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import type { GhosttyWasmExports } from '../abi.js'
 import { GhosttyRuntime } from '../runtime.js'
 import type { TerminalOptions } from '../types.js'
+import { createRuntimeWithExports } from './runtime-fixture.js'
 
 const first = { source: 'osc', uri: 'file://Remote.Example/a%20b/%ff' }
 const second = { source: 'osc', uri: 'file:///other' }
@@ -94,9 +96,42 @@ describe('working-directory provenance', () => {
     ])
 
     terminal.write('\x1b[3J')
+    terminal.write(`\r\n${osc7(first.uri)}more.txt`)
     expect(terminal.readLogicalLine(0)).toMatchObject({
       text: 'new.txt',
       workingDirectories: [{ textStart: 0, textEnd: 7, directory: first }],
+    })
+  })
+
+  it('keeps the first and latest reports through a long run of the same directory', async () => {
+    let positionReads = 0
+    runtime = await createRuntimeWithExports('ghostty_tracked_grid_ref_point', (exports) => {
+      const native = exports as GhosttyWasmExports
+      return {
+        ...native,
+        ghostty_tracked_grid_ref_point(
+          ...args: Parameters<GhosttyWasmExports['ghostty_tracked_grid_ref_point']>
+        ) {
+          positionReads += 1
+          return native.ghostty_tracked_grid_ref_point(...args)
+        },
+      }
+    })
+    const terminal = runtime.createTerminal({ columns: 16, rows: 2 })
+    const reportCount = 1025
+    terminal.write(
+      `${osc7(first.uri)}first.txt\r\n${`${osc7(first.uri)}repeated.txt\r\n`.repeat(reportCount - 2)}${osc7(first.uri)}last.txt\r\nlive.txt`,
+    )
+    expect(positionReads).toBeGreaterThan(0)
+    expect(positionReads).toBeLessThanOrEqual(reportCount * 8)
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'first.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 9, directory: first }],
+    })
+    terminal.write('\x1b[3J')
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'last.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 8, directory: first }],
     })
   })
 

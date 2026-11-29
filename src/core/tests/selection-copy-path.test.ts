@@ -24,6 +24,8 @@ describe('native selection copy path', () => {
   it('formats selection and physical history without per-cell reads', async () => {
     const format = vi.fn<GhosttyWasmExports['ghostty_terminal_selection_format_buf']>()
     const cell = vi.fn<GhosttyWasmExports['ghostty_grid_ref_cell']>()
+    const graphemes = vi.fn<GhosttyWasmExports['ghostty_grid_ref_graphemes']>()
+    const cellData = vi.fn<GhosttyWasmExports['ghostty_cell_get']>()
     const runtime = await createRuntimeWithExports(
       'ghostty_terminal_selection_format_buf',
       (exports) => {
@@ -31,6 +33,10 @@ describe('native selection copy path', () => {
         return {
           ...native,
           ghostty_grid_ref_cell: cell.mockImplementation(native.ghostty_grid_ref_cell),
+          ghostty_grid_ref_graphemes: graphemes.mockImplementation(
+            native.ghostty_grid_ref_graphemes,
+          ),
+          ghostty_cell_get: cellData.mockImplementation(native.ghostty_cell_get),
           ghostty_terminal_selection_format_buf: format.mockImplementation(
             native.ghostty_terminal_selection_format_buf,
           ),
@@ -50,10 +56,10 @@ describe('native selection copy path', () => {
         { text: '界z', wrapped: false },
       ])
       expect(format).toHaveBeenCalled()
-      expect(cell).not.toHaveBeenCalled()
+      for (const read of [cell, graphemes, cellData]) expect(read).not.toHaveBeenCalled()
 
       expect(terminal.readLogicalLine(0)?.text).toBe('abc界z')
-      expect(cell).toHaveBeenCalled()
+      for (const read of [cell, graphemes, cellData]) expect(read).toHaveBeenCalled()
     } finally {
       runtime.dispose()
     }

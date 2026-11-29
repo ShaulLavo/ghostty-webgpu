@@ -117,10 +117,9 @@ export class WorkingDirectoryHistory {
     directory: TerminalWorkingDirectory | undefined,
   ): void {
     const anchors = this.primary
-    const resolved = this.resolve(columns)
-    const index = resolved.findIndex((anchor) => anchor.offset >= offset)
-    if (index !== -1) this.free(anchors.splice(index))
-    // Later valid reports must survive pruning of earlier reports for the same URI.
+    if (anchors.length > 0) {
+      this.withPositions((output) => this.trimForAppend(columns, offset, directory?.uri, output))
+    }
     if (!directory && !anchors.at(-1)?.directory) return
 
     const anchor = this.createAnchor(cursor, directory)
@@ -132,9 +131,36 @@ export class WorkingDirectoryHistory {
     if (anchors.length > anchorLimit) this.free(anchors.splice(0, anchors.length - anchorLimit))
   }
 
+  private trimForAppend(
+    columns: number,
+    offset: number,
+    uri: string | undefined,
+    output: CoordinateOutput,
+  ): void {
+    const anchors = this.primary
+    const tail = this.resolveOffset(anchors.at(-1)!, columns, output)
+    if (tail < 0 || tail >= offset) {
+      const index = this.resolve(columns, output).findIndex((anchor) => anchor.offset >= offset)
+      if (index !== -1) this.free(anchors.splice(index))
+    }
+    const start = anchors.at(-2)
+    const confirmation = anchors.at(-1)
+    if (!uri || start?.directory?.uri !== uri || confirmation?.directory?.uri !== uri) return
+
+    const startOffset = this.resolveOffset(start, columns, output)
+    const confirmationOffset = this.resolveOffset(confirmation, columns, output)
+    if (startOffset < 0 || confirmationOffset <= startOffset) {
+      this.resolve(columns, output)
+      return
+    }
+    // Keep the first boundary and refresh the latest confirmation for prefix pruning.
+    this.free(anchors.splice(-1))
+  }
+
   snapshot(screen: TerminalScreen, columns: number, totalRows: number): WorkingDirectoryLookup {
     if (screen !== TerminalScreen.Primary || this.primary.length === 0) return unknownDirectory
-    return lookup(this.resolve(columns), columns, totalRows)
+    const anchors = this.withPositions((output) => this.resolve(columns, output))
+    return lookup(anchors, columns, totalRows)
   }
 
   reset(): void {
@@ -189,34 +215,37 @@ export class WorkingDirectoryHistory {
     }
   }
 
-  private resolve(columns: number): ResolvedAnchor[] {
+  private withPositions<T>(read: (output: CoordinateOutput) => T): T {
     const { layouts, memory } = this
-    const anchors = this.primary
     const coordinate = requireLayout(layouts, 'GhosttyPointCoordinate')
     const pointer = memory.borrow(coordinate.size)
-    const output = {
-      pointer,
-      x: fieldOffset(coordinate, 'x'),
-      y: fieldOffset(coordinate, 'y'),
-    }
-    const resolved: ResolvedAnchor[] = []
-    let remove = 0
     try {
-      for (const [index, anchor] of anchors.entries()) {
-        const offset = this.resolveOffset(anchor, columns, output)
-        if (offset < 0) {
-          resolved.length = 0
-          remove = index + 1
-          continue
-        }
-        if ((resolved.at(-1)?.offset ?? -1) >= offset) {
-          resolved.length = 0
-          remove = index
-        }
-        resolved.push({ directory: anchor.directory, offset })
-      }
+      return read({
+        pointer,
+        x: fieldOffset(coordinate, 'x'),
+        y: fieldOffset(coordinate, 'y'),
+      })
     } finally {
       memory.release(pointer, coordinate.size)
+    }
+  }
+
+  private resolve(columns: number, output: CoordinateOutput): ResolvedAnchor[] {
+    const anchors = this.primary
+    const resolved: ResolvedAnchor[] = []
+    let remove = 0
+    for (const [index, anchor] of anchors.entries()) {
+      const offset = this.resolveOffset(anchor, columns, output)
+      if (offset < 0) {
+        resolved.length = 0
+        remove = index + 1
+        continue
+      }
+      if ((resolved.at(-1)?.offset ?? -1) >= offset) {
+        resolved.length = 0
+        remove = index
+      }
+      resolved.push({ directory: anchor.directory, offset })
     }
     if (remove > 0) this.free(anchors.splice(0, remove))
     return resolved
