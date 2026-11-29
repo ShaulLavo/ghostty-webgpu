@@ -220,7 +220,7 @@ function logicalRows(
     firstRow -= 1
   }
   let lastRow = row
-  while (lastRow + 1 < count && range.rowFlag(lastRow, RowData.Wrap)) {
+  while (lastRow + 1 < count && range.rowFlag(lastRow + 1, RowData.WrapContinuation)) {
     if (lastRow - firstRow + 1 >= budget) return undefined
     lastRow += 1
   }

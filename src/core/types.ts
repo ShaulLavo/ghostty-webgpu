@@ -145,6 +145,7 @@ export interface TerminalWorkingDirectorySpan {
 
 export interface TerminalLogicalLine {
   readonly text: string
+  /** One entry per grapheme or interior blank. A wide grapheme owns both of its columns. */
   readonly cells: readonly TerminalLogicalCell[]
   /** Inclusive zero-based buffer rows, including scrollback. */
   readonly firstRow: number
