@@ -13,12 +13,6 @@ export type WasmSource =
   | URL
   | string
 
-interface AbiFieldLayout {
-  offset: number
-  size: number
-  type: string
-}
-
 export interface DeviceAttributes {
   primary: {
     conformanceLevel: number
@@ -124,6 +118,41 @@ export interface TerminalLine {
   text: string
   /** This row soft-wraps into the next row. */
   wrapped: boolean
+}
+
+/** A directory reported by the terminal stream, with its original URI authority and escapes. */
+export interface TerminalWorkingDirectory {
+  readonly source: 'osc'
+  readonly uri: string
+}
+
+export interface TerminalLogicalCell {
+  /** Zero-based grid column and buffer row, including scrollback. */
+  readonly x: number
+  readonly y: number
+  readonly width: 1 | 2
+  /** Half-open UTF-16 offsets in the logical line. */
+  readonly textStart: number
+  readonly textEnd: number
+}
+
+export interface TerminalWorkingDirectorySpan {
+  /** Half-open UTF-16 offsets with the same observed directory. Gaps have unknown provenance. */
+  readonly textStart: number
+  readonly textEnd: number
+  readonly directory: TerminalWorkingDirectory
+}
+
+export interface TerminalLogicalLine {
+  readonly text: string
+  /** One entry per grapheme or interior blank. A wide grapheme owns both of its columns. */
+  readonly cells: readonly TerminalLogicalCell[]
+  /** Inclusive zero-based buffer rows, including scrollback. */
+  readonly firstRow: number
+  readonly lastRow: number
+  /** False if the start of the logical line precedes retained history. */
+  readonly complete: boolean
+  readonly workingDirectories: readonly TerminalWorkingDirectorySpan[]
 }
 
 export interface ReadLinesOptions {

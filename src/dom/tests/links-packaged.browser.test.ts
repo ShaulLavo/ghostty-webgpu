@@ -9,7 +9,7 @@ import type {
   TerminalOutputReady,
 } from '../../worker/protocol.js'
 import type { NativeLinkSnapshot } from '../../term/link-snapshot.js'
-import { page } from 'vitest/browser'
+import { page, userEvent } from 'vitest/browser'
 import { Terminal as MainTerminal } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
@@ -136,6 +136,65 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     await expect.poll(() => activated).toBe(1)
     registration.dispose()
     await expect(terminal.focusNextLink()).resolves.toBe(false)
+  }, 20_000)
+
+  it('resolves a wrapped provider link using the directory of historical output', async () => {
+    const { root, terminal } = await open(mode, () => {})
+    const { columns, rows } = await terminal.geometry()
+    const prefix = 'x'.repeat(columns - 4)
+    const path = './界/relative.ts'
+    const oldUri = 'file://terminal-host/old%20directory'
+    const currentUri = 'file://terminal-host/current'
+    const activated: string[] = []
+    terminal.registerLinkProvider({
+      provideLinks: (_line, _row, context) => {
+        const logical = context?.logicalLine
+        if (!logical?.text.endsWith(path)) return []
+        const textStart = logical.text.indexOf(path)
+        const textEnd = textStart + path.length
+        const directory = logical.workingDirectories.find(
+          (span) => span.textStart <= textStart && span.textEnd >= textEnd,
+        )?.directory
+        if (!directory) return []
+        return [
+          {
+            range: { textStart, textEnd },
+            activate: () => {
+              activated.push(directory.uri)
+            },
+          },
+        ]
+      },
+    })
+    await terminal.write(`\x1b]7;${oldUri}\x07${prefix}${path}\r\n`)
+    await terminal.write(`\x1b]7;${currentUri}\x07${'later\r\n'.repeat(rows + 2)}`)
+    expect(await terminal.getWorkingDirectory()).toEqual({ source: 'osc', uri: currentUri })
+    expect(await terminal.readLogicalLine(1)).toMatchObject({
+      text: prefix + path,
+      firstRow: 0,
+      lastRow: 1,
+      workingDirectories: [
+        {
+          textStart: 0,
+          textEnd: prefix.length + path.length,
+          directory: { source: 'osc', uri: oldUri },
+        },
+      ],
+    })
+
+    await terminal.scrollToTop()
+    await expect.poll(() => terminal.visibleLines()[1]?.trimEnd()).toBe('/relative.ts')
+    move(terminal, columns - 1)
+    const link = () => root.querySelector<HTMLElement>('[role="link"]')
+    await expect.poll(() => link()?.getAttribute('aria-label')).toBe(path)
+    expect(link()?.children).toHaveLength(2)
+
+    await terminal.scrollToRow(1)
+    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('/relative.ts')
+    await expect(terminal.focusNextLink()).resolves.toBe(true)
+    expect(link()?.getAttribute('aria-label')).toBe(path)
+    await userEvent.keyboard('{Enter}')
+    await expect.poll(() => activated).toEqual([oldUri])
   }, 20_000)
 })
 

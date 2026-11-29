@@ -5,7 +5,9 @@ import type {
   TerminalGeometry,
   TerminalTextMeasurement,
   TerminalLine,
+  TerminalLogicalLine,
   TerminalSelectionFormatOptions,
+  TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
 import type { RendererFrameSnapshot } from '../render/shared/types.js'
@@ -55,6 +57,7 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   readonly submittedFrame: TerminalSubmittedFrame | undefined
   readonly textarea: HTMLTextAreaElement | undefined
 
+  /** Send input from an extension or input owner without offering it back to input handlers. */
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult>
   open(parent: HTMLElement): Promise<void>
   connectInput(handler: TerminalInputHandler): TerminalResult<Mode, TerminalInputConnection>
@@ -71,6 +74,8 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   focusNextLink(): Promise<boolean>
   registerLinkProvider(provider: LinkProvider<Event>): LinkProviderRegistration
   setAccessibilityEnabled(enabled: boolean): boolean
+  /** Set the terminal input's accessible name before or after opening. */
+  setAccessibleLabel(label: string): void
   onText(listener: (text: TerminalSubmittedText) => void): GhosttyWebGpuTerminalSubscription
   visibleLines(): readonly string[]
 
@@ -86,14 +91,21 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
     end: number,
     options?: ReadLinesOptions,
   ): TerminalResult<Mode, readonly TerminalLine[]>
+  /** Reads the logical line containing a physical buffer row, including scrollback. */
+  readLogicalLine(row: number): TerminalResult<Mode, TerminalLogicalLine | undefined>
+  /** Last working-directory report from the terminal stream, if known. */
+  getWorkingDirectory(): TerminalResult<Mode, TerminalWorkingDirectory | undefined>
   write(data: TerminalInputData): TerminalResult<Mode, TerminalMutationResult>
   writeBatched(
     data: TerminalInputData,
     options?: TerminalBatchedWriteOptions,
   ): Promise<TerminalMutationResult>
   writeln(data: TerminalInputData): TerminalResult<Mode, TerminalMutationResult>
+  /** Send text or bytes directly without applying paste formatting. */
   sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult>
+  /** Send paste input using the terminal's current bracketed paste mode. */
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult>
+  /** Encode a physical key in the current native keyboard mode. */
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult>
   reset(): TerminalResult<Mode, TerminalMutationResult>
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void>

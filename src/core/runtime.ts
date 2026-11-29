@@ -105,6 +105,7 @@ export class GhosttyRuntime {
     this.memory = memory
     this[terminalResources] = {
       bridge: this.bridge,
+      bridgeFunctions: this.bridgeFunctions,
       exports: this.exports,
       layouts,
       memory,

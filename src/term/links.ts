@@ -1,3 +1,5 @@
+import type { TerminalLogicalCell, TerminalLogicalLine } from '../core/types.js'
+
 const builtInUrlPattern = /\bhttps?:\/\/[^\s<>"'`]+/giu
 const sentencePunctuation = '.,;:!?'
 const closingDelimiters: Readonly<Record<string, string>> = {
@@ -29,18 +31,43 @@ export interface LinkRange {
   readonly start: number
 }
 
+export interface LogicalLinkRange {
+  /** Half-open UTF-16 offsets in the provider context's logical line. */
+  readonly textStart: number
+  readonly textEnd: number
+}
+
+export interface LinkProviderContext {
+  readonly logicalLine: TerminalLogicalLine
+  /** The queried physical row, numbered from the start of retained scrollback. */
+  readonly bufferRow: number
+}
+
+export interface LinkViewportRange extends LinkRange {
+  readonly row: number
+}
+
+export interface ProjectedLogicalLinkLine {
+  readonly line: TerminalLogicalLine
+  readonly viewportFirstRow: number
+  readonly viewportRows: number
+}
+
 export type LinkActivation<TEvent = unknown> = (event: TEvent) => Promise<void> | void
 
 export interface ProvidedLink<TEvent = unknown> {
   readonly activate: LinkActivation<TEvent>
-  readonly range: LinkRange
+  /** Cell columns in the queried row or text offsets in the wrapped logical line. */
+  readonly range: LinkRange | LogicalLinkRange
   readonly text?: string
 }
 
 export interface LinkProvider<TEvent = unknown> {
+  /** The context is available when a native logical-line read fits the snapshot budget. */
   provideLinks(
     line: LinkLineSnapshot,
     row: number,
+    context?: LinkProviderContext,
   ):
     | Promise<readonly ProvidedLink<TEvent>[] | undefined>
     | readonly ProvidedLink<TEvent>[]
@@ -67,6 +94,8 @@ interface LinkHitBase {
   readonly range: LinkRange
   readonly row: number
   readonly text: string
+  /** Visible portions of a link that spans multiple viewport rows. */
+  readonly viewportRanges?: readonly LinkViewportRange[]
 }
 
 export type LinkHit<TEvent = unknown> =
@@ -103,6 +132,7 @@ interface NormalizedRequest {
   readonly osc8Range?: LinkRange
   readonly osc8Uri?: string
   readonly row: number
+  readonly logical?: ProjectedLogicalLinkLine
 }
 
 interface ProviderEntry<TEvent> {
@@ -178,7 +208,11 @@ export function createLinkLineSnapshot(line: readonly LinkCell[]): LinkLineSnaps
   })
 }
 
-function normalizeRequest(request: LinkRequest, ownedLine?: LinkLineSnapshot): NormalizedRequest {
+function normalizeRequest(
+  request: LinkRequest,
+  ownedLine?: LinkLineSnapshot,
+  logical?: ProjectedLogicalLinkLine,
+): NormalizedRequest {
   const row = validateIndex('row', request.row)
   const column = validateIndex('column', request.column)
   const line = ownedLine?.cells === request.line ? ownedLine : createLinkLineSnapshot(request.line)
@@ -195,7 +229,7 @@ function normalizeRequest(request: LinkRequest, ownedLine?: LinkLineSnapshot): N
   if (osc8Range && !containsColumn(osc8Range, column)) {
     throw new RangeError('osc8Range must contain the queried column')
   }
-  return { column, line, osc8Range, osc8Uri: request.osc8Uri, row }
+  return { column, line, osc8Range, osc8Uri: request.osc8Uri, row, logical }
 }
 
 function copyRange(range: LinkRange, cellCount: number): LinkRange {
@@ -212,13 +246,71 @@ function containsColumn(range: LinkRange, column: number): boolean {
   return column >= range.start && column <= range.end
 }
 
-function linkText(line: LinkLineSnapshot, range: LinkRange, text?: string): string {
-  if (text !== undefined && typeof text !== 'string')
-    throw new TypeError('link text must be a string')
-  if (text !== undefined) return text.slice()
+function linkText(line: LinkLineSnapshot, range: LinkRange): string {
   const start = line.textStartByCell[range.start]!
   const end = line.textEndByCell[range.end]!
   return line.text.slice(start, end)
+}
+
+function firstCellEndingAfter(cells: readonly TerminalLogicalCell[], offset: number): number {
+  let low = 0
+  let high = cells.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (cells[mid]!.textEnd <= offset) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
+function logicalViewportRanges(
+  logical: ProjectedLogicalLinkLine,
+  start: number,
+  end: number,
+): readonly LinkViewportRange[] {
+  const { cells } = logical.line
+  const ranges: Array<{ row: number; start: number; end: number }> = []
+  for (let index = firstCellEndingAfter(cells, start); index < cells.length; index += 1) {
+    const cell = cells[index]!
+    if (cell.textStart >= end) break
+    const row = cell.y - logical.viewportFirstRow
+    if (row >= logical.viewportRows) break
+    if (row < 0) continue
+    const last = ranges.at(-1)
+    const endColumn = cell.x + cell.width - 1
+    if (last?.row === row) {
+      last.end = endColumn
+      continue
+    }
+    ranges.push({ row, start: cell.x, end: endColumn })
+  }
+  for (const range of ranges) Object.freeze(range)
+  return Object.freeze(ranges)
+}
+
+function providedLocation(
+  range: ProvidedLink['range'],
+  request: NormalizedRequest,
+): LinkHitBase | undefined {
+  const { column, row, logical } = request
+  if (!('textStart' in range)) {
+    const cells = copyRange(range, request.line.cells.length)
+    if (!containsColumn(cells, column)) return undefined
+    return { row, range: cells, text: linkText(request.line, cells) }
+  }
+  const textStart = validateIndex('range.textStart', range.textStart)
+  const textEnd = validateIndex('range.textEnd', range.textEnd)
+  if (!logical || textEnd > logical.line.text.length || textStart >= textEnd)
+    throw new RangeError('Logical link range must name a nonempty span of the logical line')
+  const ranges = logicalViewportRanges(logical, textStart, textEnd)
+  const segment = ranges.find((span) => span.row === row && containsColumn(span, column))
+  if (!segment) return undefined
+  return {
+    range: { start: segment.start, end: segment.end },
+    row,
+    text: logical.line.text.slice(textStart, textEnd),
+    ...(ranges.length > 1 ? { viewportRanges: ranges } : {}),
+  }
 }
 
 function resolveOsc8<TEvent>(request: NormalizedRequest): LinkHit<TEvent> | undefined {
@@ -242,16 +334,17 @@ function resolveProvidedLink<TEvent>(
 ): LinkHit<TEvent> | undefined {
   if (!links) return undefined
   for (const link of links) {
-    const range = copyRange(link.range, request.line.cells.length)
-    if (!containsColumn(range, request.column)) continue
+    const location = providedLocation(link.range, request)
+    if (!location) continue
     if (typeof link.activate !== 'function') throw new TypeError('link activate must be a function')
+    if (link.text !== undefined && typeof link.text !== 'string')
+      throw new TypeError('link text must be a string')
     return {
+      ...location,
       activate: link.activate,
       providerToken,
-      range,
-      row: request.row,
       source: 'provider',
-      text: linkText(request.line, range, link.text),
+      text: link.text ?? location.text,
     }
   }
   return undefined
@@ -325,6 +418,10 @@ export class LinkResolver<TEvent = unknown> {
     return this.generationValue
   }
 
+  get hasProviders(): boolean {
+    return this.providers.length > 0
+  }
+
   invalidate(): number {
     this.generationValue += 1
     return this.generationValue
@@ -353,9 +450,10 @@ export class LinkResolver<TEvent = unknown> {
     requestValue: LinkRequest,
     isRequestCurrent?: () => boolean,
     ownedLine?: LinkLineSnapshot,
+    logical?: ProjectedLogicalLinkLine,
   ): Promise<LinkResolution<TEvent>> {
     this.ensureActive('resolve')
-    const request = normalizeRequest(requestValue, ownedLine)
+    const request = normalizeRequest(requestValue, ownedLine, logical)
     const generation = this.invalidate()
     if (!this.canContinue(generation, isRequestCurrent)) return { generation }
     const osc8 = resolveOsc8<TEvent>(request)
@@ -420,7 +518,12 @@ export class LinkResolver<TEvent = unknown> {
     isRequestCurrent?: () => boolean,
   ): Promise<LinkHit<TEvent> | undefined> {
     try {
-      const links = await entry.provider.provideLinks(request.line, request.row)
+      const logical = request.logical
+      const context = logical && {
+        logicalLine: logical.line,
+        bufferRow: logical.viewportFirstRow + request.row,
+      }
+      const links = await entry.provider.provideLinks(request.line, request.row, context)
       if (isRequestCurrent?.() === false) return undefined
       return resolveProvidedLink(links, request, entry.token)
     } catch (cause) {

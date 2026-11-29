@@ -46,12 +46,16 @@ export type {
   TerminalCursorStyle,
   TerminalEffects,
   TerminalLine,
+  TerminalLogicalCell,
+  TerminalLogicalLine,
   TerminalOptions,
   TerminalPoint,
   TerminalPointTag,
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
   TerminalSize,
+  TerminalWorkingDirectory,
+  TerminalWorkingDirectorySpan,
   WasmSource,
 } from './core/types.js'
 export type { DomClipboardWriteDecision, DomClipboardWritePolicy } from './dom/clipboard.js'
@@ -115,11 +119,14 @@ export type {
   LinkHit,
   LinkLineSnapshot,
   LinkProvider,
+  LinkProviderContext,
   LinkProviderRegistration,
   LinkRange,
   LinkResolution,
   LinkResolverError,
   LinkResolverOptions,
+  LinkViewportRange,
+  LogicalLinkRange,
   ProvidedLink,
 } from './term/links.js'
 export type {

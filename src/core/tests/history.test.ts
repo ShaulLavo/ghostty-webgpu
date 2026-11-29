@@ -179,6 +179,67 @@ describe('terminal history', () => {
     ])
   })
 
+  it('maps wrapped UTF-16 text to physical cells across scrollback', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 7, rows: 2 })
+    const cluster = `e${'́'.repeat(12)}`
+    const text = `abcdef界${cluster}😀link`
+    terminal.write(`${text}\r\nnext`)
+    expect(terminal.scrollbackLength).toBeGreaterThan(0)
+    const line = terminal.readLogicalLine(1)!
+    expect(line).toMatchObject({ text, firstRow: 0, lastRow: 2, complete: true })
+    expect(terminal.readLogicalLine(0)).toEqual(line)
+    expect(terminal.readLogicalLine(2)).toEqual(line)
+    expect(terminal.readLogicalLine(3)?.text).toBe('next')
+    expect(line.workingDirectories).toEqual([])
+    expect(line.cells.slice(5, 10)).toEqual([
+      { x: 5, y: 0, width: 1, textStart: 5, textEnd: 6 },
+      { x: 0, y: 1, width: 2, textStart: 6, textEnd: 7 },
+      { x: 2, y: 1, width: 1, textStart: 7, textEnd: 20 },
+      { x: 3, y: 1, width: 2, textStart: 20, textEnd: 22 },
+      { x: 5, y: 1, width: 1, textStart: 22, textEnd: 23 },
+    ])
+    expect(terminal.readLogicalLine(4)).toBeUndefined()
+    terminal.resize({ columns: 20 })
+    expect(terminal.readLogicalLine(0)).toMatchObject({ text, firstRow: 0, lastRow: 0 })
+    expect(line.lastRow).toBe(2)
+  })
+
+  it('never presents an oversized fragment as a complete logical line', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 8, rows: 3 })
+    terminal.write('x'.repeat((TERMINAL_READ_LINES_MAX_ROWS + 1) * 8))
+    expect(terminal.readLogicalLine(0)).toBeUndefined()
+    expect(terminal.readLogicalLine(terminal.totalRows - 1)).toBeUndefined()
+  })
+
+  it('marks the retained suffix of a pruned logical line', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 4, rows: 2 })
+    terminal.setScrollbackByteLimit(0)
+    terminal.write('abcdefghijkl')
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'efghijkl',
+      firstRow: 0,
+      lastRow: 1,
+      complete: false,
+    })
+  })
+
+  it('keeps unknown and distinct directory spans inside a wrapped line', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 12, rows: 3 })
+    const oldUri = 'file://terminal-host/old%20root'
+    const currentUri = 'file://terminal-host/current'
+    terminal.write(`? \x1b]7;${oldUri}\x07old.txt \x1b]7;${currentUri}\x1b\\new.txt`)
+    const line = terminal.readLogicalLine(1)!
+    expect(line.text).toBe('? old.txt new.txt')
+    expect(line.workingDirectories).toEqual([
+      { textStart: 2, textEnd: 10, directory: { source: 'osc', uri: oldUri } },
+      { textStart: 10, textEnd: 17, directory: { source: 'osc', uri: currentUri } },
+    ])
+  })
+
   it('reads only the active alternate screen and restores primary history on exit', async () => {
     runtime = await GhosttyRuntime.create()
     const terminal = runtime.createTerminal({ columns: 8, rows: 3 })

@@ -528,6 +528,12 @@ export class WorkerTerminalExecution {
   readLines(...args: Parameters<WorkerCommands['readLines']>) {
     return this.request('readLines', args)
   }
+  readLogicalLine(...args: Parameters<WorkerCommands['readLogicalLine']>) {
+    return this.request('readLogicalLine', args)
+  }
+  getWorkingDirectory() {
+    return this.request('getWorkingDirectory', [])
+  }
   scrollToTop() {
     return this.request('scrollToTop', [])
   }

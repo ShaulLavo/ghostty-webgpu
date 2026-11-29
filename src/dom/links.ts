@@ -6,6 +6,7 @@ import {
   type LinkHit,
   type LinkLineSnapshot,
   type LinkResolution,
+  type LinkViewportRange,
 } from '../term/links.js'
 import type { TerminalLinkRequest } from '../term/types.js'
 import {
@@ -188,8 +189,9 @@ function frameCells(snapshot: RendererTextFrameSnapshot): readonly FrameCell[] {
 
 function discoveryStart(cells: readonly FrameCell[], hit: LinkHit<Event> | undefined): number {
   if (!hit) return 0
+  const last = hit.viewportRanges?.at(-1) ?? { row: hit.row, end: hit.range.end }
   const index = cells.findIndex(
-    (cell) => cell.row > hit.row || (cell.row === hit.row && cell.column > hit.range.end),
+    (cell) => cell.row > last.row || (cell.row === last.row && cell.column > last.end),
   )
   if (index >= 0) return index
   return 0
@@ -205,6 +207,10 @@ function orderedDiscoveryCells(
 }
 
 function cellInsideHit(cell: ResolvedCell, hit: LinkHit<Event>): boolean {
+  if (hit.viewportRanges)
+    return hit.viewportRanges.some(
+      (range) => range.row === cell.row && cell.column >= range.start && cell.column <= range.end,
+    )
   if (cell.row !== hit.row) return false
   return cell.column >= hit.range.start && cell.column <= hit.range.end
 }
@@ -1031,54 +1037,53 @@ class BrowserLinkController implements DomLinkController {
     this.options.onHitChange?.(hit)
   }
 
-  private positionBidiOverlay(hit: LinkHit<Event>, layout: CommittedPointerLayout): void {
+  private bidiLinkSpans(ranges: readonly LinkViewportRange[]): readonly LinkViewportRange[] {
     const snapshot = this.options.getFrame ? this.options.getFrame() : this.readFrame()
-    const row = snapshot && frameRow(snapshot, hit.row)
-    if (!row) return
-    const cells = row.cells.map((text, x) => ({
-      text,
-      continuation: row.continuations[x] === true,
-    }))
-    const mapper = this.options.bidiMapper
-    if (!mapper) return
-    const map = mapper.getMap(cells)
-    this.overlay.replaceChildren()
-    const columns = Array.from(
-      { length: hit.range.end - hit.range.start + 1 },
-      (_, i) => map.logicalToVisual[hit.range.start + i]!,
-    )
-    const first = Math.min(...columns)
-    const last = Math.max(...columns)
-    this.overlay.style.borderBottom = 'none'
-    this.overlay.style.left = `${layout.physical.paddingLeft / layout.grid.pixelRatio + first * layout.grid.cellWidth}px`
-    this.overlay.style.top = `${layout.physical.paddingTop / layout.grid.pixelRatio + hit.row * layout.grid.cellHeight}px`
-    this.overlay.style.width = `${(last - first + 1) * layout.grid.cellWidth}px`
-    this.overlay.style.height = `${layout.grid.cellHeight}px`
-    for (let logical = hit.range.start; logical <= hit.range.end; logical += 1) {
-      const span = this.overlay.ownerDocument.createElement('span')
-      applyOverlayStyles(span)
-      span.style.left = `${(map.logicalToVisual[logical]! - first) * layout.grid.cellWidth}px`
-      span.style.width = `${layout.grid.cellWidth}px`
-      span.style.height = '100%'
-      this.overlay.append(span)
+    const spans: LinkViewportRange[] = []
+    for (const range of ranges) {
+      const row = snapshot && frameRow(snapshot, range.row)
+      if (!row) continue
+      const cells = row.cells.map((text, x) => ({
+        text,
+        continuation: row.continuations[x] === true,
+      }))
+      const map = this.options.bidiMapper!.getMap(cells)
+      for (let logical = range.start; logical <= range.end; logical += 1) {
+        const column = map.logicalToVisual[logical]!
+        spans.push({ row: range.row, start: column, end: column })
+      }
     }
-    this.overlay.setAttribute('aria-label', accessibleHitLabel(hit))
-    if (this.overlay.parentElement !== this.options.root) this.options.root.append(this.overlay)
+    return spans
   }
 
   private positionOverlay(hit: LinkHit<Event>, layout: CommittedPointerLayout): void {
-    const ratio = layout.grid.pixelRatio
-    const left = layout.physical.paddingLeft / ratio + hit.range.start * layout.grid.cellWidth
-    const top = layout.physical.paddingTop / ratio + hit.row * layout.grid.cellHeight
-    const cells = hit.range.end - hit.range.start + 1
-    if (this.options.bidiMapper) {
-      this.positionBidiOverlay(hit, layout)
-      return
+    const ranges = hit.viewportRanges ?? [{ ...hit.range, row: hit.row }]
+    const spans = this.options.bidiMapper ? this.bidiLinkSpans(ranges) : ranges
+    if (spans.length === 0) return
+    const firstColumn = spans.reduce((min, span) => Math.min(min, span.start), Infinity)
+    const lastColumn = spans.reduce((max, span) => Math.max(max, span.end), -Infinity)
+    const { cellWidth, cellHeight, pixelRatio } = layout.grid
+    const firstRow = spans[0]!.row
+    const lastRow = spans.at(-1)!.row
+    const left = layout.physical.paddingLeft / pixelRatio + firstColumn * cellWidth
+    const top = layout.physical.paddingTop / pixelRatio + firstRow * cellHeight
+    this.overlay.replaceChildren()
+    this.overlay.style.borderBottom = spans.length === 1 ? '1px solid currentColor' : 'none'
+    if (spans.length > 1) {
+      for (const { row, start, end } of spans) {
+        const span = this.overlay.ownerDocument.createElement('span')
+        applyOverlayStyles(span)
+        span.style.left = `${(start - firstColumn) * cellWidth}px`
+        span.style.top = `${(row - firstRow) * cellHeight}px`
+        span.style.width = `${(end - start + 1) * cellWidth}px`
+        span.style.height = `${cellHeight}px`
+        this.overlay.append(span)
+      }
     }
-    this.overlay.style.height = `${layout.grid.cellHeight}px`
+    this.overlay.style.height = `${(lastRow - firstRow + 1) * cellHeight}px`
     this.overlay.style.left = `${left}px`
     this.overlay.style.top = `${top}px`
-    this.overlay.style.width = `${cells * layout.grid.cellWidth}px`
+    this.overlay.style.width = `${(lastColumn - firstColumn + 1) * cellWidth}px`
     this.overlay.setAttribute('aria-label', accessibleHitLabel(hit))
     if (this.overlay.parentElement !== this.options.root) this.options.root.append(this.overlay)
   }

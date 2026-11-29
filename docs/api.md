@@ -22,6 +22,13 @@ On the main thread, `write()` parses synchronously and emits a query reply throu
 that `write()` returns. Observers can therefore reenter terminal operations. Worker calls
 return promises, but the worker's native session applies the same origin labels.
 
+`key()` encodes a physical key and its action, modifiers, and text in the current terminal mode.
+`sendInput()` sends text or bytes, and `paste()` applies the current bracketed paste mode. The
+main and worker entries apply queued output before encoding programmatic input.
+
+An external menu can call `selectAll()`, `selectRange()`, or `selectLines()` in its click handler.
+Selection survives the menu click and focus change. A primary click inside the terminal can clear it.
+
 ```ts
 terminal.onData(({ bytes, origin }) => {
   socket.send(bytes)
@@ -268,6 +275,25 @@ remaining rows. `visibleLines()` and accessibility describe
 the last submitted viewport while a new frame is pending. `setAppearance()` preserves omitted
 budgets, including a zero byte budget.
 
+`readLogicalLine(row)` returns the soft-wrapped line containing a zero-based physical buffer row.
+Each cell maps a half-open UTF-16 span to a buffer row, column, and cell width. The text includes
+written spaces and interior empty cells. Wide-cell spacer columns contribute no text. Row
+coordinates describe the buffer at the time of the read and can move after reflow or eviction.
+If the beginning was evicted, `complete` is false. Invalid row numbers and lines beyond the
+snapshot budget return `undefined`.
+
+`getWorkingDirectory()` returns the latest directory report when it contains a valid file URI.
+Ghostty recognizes OSC 7 and other native directory reports. The logical line's
+`workingDirectories` contains UTF-16 spans tied to the corresponding grid intervals. These
+intervals follow append-oriented output. Cursor-addressed rewrites can reuse an earlier interval.
+When directory history reaches its limit, it samples repeated reports and can discard older
+positions. Gaps indicate unknown provenance. The URI preserves the reported host and escaping.
+
+Link providers receive the viewport row and, when available, a third argument with the logical
+line and the corresponding buffer row. A provider can return a range with `textStart` and
+`textEnd` to activate a span across several wrapped rows. Cell ranges continue to use inclusive
+columns in the queried viewport row.
+
 The browser-independent `GhosttyTerminal` exposes `scrollbackLength` for actual history rows and
 `scrollbackLimit` and `scrollbackByteLimit` for the configured budgets. Its
 `setScrollbackLimit(undefined)` and `setScrollbackByteLimit(undefined)` remove the corresponding
@@ -404,9 +430,11 @@ viewport and ancestor clipping; it does not detect opacity or another element co
 A terminal that only touches the viewport boundary, or has zero width or height, has no visible
 area and pauses by default.
 
-Accessibility defaults to off. Pass `accessibility: {}` or configure its label and live-region
-limits to enable the mirror. `setAccessibilityEnabled(true)` enables it after opening. The
-mirror pulls the latest displayed viewport after a coalesced 100 ms foreground delay;
+Pass `accessibility: {}` to enable the text mirror at creation, or call
+`setAccessibilityEnabled(true)` after opening. `accessibleLabel` sets the input's accessible
+name, which defaults to `Terminal input`. `setAccessibleLabel()` changes the name before or
+after opening, whether the mirror is enabled or disabled. The mirror pulls the latest displayed
+viewport after a coalesced 100 ms foreground delay;
 public `onText` subscribers still receive every accepted text frame. Enabling accessibility,
 focusing the input, and history navigation refresh the mirror immediately. Its first frame
 establishes the comparison boundary for bounded recent-output announcements. A refresh interval

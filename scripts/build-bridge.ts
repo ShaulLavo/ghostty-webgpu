@@ -61,6 +61,8 @@ async function validateWasm(path: string): Promise<void> {
     'bridge_invalidate_glyph_page',
     'bridge_retry_deferred_glyphs',
     'bridge_patch_frame',
+    'bridge_pwd_changed',
+    'bridge_pwd_suffix_is_empty',
   ]) {
     if (exports.has(name)) continue
     throw new BridgeBuildError(`Generated bridge is missing export: ${name}`)

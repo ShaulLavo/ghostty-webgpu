@@ -743,6 +743,13 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
 }
 
 export interface BridgeFunctions {
+  bridge_pwd_suffix_is_empty(
+    terminal: number,
+    columns: number,
+    rows: number,
+    startX: number,
+    startY: number,
+  ): number
   bridge_acknowledge(state: number, iterator: number, count: number): number
   bridge_read_rows(
     state: number,

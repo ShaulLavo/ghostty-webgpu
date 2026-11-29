@@ -40,8 +40,10 @@ import type {
   TerminalGeometry,
   TerminalTextMeasurement,
   TerminalLine,
+  TerminalLogicalLine,
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
+  TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { RenderStateSource } from '../render/shared/types.js'
 import { EventEmitter } from './events.js'
@@ -76,6 +78,7 @@ import {
   type LinkResolution,
   type LinkResolverError,
   type LinkResolverOptions,
+  type ProjectedLogicalLinkLine,
 } from './links.js'
 import type {
   TerminalCustomOscSubscription,
@@ -608,6 +611,7 @@ export class TerminalSession<TEvent = unknown> {
   private focusedValue = false
   private readonly keyEncoder: GhosttyKeyEncoder
   private readonly links: LinkResolver<TEvent>
+  private logicalLineCache?: TerminalLogicalLine
   private readonly mouseEncoder: GhosttyMouseEncoder
   private readonly nativeRenderState: GhosttyRenderState
   private osc8RangeCache?: Osc8RangeCache
@@ -786,6 +790,19 @@ export class TerminalSession<TEvent = unknown> {
   readLines(start: number, end: number, options: ReadLinesOptions = {}): readonly TerminalLine[] {
     this.ensureActive()
     return this.terminal.readLines(start, end, options)
+  }
+
+  readLogicalLine(row: number): TerminalLogicalLine | undefined {
+    this.ensureActive()
+    const cached = this.logicalLineCache
+    if (cached && row >= cached.firstRow && row <= cached.lastRow && Number.isInteger(row))
+      return cached
+    return (this.logicalLineCache = this.terminal.readLogicalLine(row))
+  }
+
+  getWorkingDirectory(): TerminalWorkingDirectory | undefined {
+    this.ensureActive()
+    return this.terminal.workingDirectory
   }
 
   geometry(): TerminalGeometry {
@@ -1154,7 +1171,15 @@ export class TerminalSession<TEvent = unknown> {
       grid: this.grid,
       renderState: this.nativeRenderState,
       linkAt: (column: number, row: number) => this.selection.linkAt({ x: column, y: row }),
+      logicalLineAt: (row: number) => this.projectedLogicalLine(row),
     }
+  }
+
+  private projectedLogicalLine(row: number): ProjectedLogicalLinkLine | undefined {
+    const { offset, length } = this.scrollbar
+    const line = this.readLogicalLine(offset + row)
+    if (!line) return undefined
+    return { line, viewportFirstRow: offset, viewportRows: length }
   }
 
   resolveLink(
@@ -1165,7 +1190,14 @@ export class TerminalSession<TEvent = unknown> {
     return this.runOperation(() => {
       const osc8Uri = this.selection.linkAt({ x: request.column, y: request.row })
       const osc8Range = osc8Uri ? this.osc8Range(request, osc8Uri) : undefined
-      return this.links.resolve({ ...request, osc8Range, osc8Uri }, isRequestCurrent, ownedLine)
+      const logical =
+        !osc8Uri && this.links.hasProviders ? this.projectedLogicalLine(request.row) : undefined
+      return this.links.resolve(
+        { ...request, osc8Range, osc8Uri },
+        isRequestCurrent,
+        ownedLine,
+        logical,
+      )
     })
   }
 
@@ -1234,11 +1266,13 @@ export class TerminalSession<TEvent = unknown> {
     this.effectState.pending.length = 0
     this.effectState.clipboardWrite = undefined
     this.osc8RangeCache = undefined
+    this.logicalLineCache = undefined
     disposeEmitters(this.emitters)
   }
 
   private invalidateLinks(): void {
     this.osc8RangeCache = undefined
+    this.logicalLineCache = undefined
     this.links.invalidate()
   }
 

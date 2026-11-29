@@ -181,6 +181,8 @@ export interface GhosttyWebGpuTerminalOptions {
   /** Reorder cells with Unicode 13.0 BiDi tables. Defaults to false. */
   readonly bidi?: boolean
   readonly accessibility?: false | GhosttyWebGpuTerminalAccessibilityOptions
+  /** Accessible name for terminal input. Defaults to "Terminal input". */
+  readonly accessibleLabel?: string
   readonly appearance?: TerminalAppearanceOptions
   readonly clipboardWrite?: DomClipboardWritePolicy
   /** URL for the Canvas 2D pixel compositor. Main-thread terminals only. */

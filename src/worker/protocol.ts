@@ -80,6 +80,8 @@ type NativeCommands = Pick<
   SessionCommands,
   | 'lineCount'
   | 'readLines'
+  | 'readLogicalLine'
+  | 'getWorkingDirectory'
   | 'geometry'
   | 'measure'
   | 'measureTexts'
@@ -229,6 +231,8 @@ export const workerCommandNames: ReadonlySet<string> = new Set([
   'reset',
   'lineCount',
   'readLines',
+  'readLogicalLine',
+  'getWorkingDirectory',
   'scrollToTop',
   'scrollToBottom',
   'scrollBy',

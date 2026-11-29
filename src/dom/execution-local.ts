@@ -50,6 +50,8 @@ type SessionCommands = Pick<
   | 'setClipboardWritePolicy'
   | 'lineCount'
   | 'readLines'
+  | 'readLogicalLine'
+  | 'getWorkingDirectory'
   | 'registerLinkProvider'
   | 'geometry'
   | 'measure'
