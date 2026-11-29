@@ -57,7 +57,7 @@ const PROOF_GENERATED_MODULES = {
   'proof-generated-help-strings': 'help_strings',
   'proof-generated-wuffs-c': 'wuffs_c',
 } as const
-const PROOF_TARGET_CONTRACT = {
+export const PROOF_TARGET_CONTRACT = {
   'darwin-arm64': {
     root: '/private/tmp/ghostty-config-resolver-proof-build-v1',
     targetTriple: 'aarch64-macos.13.0',
