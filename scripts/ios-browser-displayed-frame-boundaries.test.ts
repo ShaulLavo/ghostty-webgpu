@@ -119,9 +119,10 @@ test('displayed-frame source hashing protects native failures, clocks, callbacks
     ['const frames = [...this.frames.values()]', 'const frames = []'],
     ['this.timers.clear()', 'this.frames.clear()'],
     ["Reflect.set(Reflect.get(renderer, 'scheduler'), 'clock', coordinator)", 'clock.flush()'],
+    ["mockBridgeFailure('readRetainedText')", "mockBridgeFailure('captureRetainedFrame')"],
     [
-      "vi.spyOn(runtime.bridge, 'readRetainedText').mockReturnValue(-1)",
-      "vi.spyOn(runtime.bridge, 'readRetainedText').mockReturnValue(0)",
+      'vi.spyOn(runtime.bridgeFunctions, exportName).mockReturnValue(-1)',
+      'vi.spyOn(runtime.bridgeFunctions, exportName).mockReturnValue(0)',
     ],
     ['pending.readTextRows()', 'pending.accept()'],
     ["vi.spyOn(state, 'acknowledge')", "vi.spyOn(state, 'readTextRows')"],

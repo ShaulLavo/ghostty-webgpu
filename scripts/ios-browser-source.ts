@@ -15,7 +15,7 @@ export const nativeSourceHashes = {
   webgpu: 'cf5a892d5408e08a3eb2cf9e173eb4eef6bdd16033878136c7f027200983537d',
   'atlas-registry': 'a83e3be81d52bb63d1174963720a6aec96e4adcd937f3d80c7889372d7685e67',
   'gpu-textures': '36d97f545cd9c4df0da5173519905fa0202940e3b39bd220f71fa0c60bb2db40',
-  'displayed-frame-boundaries': 'df5f3a6ac14222cb76cc7322af05f0a74f2fecba306597d2ce75b5cd844976dc',
+  'displayed-frame-boundaries': 'db2271e08349f033556fba755d0a9f3ba62adba1e57c916bfb14606bcf60f02c',
   'canvas-image': '0f996263395c91f353bddb753170cf2f22744337444c1bfd74dff58953e904a4',
   'selection-worker-ownership': '04967ecf3e1216ab7fbd01ac22ffc501f4d3cb19a7877c8f67c2d5e0733529ff',
   'glyph-fidelity': '3ce593ef9b04763ab23567d82fd8f45affdacc7aee086d3ee87a7a7e25cf4226',

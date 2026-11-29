@@ -10,6 +10,7 @@ import { defaultRendererTheme } from '../../render/shared/instances/types.js'
 import { GhosttyRuntime } from '../runtime.js'
 import { GhosttySelectionGesture } from '../selection.js'
 import type { ZigFrameOptions } from '../zig-frame.js'
+import { createRuntimeWithExports } from './runtime-fixture.js'
 import { fixtureGlyphs } from './zig-frame-fixtures.js'
 
 // The bridge from main before the plain-cell cache (sha256 42c56087…). Delete this suite and
@@ -23,10 +24,20 @@ afterEach(() => {
 })
 
 async function runtimeFor(bridge: 'previous' | 'current'): Promise<GhosttyRuntime> {
-  const runtime = await GhosttyRuntime.create({
-    wasm: await readFile(wasm),
-    ...(bridge === 'previous' ? { bridge: await readFile(previousBridge) } : {}),
-  })
+  const core = await readFile(wasm)
+  const runtime =
+    bridge === 'previous'
+      ? await createRuntimeWithExports(
+          'bridge_build_frame',
+          (exports) => ({
+            ...exports,
+            bridge_patch_frame() {
+              throw new Error('The reference bridge has no frame patch export')
+            },
+          }),
+          { wasm: core, bridge: await readFile(previousBridge) },
+        )
+      : await GhosttyRuntime.create({ wasm: core })
   runtimes.push(runtime)
   return runtime
 }

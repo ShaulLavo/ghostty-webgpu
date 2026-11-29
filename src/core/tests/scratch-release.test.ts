@@ -1,47 +1,40 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { GhosttyResult } from '../abi.js'
-import type { AbiLayouts, GhosttyWasmExports } from '../abi.js'
-import { WasmMemory } from '../memory.js'
 import type { GhosttyRuntime } from '../runtime.js'
-import { GhosttyTerminal } from '../terminal.js'
+import type { GhosttyTerminal } from '../terminal.js'
+import { createRuntimeWithExports } from './runtime-fixture.js'
 
-const layouts = {
-  GhosttyTerminalScrollbar: {
-    align: 8,
-    fields: {
-      len: { offset: 16, size: 8, type: 'u64' },
-      offset: { offset: 8, size: 8, type: 'u64' },
-      total: { offset: 0, size: 8, type: 'u64' },
-    },
-    kind: 'struct',
-    size: 24,
-  },
-} as AbiLayouts
+let runtime: GhosttyRuntime | undefined
+afterEach(() => {
+  runtime?.dispose()
+  runtime = undefined
+})
 
-function fakeTerminal(get: (view: DataView, pointer: number) => number) {
-  const wasm = new WebAssembly.Memory({ initial: 2 })
-  let next = 8
+async function scratchFixture(get: (view: DataView, pointer: number) => number) {
   const free = vi.fn()
-  const exports = {
-    memory: wasm,
-    ghostty_wasm_alloc(length: number) {
-      const pointer = next
-      next += length + 8
-      return pointer
-    },
-    ghostty_wasm_free: free,
-    ghostty_terminal_get: (_terminal: number, _data: number, pointer: number) =>
-      get(new DataView(wasm.buffer), pointer),
-  }
-  const memory = new WasmMemory(exports as unknown as GhosttyWasmExports)
-  const runtime = { ensureActive() {}, exports, layouts, memory } as unknown as GhosttyRuntime
-  const terminal = Object.assign(Object.create(GhosttyTerminal.prototype), {
-    disposed: false,
-    handleValue: 1,
-    runtime,
-  }) as GhosttyTerminal
+  runtime = await createRuntimeWithExports('ghostty_terminal_get', (exports) => {
+    const originalGet = exports.ghostty_terminal_get
+    const originalFree = exports.ghostty_wasm_free
+    if (typeof originalGet !== 'function' || typeof originalFree !== 'function') {
+      throw new TypeError('Missing native scratch fixture exports')
+    }
+    return {
+      ...exports,
+      ghostty_wasm_free(pointer: number, length: number) {
+        free(pointer, length)
+        originalFree(pointer, length)
+      },
+      ghostty_terminal_get(terminal: number, data: number, pointer: number) {
+        if (!runtime) return originalGet(terminal, data, pointer)
+        return get(runtime.memory.view, pointer)
+      },
+    }
+  })
+  const terminal = runtime.createTerminal()
+  const { memory } = runtime
   const scratch = memory.borrow(1)
   memory.release(scratch, 1)
+  free.mockClear()
   return { free, memory, scratch, terminal }
 }
 
@@ -53,22 +46,22 @@ const getters: readonly [string, (terminal: GhosttyTerminal) => unknown][] = [
   ['scrollbar', (terminal) => terminal.scrollbar],
 ]
 
-it.each(getters)('releases scratch when the native %s call traps', (_name, read) => {
-  const { memory, scratch, terminal } = fakeTerminal(() => {
+it.each(getters)('releases scratch when the native %s call traps', async (_name, read) => {
+  const { memory, scratch, terminal } = await scratchFixture(() => {
     throw new Error('trap')
   })
   expect(() => read(terminal)).toThrow('trap')
   expect(memory.borrow(1)).toBe(scratch)
 })
 
-it.each(getters)('releases scratch when the native %s call fails', (_name, read) => {
-  const { memory, scratch, terminal } = fakeTerminal(() => GhosttyResult.InvalidValue)
+it.each(getters)('releases scratch when the native %s call fails', async (_name, read) => {
+  const { memory, scratch, terminal } = await scratchFixture(() => GhosttyResult.InvalidValue)
   expect(() => read(terminal)).toThrow('invalid value')
   expect(memory.borrow(1)).toBe(scratch)
 })
 
-it('releases scratch when decoding a scrollbar value throws', () => {
-  const { memory, scratch, terminal } = fakeTerminal((view, pointer) => {
+it('releases scratch when decoding a scrollbar value throws', async () => {
+  const { memory, scratch, terminal } = await scratchFixture((view, pointer) => {
     view.setBigUint64(pointer, BigInt(Number.MAX_SAFE_INTEGER) + 1n, true)
     return GhosttyResult.Success
   })
@@ -76,8 +69,8 @@ it('releases scratch when decoding a scrollbar value throws', () => {
   expect(memory.borrow(1)).toBe(scratch)
 })
 
-it('frees the fallback allocation when a getter throws while scratch is busy', () => {
-  const { free, memory, scratch, terminal } = fakeTerminal(() => {
+it('frees the fallback allocation when a getter throws while scratch is busy', async () => {
+  const { free, memory, scratch, terminal } = await scratchFixture(() => {
     throw new Error('trap')
   })
   expect(memory.borrow(1)).toBe(scratch)
@@ -88,8 +81,8 @@ it('frees the fallback allocation when a getter throws while scratch is busy', (
   expect(memory.borrow(1)).toBe(scratch)
 })
 
-it('releases scratch when the consumer of staged input throws', () => {
-  const { memory, scratch } = fakeTerminal(() => GhosttyResult.Success)
+it('releases scratch when the consumer of staged input throws', async () => {
+  const { memory, scratch } = await scratchFixture(() => GhosttyResult.Success)
   expect(() =>
     memory.withBytes('input', () => {
       throw new Error('boom')
