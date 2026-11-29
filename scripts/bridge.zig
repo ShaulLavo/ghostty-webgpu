@@ -9,6 +9,7 @@ const host = struct {
     extern "env" fn size(terminal: u32, userdata: u32, out: u32) u32;
     extern "env" fn xtversion(out: u32, terminal: u32, userdata: u32) void;
     extern "env" fn title_changed(terminal: u32, userdata: u32) void;
+    extern "env" fn pwd_changed(terminal: c.GhosttyTerminal, pwd: [*c]const u8, len: usize) void;
     extern "env" fn decode_png(userdata: u32, allocator: u32, data: u32, len: u32, out: u32) u32;
 };
 
@@ -48,6 +49,13 @@ export fn bridge_title_changed(terminal: u32, userdata: u32) void {
     host.title_changed(terminal, userdata);
 }
 
+export fn bridge_pwd_changed(terminal: c.GhosttyTerminal, _: ?*anyopaque) void {
+    var pwd: c.GhosttyString = undefined;
+    if (c.ghostty_terminal_get(terminal, c.GHOSTTY_TERMINAL_DATA_PWD, &pwd) == c.GHOSTTY_SUCCESS) {
+        host.pwd_changed(terminal, pwd.ptr, pwd.len);
+    }
+}
+
 export fn bridge_decode_png(userdata: u32, allocator: u32, data: u32, len: u32, out: u32) u32 {
     return host.decode_png(userdata, allocator, data, len, out);
 }
@@ -78,7 +86,33 @@ const c = @cImport({
     @cInclude("ghostty/vt/render.h");
     @cInclude("ghostty/vt/screen.h");
     @cInclude("ghostty/vt/style.h");
+    @cInclude("ghostty/vt/terminal.h");
 });
+
+export fn bridge_pwd_suffix_is_empty(terminal: c.GhosttyTerminal, columns: u16, rows: u16, start_x: u16, start_y: u32) bool {
+    // Bound this scan even for caller-supplied grids much larger than a display.
+    if (@as(u32, columns) * rows > 131072) return false;
+    var y = start_y;
+    while (y < rows) : (y += 1) {
+        const x = if (y == start_y) start_x else 0;
+        if (!pwdRowSuffixIsEmpty(terminal, columns, x, y)) return false;
+    }
+    return true;
+}
+
+fn pwdRowSuffixIsEmpty(terminal: c.GhosttyTerminal, columns: u16, start_x: u16, y: u32) bool {
+    var x = start_x;
+    while (x < columns) : (x += 1) {
+        const point: c.GhosttyPoint = .{ .tag = c.GHOSTTY_POINT_TAG_ACTIVE, .value = .{ .coordinate = .{ .x = x, .y = y } } };
+        var ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+        var cell: c.GhosttyCell = undefined;
+        var has_text: bool = undefined;
+        if (c.ghostty_terminal_grid_ref(terminal, point, &ref) != c.GHOSTTY_SUCCESS) return false;
+        if (c.ghostty_grid_ref_cell(&ref, &cell) != c.GHOSTTY_SUCCESS) return false;
+        if (c.ghostty_cell_get(cell, c.GHOSTTY_CELL_DATA_HAS_TEXT, &has_text) != c.GHOSTTY_SUCCESS or has_text) return false;
+    }
+    return true;
+}
 
 export fn bridge_acknowledge(state: c.GhosttyRenderState, iterator: c.GhosttyRenderStateRowIterator, count: *u32) c.GhosttyResult {
     var it = iterator;

@@ -168,7 +168,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     })
     await terminal.write(`\x1b]7;${oldUri}\x07${prefix}${path}\r\n`)
     await terminal.write(`\x1b]7;${currentUri}\x07${'later\r\n'.repeat(rows + 2)}`)
-    expect(await terminal.getWorkingDirectory()).toEqual({ source: 'osc7', uri: currentUri })
+    expect(await terminal.getWorkingDirectory()).toEqual({ source: 'osc', uri: currentUri })
     expect(await terminal.readLogicalLine(1)).toMatchObject({
       text: prefix + path,
       firstRow: 0,
@@ -177,7 +177,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
         {
           textStart: 0,
           textEnd: prefix.length + path.length,
-          directory: { source: 'osc7', uri: oldUri },
+          directory: { source: 'osc', uri: oldUri },
         },
       ],
     })

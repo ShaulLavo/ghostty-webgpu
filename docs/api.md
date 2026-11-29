@@ -282,9 +282,11 @@ coordinates describe the buffer at the time of the read and can move after reflo
 If the beginning was evicted, `complete` is false. Invalid row numbers and lines beyond the
 snapshot budget return `undefined`.
 
-`getWorkingDirectory()` returns the latest OSC 7 directory when it is a valid file URI. The logical
-line's `workingDirectories` contains UTF-16 spans tied to historical reports. Gaps indicate
-unknown provenance. The URI preserves the reported host and escaping.
+`getWorkingDirectory()` returns the latest directory report when it contains a valid file URI.
+Ghostty recognizes OSC 7 and other native directory reports. The logical line's
+`workingDirectories` contains UTF-16 spans tied to the corresponding grid intervals. These
+intervals follow append-oriented output. Cursor-addressed rewrites can reuse an earlier interval.
+Gaps indicate unknown provenance. The URI preserves the reported host and escaping.
 
 Link providers receive the viewport row and, when available, a third argument with the logical
 line and the corresponding buffer row. A provider can return a range with `textStart` and

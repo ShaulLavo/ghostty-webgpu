@@ -13,12 +13,6 @@ export type WasmSource =
   | URL
   | string
 
-interface AbiFieldLayout {
-  offset: number
-  size: number
-  type: string
-}
-
 export interface DeviceAttributes {
   primary: {
     conformanceLevel: number
@@ -124,6 +118,12 @@ export interface TerminalLine {
   text: string
   /** This row soft-wraps into the next row. */
   wrapped: boolean
+}
+
+/** A directory reported by the terminal stream, with its original URI authority and escapes. */
+export interface TerminalWorkingDirectory {
+  readonly source: 'osc'
+  readonly uri: string
 }
 
 export interface TerminalLogicalCell {

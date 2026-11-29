@@ -235,8 +235,8 @@ describe('terminal history', () => {
     const line = terminal.readLogicalLine(1)!
     expect(line.text).toBe('? old.txt new.txt')
     expect(line.workingDirectories).toEqual([
-      { textStart: 2, textEnd: 10, directory: { source: 'osc7', uri: oldUri } },
-      { textStart: 10, textEnd: 17, directory: { source: 'osc7', uri: currentUri } },
+      { textStart: 2, textEnd: 10, directory: { source: 'osc', uri: oldUri } },
+      { textStart: 10, textEnd: 17, directory: { source: 'osc', uri: currentUri } },
     ])
   })
 
