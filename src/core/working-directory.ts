@@ -120,7 +120,8 @@ export class WorkingDirectoryHistory {
     const resolved = this.resolve(columns)
     const index = resolved.findIndex((anchor) => anchor.offset >= offset)
     if (index !== -1) this.free(anchors.splice(index))
-    if (anchors.at(-1)?.directory?.uri === directory?.uri) return
+    // Later valid reports must survive pruning of earlier reports for the same URI.
+    if (!directory && !anchors.at(-1)?.directory) return
 
     const anchor = this.createAnchor(cursor, directory)
     if (!anchor) {

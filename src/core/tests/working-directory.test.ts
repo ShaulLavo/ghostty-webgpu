@@ -86,6 +86,20 @@ describe('working-directory provenance', () => {
     expect(terminal.workingDirectory).toEqual(second)
   })
 
+  it('keeps a repeated report after the earlier report is pruned', async () => {
+    const terminal = await createTerminal({ rows: 2 })
+    terminal.write(`${osc7(first.uri)}old.txt\r\n${osc7(first.uri)}new.txt\r\nlive.txt`)
+    expect(terminal.readLogicalLine(0)?.workingDirectories).toEqual([
+      { textStart: 0, textEnd: 7, directory: first },
+    ])
+
+    terminal.write('\x1b[3J')
+    expect(terminal.readLogicalLine(0)).toMatchObject({
+      text: 'new.txt',
+      workingDirectories: [{ textStart: 0, textEnd: 7, directory: first }],
+    })
+  })
+
   it('keeps the current PWD and discards positions after width reflow or visual clear', async () => {
     const terminal = await createTerminal({ columns: 8 })
     terminal.write(`${osc7(first.uri)}some.txt`)
