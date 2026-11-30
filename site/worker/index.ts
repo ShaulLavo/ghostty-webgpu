@@ -32,6 +32,15 @@ interface Scene {
 // A baked frame holds palette hex, dots, separators and colour indices from '0' to 'o': never the / that ends a tag.
 const FRAME = /^[#,|\n .0-o]*$/
 const VALIDATORS = ['if-none-match', 'if-modified-since'] as const
+const ISOLATION_HEADERS: readonly (readonly [string, string])[] = [
+  ['cross-origin-opener-policy', 'same-origin'],
+  ['cross-origin-embedder-policy', 'require-corp'],
+  ['cross-origin-resource-policy', 'same-origin'],
+]
+
+function applyIsolation(headers: Headers): void {
+  for (const [name, value] of ISOLATION_HEADERS) headers.set(name, value)
+}
 
 /** The scene list, read from the built files for each page; a failed read leaves that page as built. */
 async function sceneList(env: Env, origin: URL): Promise<Scene[] | undefined> {
@@ -71,19 +80,27 @@ function unconditional(request: Request): Request {
   return new Request(request.url, { method: request.method, headers, redirect: request.redirect })
 }
 
+function isolatedAsset(response: Response): Response {
+  const result = new Response(response.body, response)
+  applyIsolation(result.headers)
+  return result
+}
+
 function personal(response: Response): Response {
   const result = new Response(response.body, response)
   result.headers.delete('etag')
   result.headers.delete('last-modified')
   // Each response carries its own scene, so no cache may keep one.
   result.headers.set('cache-control', 'private, no-store')
+  applyIsolation(result.headers)
   return result
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const response = await env.ASSETS.fetch(unconditional(request))
-    if (!(response.headers.get('content-type') ?? '').startsWith('text/html')) return response
+    if (!(response.headers.get('content-type') ?? '').startsWith('text/html'))
+      return isolatedAsset(response)
 
     const url = new URL(request.url)
     const list = await sceneList(env, url)

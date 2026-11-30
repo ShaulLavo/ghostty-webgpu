@@ -1,4 +1,9 @@
 public/*.wasm
+public/fs-worker.js
+public/shell-worker.js
+public/preview1-worker.js
+public/programs/base/
+public/programs/base-manifest.json
 .astro/
 
 /src/content/docs/docs/reference/api/

@@ -51,6 +51,8 @@ button {
   cursor: pointer;
   transition:
     color 150ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
     transform 140ms var(--ease-out);
 }
 
@@ -60,7 +62,9 @@ button:active {
 
 @media (prefers-reduced-motion: reduce) {
   a,
-  button {
+  button,
+  .receipt-card,
+  .arch-card {
     transition: none;
   }
 
@@ -86,8 +90,7 @@ code {
  * ascii.rest pieces as text: the server writes each piece's frame as coloured HTML, and the page animates it. A piece
  * shrinks to fit its column (--cols columns of about 0.61em, sized at 0.62 for headroom), and never past 14px.
  */
-.panel,
-.facts article {
+.panel {
   container-type: inline-size;
 }
 
@@ -135,7 +138,7 @@ code {
   /* Every scene is 200 by 100 square cells; the terminal settles the exact height once its font is measured. */
   aspect-ratio: 2 / 1;
   /* grid.js crops a wide window's scene the same way. */
-  max-height: max(320px, 72vh);
+  max-height: max(320px, 42vh);
   overflow: hidden;
   background: var(--ground);
 }
@@ -265,6 +268,175 @@ hr::before {
   white-space: nowrap;
 }
 
+/* Live interactive Ghostty + bash-web showcase */
+.showcase {
+  margin-bottom: 24px;
+}
+
+.shell-window {
+  --shell-bg: var(--ground);
+  background: var(--shell-bg);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.shell-chrome {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.shell-meta {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+  min-height: 24px;
+  font-size: 12.5px;
+  overflow: hidden;
+}
+
+.shell-dots {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  margin-right: 4px;
+}
+
+.shell-dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.shell-title {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shell-pill {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.shell-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+.shell-actions button {
+  min-height: 28px;
+  padding: 2px 9px;
+  background: color-mix(in srgb, var(--ground) 75%, var(--surface));
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 12px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shell-actions button:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+}
+
+.shell-stage {
+  position: relative;
+  width: 100%;
+  height: 390px;
+  background: var(--shell-bg);
+  overflow: hidden;
+}
+
+.shell-placeholder {
+  margin: 0;
+  padding: 12px 14px;
+  font: 13.5px/1.35 var(--font);
+  color: var(--muted);
+}
+
+/* Quickstart: install bar + 5-line mount snippet */
+.quickstart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 20px 28px;
+  align-items: stretch;
+}
+
+.install-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.install-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.pm-toggle {
+  display: inline-flex;
+  gap: 4px;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.pm-toggle button {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.pm-toggle button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--ground));
+  color: var(--accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pm-toggle button:hover {
+    color: var(--text);
+  }
+}
+
+.install-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .install {
   display: flex;
   flex-wrap: wrap;
@@ -296,12 +468,51 @@ hr::before {
 #copy-install {
   margin-left: auto;
   font-size: 14px;
+  min-height: 28px;
 }
 
 @media (hover: hover) and (pointer: fine) {
   #copy-install:hover {
     color: var(--text);
   }
+}
+
+.install-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.install-note code {
+  color: var(--text);
+}
+
+.snippet {
+  margin: 0;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.6;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.snippet .tk-k {
+  color: var(--second);
+}
+
+.snippet .tk-t {
+  color: var(--accent);
+}
+
+.snippet .tk-f {
+  color: var(--text);
+}
+
+.snippet .tk-s {
+  color: var(--accent);
 }
 
 @keyframes blink {
@@ -316,19 +527,7 @@ hr::before {
   }
 }
 
-/* Cards stop growing at 14px text; spread them so the outer two meet both edges of the measure. */
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.facts article {
-  flex: 0 1 300px;
-  min-width: 0;
-}
-
+/* Section headings and prose */
 .panel h2 {
   margin: 0 0 18px;
   font-size: 15px;
@@ -349,98 +548,89 @@ hr::before {
 
 .panel p {
   margin: 0 0 14px;
-  max-width: 72ch;
+  max-width: 76ch;
 }
 
 .panel p:last-child {
   margin-bottom: 0;
 }
 
-.summary-strip {
+/* Headline receipt cards */
+.receipt-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px 24px;
-  margin: 18px 0 22px;
-  padding: 14px 0;
-  border-top: 1px dashed var(--line);
-  border-bottom: 1px dashed var(--line);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 20px 0 24px;
 }
 
-.summary-strip div {
+.receipt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--accent);
+  transition: border-color 150ms var(--ease-out);
 }
 
-.summary-strip dt {
+@media (hover: hover) and (pointer: fine) {
+  .receipt-card:hover {
+    border-color: var(--accent);
+  }
+}
+
+.receipt-card dt {
   color: var(--muted);
-  font-size: 13px;
-  margin-bottom: 2px;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
 }
 
-.summary-strip dd {
+.receipt-card dd {
   margin: 0;
-  color: var(--text);
-  font-size: 14px;
 }
 
-.summary-strip strong {
+.receipt-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.receipt-value strong {
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.receipt-ratio {
   color: var(--accent);
+  font-size: 13px;
   font-weight: 600;
 }
 
-@media (max-width: 800px) {
-  .summary-strip {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-}
-
-/* Prose and its figure side by side on a wide column; each half sizes its own art. */
-.split > * {
-  container-type: inline-size;
-}
-
-@media (min-width: 960px) {
-  .split,
-  .bench:not([hidden]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0 48px;
-    align-items: start;
-  }
-
-  .split .scores,
-  .bench > pre {
-    margin-top: 0.25em;
-  }
-}
-
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  margin-top: 18px;
-}
-
-.muted,
-.status,
-.pending {
+.receipt-detail {
   color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
-.status {
-  color: var(--text);
-}
-
+/* Benchmark tabs */
 .choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  margin: 18px 0 14px;
+  gap: 8px 18px;
+  margin: 22px 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px dashed var(--line);
 }
 
 .choices button {
   color: var(--muted);
-  padding: 2px 0;
+  padding: 4px 2px;
+  min-height: 32px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -460,6 +650,301 @@ hr::before {
 .choices button[aria-selected='true']::before {
   content: '(*) ';
   color: var(--accent);
+}
+
+.bench-head {
+  margin-bottom: 16px;
+}
+
+.bench-head .status {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Ratio bars */
+.ratio-chart {
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.ratio-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.ratio-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.ratio-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 190px) minmax(0, 1fr) minmax(120px, 165px);
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.ratio-name {
+  color: var(--text);
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ratio-track {
+  position: relative;
+  display: block;
+  height: 14px;
+  background: color-mix(in srgb, var(--line) 42%, var(--ground));
+  overflow: hidden;
+}
+
+.ratio-ref {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text);
+  opacity: 0.55;
+  z-index: 2;
+}
+
+.ratio-fill {
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.ratio-row[data-verdict='even'] .ratio-fill {
+  background: var(--muted);
+}
+
+.ratio-row[data-verdict='loss'] .ratio-fill {
+  background: var(--second);
+}
+
+.ratio-row:not([data-verdict]):not([data-ours]) .ratio-fill {
+  background: color-mix(in srgb, var(--muted) 75%, var(--ground));
+}
+
+.ratio-num {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.ratio-num strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ratio-row[data-verdict='loss'] .ratio-num strong {
+  color: var(--second);
+}
+
+.ratio-row[data-verdict='even'] .ratio-num strong,
+.ratio-row:not([data-verdict]):not([data-ours]) .ratio-num strong {
+  color: var(--text);
+}
+
+.ratio-vs {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Five-way data table */
+.five-way-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  margin-bottom: 20px;
+}
+
+.five-way-table th,
+.five-way-table td {
+  padding: 9px 10px;
+  border-bottom: 1px dashed var(--line);
+  text-align: right;
+  vertical-align: baseline;
+}
+
+.five-way-table th:first-child,
+.five-way-table tbody th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.five-way-table thead th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--line);
+}
+
+.five-way-table td {
+  color: var(--muted);
+}
+
+.five-way-table .cell-ours {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.five-way-table .cell-sub {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+
+.five-way-table .cell-ratio {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.five-way-table tr[data-verdict='loss'] .cell-ratio {
+  color: var(--second);
+}
+
+.five-way-table tr[data-verdict='even'] .cell-ratio {
+  color: var(--text);
+}
+
+.five-way-table tr[data-ours='true'] {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .five-way-table tbody tr:hover {
+    background: var(--surface);
+  }
+}
+
+/* Tradeoffs admission box */
+.tradeoffs {
+  margin-top: 18px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  border-left: 2px solid var(--second);
+}
+
+.tradeoffs-title {
+  margin: 0 0 10px;
+  color: var(--second);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.tradeoffs ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.tradeoffs strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Architecture 2x2 grid */
+.arch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.arch-card {
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-width: 0;
+  transition: border-color 150ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .arch-card:hover {
+    border-color: var(--accent);
+  }
+}
+
+.arch-tag {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.arch-card h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.arch-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* Prose and its figure side by side on a wide column; each half sizes its own art. */
+.split > * {
+  container-type: inline-size;
+}
+
+@media (min-width: 960px) {
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 48px;
+    align-items: start;
+  }
+
+  .split .scores {
+    margin-top: 0.25em;
+  }
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 18px;
+}
+
+.muted,
+.status {
+  color: var(--muted);
+}
+
+.status {
+  color: var(--text);
 }
 
 .scores {
@@ -582,6 +1067,100 @@ footer p:last-child {
   margin-bottom: 0;
 }
 
+@media (max-width: 980px) {
+  .shell-chrome {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .shell-actions {
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .shell-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shell-actions button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .quickstart {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .receipt-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .arch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ratio-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+
+  .ratio-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .five-way-table,
+  .five-way-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .five-way-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .five-way-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 12px 14px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+  }
+
+  .five-way-table tbody th {
+    grid-column: 1 / -1;
+    padding: 0 0 6px;
+    border-bottom: 1px dashed var(--line);
+    font-weight: 600;
+  }
+
+  .five-way-table tbody td {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    min-width: 0;
+  }
+
+  .five-way-table tbody td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 400;
+  }
+}
+
 @media (max-width: 700px) {
   html,
   body {
@@ -599,14 +1178,63 @@ footer p:last-child {
     padding: 14px var(--gutter);
   }
 
+  .bar a {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .credit {
     margin-left: 0;
     flex-basis: 100%;
   }
 
+  .receipt-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .install {
     padding: 12px 14px;
     font-size: 14px;
+  }
+
+  .shell-dots,
+  .shell-title {
+    display: none;
+  }
+
+  .shell-chrome {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .shell-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .shell-actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  .shell-actions button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 36px;
+  }
+
+  .shell-stage {
+    height: 320px;
+  }
+
+  .pm-toggle button,
+  #copy-install,
+  .choices button {
+    min-height: 44px;
   }
 
   #copy-install {
@@ -621,17 +1249,6 @@ footer p:last-child {
     grid-template-columns: 1fr;
     gap: 4px;
     padding: 10px 0;
-  }
-
-  .facts {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
-
-  /* On phones, size each stacked ASCII card to fill the full column width cleanly. */
-  .facts .ascii {
-    font-size: min(19px, calc(100cqi / var(--cols) / 0.615));
   }
 
   /* Four narrow columns wrap badly on a phone; the bar's [ docs ] link leads there instead. */

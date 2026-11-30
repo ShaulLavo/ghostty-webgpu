@@ -3,34 +3,36 @@ import landingCss from '../styles/landing.css?inline'
 import SceneTheme from '../components/SceneTheme.astro'
 import gridSource from '../scene/grid.js?raw'
 import firstFrameSource from '../scene/first-frame.js?raw'
-import { box, chart, columns, fact, score, serverHtml, still, wordmark, working } from '../scene/art'
-import { benchLinks, benchTabs } from '../measurements'
+import { box, columns, score, serverHtml, still, wordmark, working } from '../scene/art'
+import { novemberReceipts, novemberTabs } from '../november-benchmarks'
 import { core, correctness } from '../correctness'
 import { docsHref, docsIndex, roadmap } from '../site-links'
 import { migrationComparison } from '../examples/migration-comparison'
 
 const version = __SITE_VERSION__
 
-const facts = [
-  [
-    'Per-cell damage',
-    'A Zig frame builder tracks dirty rows and uploads only changed byte ranges. An idle screen submits zero GPU work.',
-  ],
-  [
-    'Four renderers',
-    'First paint lands on Canvas 2D while WebGPU or WebGL2 warms up, then swaps in place. Falls back to Canvas or DOM.',
-  ],
-  [
-    'Worker execution',
-    'Import ghostty-webgpu/worker to run libghostty-vt, frame building, and GPU rendering on OffscreenCanvas.',
-  ],
+const architecture = [
+  {
+    tag: '01 / core',
+    title: 'Unpatched libghostty-vt core',
+    text: `Compiled from official Ghostty main (${core.revision}) with Zig ${core.zig} and synced weekly in CI. Escape parsing, Unicode widths, wrapping, reflow, and selection share one WebAssembly state.`,
+  },
+  {
+    tag: '02 / damage',
+    title: 'Zig frame builder',
+    text: 'bridge.wasm keeps persistent cell and glyph buffers and uploads only dirty byte ranges to WebGPU or WebGL2. An idle terminal submits zero GPU work.',
+  },
+  {
+    tag: '03 / renderers',
+    title: 'Four renderers, automatic fallback',
+    text: 'Frame one paints on Canvas 2D while WebGPU or WebGL2 warms up, then swaps in place without flashing. Falls back to Canvas 2D or DOM when GPU APIs are absent.',
+  },
+  {
+    tag: '04 / i/o & workers',
+    title: 'Bytes in, workers ready',
+    text: 'write() accepts Uint8Array and onData() emits { bytes, origin } so binary PTY sockets need no string layer. Import ghostty-webgpu/worker for dedicated or pooled OffscreenCanvas workers.',
+  },
 ] as const
-
-const measured = benchTabs.map((tab) => {
-  if (tab.kind === 'pending') return { tab, data: undefined, max: 0 }
-  const data = Object.fromEntries(tab.rows.map((row) => [row.workload, row.energy]))
-  return { tab, data, max: Math.max(1.4, ...tab.rows.map((row) => row.energy)) }
-})
 
 const total = correctness.upstreamCases + correctness.localCases
 const scores = correctness.scores.map((entry) => ({
@@ -40,8 +42,6 @@ const scores = correctness.scores.map((entry) => ({
   text: `${entry.pass} of ${total}`,
 }))
 
-// The banner as its canvas colours it: letters (its ▓ fill) fade from the accent to the second colour across the
-// columns, and the shadow strokes are muted.
 function wordmarkLayers(text: string) {
   return {
     letters: text.replace(/[^▓\n]/g, ' '),
@@ -49,18 +49,36 @@ function wordmarkLayers(text: string) {
   }
 }
 
-// Each ascii.rest piece on the page: the server writes its first frame as text, and the page redraws it in the
-// scene's colours.
 const arts = {
   wordmark: wordmarkLayers(still(wordmark)),
 }
+
 const pageData = {
-  charts: measured.map(({ data, max }) => (data ? { data, max } : null)),
+  version,
   scores: scores.map(({ label, value, ours }) => ({ label, value, ours })),
 }
 
+const quickCommands = [
+  './demo.sh',
+  './colors.sh',
+  './unicode.sh',
+  './animation.sh',
+  './stress.sh',
+  'clear',
+] as const
+
 // The grid module and the first-frame painter, inlined and scoped so the hero paints before any bundle loads.
 const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firstFrameSource, '})()'].join('\n')
+
+const RATIO_SCALE_MAX = 1.65
+const barPercent = (ratio: number) => `${Math.min(100, (ratio / RATIO_SCALE_MAX) * 100).toFixed(1)}%`
+const refPercent = `${((1 / RATIO_SCALE_MAX) * 100).toFixed(1)}%`
+const maxBundleKiB = Math.max(
+  ...novemberTabs
+    .filter((tab) => tab.kind === 'bundle')
+    .flatMap((tab) => tab.rows.map((row) => row.brotliWithFont)),
+)
+const bundlePercent = (kib: number) => `${Math.min(100, (kib / maxBundleKiB) * 100).toFixed(1)}%`
 ---
 
 <!doctype html>
@@ -71,7 +89,7 @@ const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firs
     <title>ghostty-webgpu: Ghostty's terminal core in the browser</title>
     <meta
       name="description"
-      content="Unpatched libghostty-vt compiled to WebAssembly, with WebGPU, WebGL2, Canvas 2D, and DOM renderers that upload only changed cells."
+      content="Unpatched libghostty-vt in WebAssembly with WebGPU, WebGL2, Canvas 2D, and DOM renderers. Beats xterm.js, ghostty-web, Wraith, and Restty on whole-browser CPU."
     />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="ghostty-vt.wasm" as="fetch" type="application/wasm" crossorigin />
@@ -94,7 +112,7 @@ const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firs
           >
         </h1>
         <p class="lede">
-          Ghostty's unpatched libghostty-vt core compiled to WebAssembly. WebGPU, WebGL2, Canvas 2D, and DOM renderers with per-cell damage tracking.
+          Ghostty's unpatched libghostty-vt core, compiled to WebAssembly with WebGPU, WebGL2, Canvas 2D, and DOM renderers. Less CPU than xterm.js, ghostty-web, Wraith, and Restty.
         </p>
       </div>
     </header>
@@ -102,6 +120,7 @@ const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firs
     <nav class="bar" aria-label="Project">
       <a href={docsHref()}>[ docs ]</a>
       <a href="#measured">[ benchmarks ]</a>
+      <a href="#architecture">[ architecture ]</a>
       <a href="https://github.com/ShaulLavo/ghostty-webgpu">[ github ]</a>
       <a href="https://www.npmjs.com/package/ghostty-webgpu">[ npm ]</a>
       <a class="version" href="https://github.com/ShaulLavo/ghostty-webgpu/blob/main/CHANGELOG.md">v{version}</a>
@@ -109,55 +128,109 @@ const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firs
     </nav>
 
     <main>
-      <section class="install" aria-label="Install">
-        <span class="prompt" aria-hidden="true">&gt;</span>
-        <code id="install-command">npm install ghostty-webgpu</code>
-        <button type="button" id="copy-install">[ copy ]</button>
+      <section class="showcase" id="showcase" aria-label="Interactive Ghostty shell">
+        <div class="shell-window" id="shell-window">
+          <div class="shell-chrome">
+            <div class="shell-meta">
+              <span class="shell-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span class="shell-title">ghostty</span>
+              <span class="shell-pill" id="shell-backend" title="Active Ghostty renderer">auto</span>
+              <span class="shell-pill" id="shell-theme" title="Active terminal theme">scene</span>
+              <span class="shell-status" id="shell-status" aria-live="polite">booting...</span>
+            </div>
+            <div class="shell-actions" id="shell-actions" role="group" aria-label="Run showcase script">
+              {quickCommands.map((cmd) => (
+                <button type="button" data-shell-cmd={cmd}>
+                  {cmd}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div class="shell-stage" id="hero-terminal">
+            <pre class="shell-placeholder" aria-hidden="true">ghostty-webgpu v{version} · mounting libghostty-vt...</pre>
+          </div>
+        </div>
       </section>
 
-      <hr />
+      <section class="quickstart" aria-label="Install and mount">
+        <div class="install-box">
+          <div class="install-head">
+            <div class="pm-toggle" role="group" aria-label="Package manager" id="pm-toggle">
+              <button type="button" data-pm="bun" aria-pressed="true">bun</button>
+              <button type="button" data-pm="npm" aria-pressed="false">npm</button>
+            </div>
+            <span class="install-meta">v{version} on npm · {novemberReceipts.bundle.oursKiB.toFixed(1)} KiB Brotli</span>
+          </div>
+          <div class="install">
+            <span class="prompt" aria-hidden="true">&gt;</span>
+            <code id="install-command">bun add ghostty-webgpu</code>
+            <button type="button" id="copy-install">[ copy ]</button>
+          </div>
+          <p class="install-note">
+            Synced weekly with upstream Ghostty. Give <code>#terminal</code> a CSS height, or import <code>ghostty-webgpu/worker</code> for OffscreenCanvas workers.
+          </p>
+        </div>
+        <pre class="snippet" aria-label="Mount a terminal in five lines"><code><span class="tk-k">import</span> {'{'} <span class="tk-t">Terminal</span> {'}'} <span class="tk-k">from</span> <span class="tk-s">'ghostty-webgpu'</span>
 
-      <section class="facts" aria-label="Architecture">
-        {facts.map(([title, text]) => (
-          <article>
-            <h2 class="sr-only">{title}</h2>
-            <p class="sr-only">{text}</p>
-            <pre
-              class="ascii"
-              aria-hidden="true"
-              style={`--cols:${columns(fact(title, text))}`}
-              set:html={serverHtml(fact(title, text))}
-            />
-          </article>
-        ))}
+<span class="tk-k">const</span> terminal = <span class="tk-k">await</span> <span class="tk-t">Terminal</span>.<span class="tk-f">create</span>()
+<span class="tk-k">await</span> terminal.<span class="tk-f">open</span>(document.<span class="tk-f">getElementById</span>(<span class="tk-s">'terminal'</span>)!)
+terminal.<span class="tk-f">onData</span>(({'{'} bytes {'}'}) =&gt; terminal.<span class="tk-f">write</span>(bytes))
+terminal.<span class="tk-f">write</span>(<span class="tk-s">'hello from ghostty\r\n'</span>)</code></pre>
       </section>
 
       <hr />
 
       <section class="panel" id="measured" aria-labelledby="measured-heading">
-        <h2 id="measured-heading"><span>measured</span></h2>
+        <h2 id="measured-heading"><span>measured against every browser terminal</span></h2>
         <p>
-          In the November 2026 five-way suite (17 workloads at 1 and 16 terminals against xterm.js 6.0.0, ghostty-web 0.4.0, Wraith 0.6.1, and Restty 0.3.0), ghostty-webgpu uses a median <strong>0.71x</strong> whole-browser CPU on Linux and <strong>0.77x</strong> on M1 Mac relative to the best competitor in each cell. Main-entry cold download is 269.2 KiB brotli.
+          Tested on {novemberReceipts.measured} in headed Chromium 153 across 17 workloads at 1 and 16 terminals (34 cells per host) against xterm.js 6.0, ghostty-web 0.4, Wraith 0.6.1, and Restty 0.3, verifying identical final screen text.
         </p>
-        <dl class="summary-strip" aria-label="November 2026 five-way benchmark summary">
-          <div>
-            <dt>Linux PC CPU (34 cells)</dt>
-            <dd><strong>26 wins</strong>, 5 even, 3 losses (median 0.71x)</dd>
+
+        <dl class="receipt-grid" aria-label="November 2026 five-way benchmark summary">
+          <div class="receipt-card">
+            <dt>Linux PC CPU · 34 cells</dt>
+            <dd class="receipt-value">
+              <strong>{novemberReceipts.pcCpu.wins} / {novemberReceipts.pcCpu.total} wins</strong>
+              <span class="receipt-ratio">{novemberReceipts.pcCpu.median.toFixed(2)}x median</span>
+            </dd>
+            <dd class="receipt-detail">
+              &gt;10% less whole-browser CPU than the best competitor · {novemberReceipts.pcCpu.even} even, {novemberReceipts.pcCpu.losses} losses
+            </dd>
           </div>
-          <div>
-            <dt>M1 Mac CPU (34 cells)</dt>
-            <dd><strong>24 wins</strong>, 9 even, 1 loss (median 0.77x)</dd>
+          <div class="receipt-card">
+            <dt>M1 Mac CPU · 34 cells</dt>
+            <dd class="receipt-value">
+              <strong>{novemberReceipts.macCpu.wins} / {novemberReceipts.macCpu.total} wins</strong>
+              <span class="receipt-ratio">{novemberReceipts.macCpu.median.toFixed(2)}x median</span>
+            </dd>
+            <dd class="receipt-detail">
+              &gt;10% less whole-browser CPU than the best competitor · {novemberReceipts.macCpu.even} even, {novemberReceipts.macCpu.losses} loss
+            </dd>
           </div>
-          <div>
-            <dt>Download (main, auto)</dt>
-            <dd><strong>269.2 KiB</strong> brotli, 80 ms PC / 101 ms Mac cold paint</dd>
+          <div class="receipt-card">
+            <dt>M1 Mac energy · 34 cells</dt>
+            <dd class="receipt-value">
+              <strong>{novemberReceipts.macEnergy.wins} / {novemberReceipts.macEnergy.total} wins</strong>
+              <span class="receipt-ratio">{novemberReceipts.macEnergy.median.toFixed(2)}x median</span>
+            </dd>
+            <dd class="receipt-detail">
+              Kernel CPU energy across all Chromium processes · {novemberReceipts.macEnergy.even} even, {novemberReceipts.macEnergy.losses} losses
+            </dd>
+          </div>
+          <div class="receipt-card">
+            <dt>Brotli bundle · main auto</dt>
+            <dd class="receipt-value">
+              <strong>{novemberReceipts.bundle.oursKiB.toFixed(1)} KiB</strong>
+              <span class="receipt-ratio">{novemberReceipts.coldLoad.pcUnthrottled} ms PC cold</span>
+            </dd>
+            <dd class="receipt-detail">
+              {novemberReceipts.bundle.wraithFactor.toFixed(1)}x smaller than Wraith ({novemberReceipts.bundle.wraithKiB.toFixed(0)} KiB), {novemberReceipts.bundle.resttyFactor.toFixed(1)}x smaller than Restty ({novemberReceipts.bundle.resttyKiB.toFixed(0)} KiB)
+            </dd>
           </div>
         </dl>
-        <p class="muted">
-          The interactive charts below show the paired Mac M1 CPU-energy ratios (ghostty-webgpu ÷ xterm.js, same renderer class, below 1.00 uses less energy). Ties and losses stay on the chart.
-        </p>
-        <div class="choices" role="tablist" aria-label="Renderer" id="bench-tabs">
-          {measured.map(({ tab }, index) => (
+
+        <div class="choices" role="tablist" aria-label="November 2026 benchmark views" id="bench-tabs">
+          {novemberTabs.map((tab, index) => (
             <button
               type="button"
               role="tab"
@@ -170,52 +243,165 @@ const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firs
             </button>
           ))}
         </div>
-        {measured.map(({ tab, data }, index) => (
+
+        {novemberTabs.map((tab, index) => (
           <div
-            class="bench"
+            class="bench-panel"
             role="tabpanel"
             id={`bench-panel-${tab.id}`}
             aria-labelledby={`bench-tab-${tab.id}`}
             hidden={index !== 0}
           >
-            <div>
-              <p class="status">
-                {tab.title} · {tab.status}
-              </p>
-              <p class="muted">{tab.method}</p>
+            <div class="bench-head">
+              <p class="status">{tab.title}</p>
+              <p class="muted">{tab.summary}</p>
             </div>
-            {data ? (
+
+            {tab.kind === 'five-way' ? (
               <Fragment>
-                <pre
-                  class="ascii"
-                  data-chart={index}
-                  aria-hidden="true"
-                  style={`--cols:${columns(chart(data, measured[index]!.max))}`}
-                  set:html={serverHtml(chart(data, measured[index]!.max))}
-                />
-                <div class="sr-only">
-                  <table>
-                    <caption>{tab.title}: CPU energy, ghostty-webgpu ÷ xterm.js</caption>
-                    <tbody>
-                      {Object.entries(data).map(([name, value]) => (
-                        <tr>
-                          <th scope="row">{name}</th>
-                          <td>{value.toFixed(2)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div class="ratio-chart" aria-label={`${tab.title}: ghostty-webgpu divided by best competitor`}>
+                  <div class="ratio-legend">
+                    <span>ghostty-webgpu ÷ best competitor (lower is better)</span>
+                    <span>1.00x = best competitor</span>
+                  </div>
+                  <ul class="ratio-list">
+                    {tab.rows.map((row) => (
+                      <li class="ratio-row" data-verdict={row.verdict}>
+                        <span class="ratio-name">{row.label}</span>
+                        <span class="ratio-track" aria-hidden="true">
+                          <span class="ratio-ref" style={`left:${refPercent}`}></span>
+                          <span class="ratio-fill" style={`width:${barPercent(row.ratio)}`}></span>
+                        </span>
+                        <span class="ratio-num">
+                          <strong>{row.ratio.toFixed(2)}x</strong>
+                          <span class="ratio-vs">vs {row.bestCompetitorName}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
+
+                <table class="five-way-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Workload (16x)</th>
+                      <th scope="col">ghostty-webgpu</th>
+                      <th scope="col">xterm.js 6.0</th>
+                      <th scope="col">ghostty-web 0.4</th>
+                      <th scope="col">Wraith 0.6.1</th>
+                      <th scope="col">Restty 0.3</th>
+                      <th scope="col">Ratio</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tab.rows.map((row) => (
+                      <tr data-verdict={row.verdict}>
+                        <th scope="row">{row.label}</th>
+                        <td data-label="ghostty-webgpu" class="cell-ours">
+                          {row.oursValue.toFixed(3)} {tab.unit} <span class="cell-sub">{row.oursBackend}</span>
+                        </td>
+                        <td data-label="xterm.js 6.0">{row.xterm}</td>
+                        <td data-label="ghostty-web 0.4">{row.ghosttyWeb}</td>
+                        <td data-label="Wraith 0.6.1">{row.wraith}</td>
+                        <td data-label="Restty 0.3">{row.restty}</td>
+                        <td data-label="Ours / best" class="cell-ratio">{row.ratio.toFixed(2)}x</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </Fragment>
             ) : (
-              <p class="pending">No chart for this release.</p>
+              <Fragment>
+                <div class="ratio-chart" aria-label="Brotli wire download size including font">
+                  <div class="ratio-legend">
+                    <span>Total wire download (Brotli quality 11 + font file, KiB)</span>
+                    <span>smaller is faster on slow links</span>
+                  </div>
+                  <ul class="ratio-list">
+                    {tab.rows.map((row) => (
+                      <li class="ratio-row" data-ours={row.ours ? 'true' : undefined}>
+                        <span class="ratio-name">{row.label}</span>
+                        <span class="ratio-track" aria-hidden="true">
+                          <span class="ratio-fill" style={`width:${bundlePercent(row.brotliWithFont)}`}></span>
+                        </span>
+                        <span class="ratio-num">
+                          <strong>{row.brotliWithFont.toFixed(1)} KiB</strong>
+                          <span class="ratio-vs">{row.ours ? 'ours' : `${row.brotliRatio.toFixed(1)}x`}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <table class="five-way-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Library</th>
+                      <th scope="col">Brotli + font</th>
+                      <th scope="col">PC cold</th>
+                      <th scope="col">PC Fast 4G</th>
+                      <th scope="col">Mac cold</th>
+                      <th scope="col">Mac Fast 4G</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tab.rows.map((row) => (
+                      <tr data-ours={row.ours ? 'true' : undefined}>
+                        <th scope="row">{row.label}</th>
+                        <td data-label="Brotli + font" class={row.ours ? 'cell-ours' : undefined}>
+                          {row.brotliWithFont.toFixed(1)} KiB
+                        </td>
+                        <td data-label="PC cold">{row.pcUnthrottled} ms</td>
+                        <td data-label="PC Fast 4G">{row.pcFast4g} ms</td>
+                        <td data-label="Mac cold">{row.macUnthrottled} ms</td>
+                        <td data-label="Mac Fast 4G">{row.macFast4g} ms</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Fragment>
             )}
           </div>
         ))}
+
+        <div class="tradeoffs">
+          <p class="tradeoffs-title">Where competitors still win</p>
+          <ul>
+            <li>
+              <strong>Smaller downloads and Fast 4G cold load.</strong> xterm.js ({novemberReceipts.bundle.xtermKiB.toFixed(1)} KiB) and ghostty-web ({novemberReceipts.bundle.ghosttyWebKiB.toFixed(1)} KiB) ship less code than our {novemberReceipts.bundle.oursKiB.toFixed(1)} KiB main bundle and paint earlier on throttled links.
+            </li>
+            <li>
+              <strong>Mac energy on full-screen redraws.</strong> Wraith WebGPU uses less Mac CPU energy on OpenTUI plasma (1.48x), NTCharts heatmap (1.20x), and synchronized frames (1.16x).
+            </li>
+            <li>
+              <strong>Single-terminal glyph churn on Linux.</strong> Restty WebGL2 uses less CPU (0.151 s vs. 0.222 s) because our rasterizer still draws each unseen glyph twice to detect color glyphs.
+            </li>
+            <li>
+              <strong>16-terminal write ack p95 on Linux.</strong> Wraith acknowledges heavy bursts sooner by spawning 16 dedicated workers; TerminalWorkerPool caps workers at 4 to save 35% to 60% whole-browser CPU.
+            </li>
+          </ul>
+        </div>
+
         <p class="links">
-          <a href={benchLinks.results}>[ full benchmark report ]</a>
-          <a href={benchLinks.recompute}>[ recompute without a browser ]</a>
+          <a href={novemberReceipts.reportUrl}>[ full benchmark report ]</a>
+          <a href={novemberReceipts.dataUrl}>[ raw results.json ]</a>
+          <a href={novemberReceipts.methodUrl}>[ method &amp; hardware ]</a>
         </p>
+      </section>
+
+      <hr />
+
+      <section class="panel" id="architecture" aria-labelledby="architecture-heading">
+        <h2 id="architecture-heading"><span>architecture</span></h2>
+        <div class="arch-grid">
+          {architecture.map((item) => (
+            <article class="arch-card">
+              <span class="arch-tag">{item.tag}</span>
+              <h3>{item.title}</h3>
+              <p>{item.text}</p>
+            </article>
+          ))}
+        </div>
       </section>
 
       <hr />

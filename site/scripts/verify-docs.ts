@@ -90,6 +90,9 @@ async function checkDocsWidth(browserInstance: Browser, width: number): Promise<
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `${name} overflows at ${width}`,
       )
+      if (name === 'landing' && width === 390) {
+        await page.screenshot({ path: `${directory}/390-landing.png`, fullPage: true })
+      }
     }
   } finally {
     await context.close()
@@ -258,10 +261,84 @@ async function checkMouseAndTouchSelection(browserInstance: Browser): Promise<vo
   }
 }
 
+async function checkHeroShell(browserInstance: Browser): Promise<void> {
+  const context = await browserInstance.newContext({ viewport: { width: 1440, height: 960 } })
+  try {
+    const page = await context.newPage()
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto(new URL('../?scene=tokyo-rain', root).href)
+    assert.equal(
+      await page.evaluate(() => globalThis.crossOriginIsolated),
+      true,
+      'Landing page must be cross-origin isolated for bash-web + Waffle',
+    )
+    const host = page.locator('#hero-terminal')
+    const screen = host.getByRole('list', { name: 'Terminal screen' })
+    const input = host.getByRole('textbox', { name: 'Interactive Ghostty hero shell' })
+    await input.waitFor()
+    await screen.getByRole('listitem').filter({ hasText: './demo.sh' }).first().waitFor({
+      state: 'attached',
+    })
+    await page.waitForFunction(
+      () => document.getElementById('hero-terminal')?.dataset['shellState'] === 'bash-web ready',
+      undefined,
+      { timeout: 30_000 },
+    )
+    await screen.getByRole('listitem').filter({ hasText: '/home/user $' }).first().waitFor({
+      state: 'attached',
+    })
+    await input.focus()
+    await page.keyboard.type('ls')
+    await page.keyboard.press('Enter')
+    await screen.getByRole('listitem').filter({ hasText: 'colors.sh' }).first().waitFor({
+      state: 'attached',
+      timeout: 20_000,
+    })
+    await page.keyboard.type('echo hi | tr a-z A-Z')
+    await page.keyboard.press('Enter')
+    await screen
+      .getByRole('listitem')
+      .filter({ hasText: /^HI\s*$/ })
+      .first()
+      .waitFor({
+        state: 'attached',
+        timeout: 20_000,
+      })
+    await page.keyboard.type('./colors.sh')
+    await page.keyboard.press('Enter')
+    await screen
+      .getByRole('listitem')
+      .filter({ hasText: '256-color palette cube' })
+      .first()
+      .waitFor({
+        state: 'attached',
+        timeout: 20_000,
+      })
+    await page.keyboard.type('theme ghostty')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => document.getElementById('shell-theme')?.textContent?.trim() === 'ghostty',
+      undefined,
+      { timeout: 15_000 },
+    )
+    await page.keyboard.type('renderer dom')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => document.getElementById('shell-backend')?.textContent?.trim() === 'dom',
+      undefined,
+      { timeout: 15_000 },
+    )
+    await page.screenshot({ path: `${directory}/hero-shell.png` })
+  } finally {
+    await context.close()
+  }
+}
+
 try {
   // Run widths sequentially so Chromium never captures two tall full-page screenshots in parallel.
   for (const width of WIDTHS) await checkDocsWidth(browser, width)
   await Promise.all([checkLandingAndSearch(browser), checkMouseAndTouchSelection(browser)])
+  await checkHeroShell(browser)
   // The first frame and the terminal that replaces it draw the same grid, at fractional pixel ratios too.
   await runPool(
     [

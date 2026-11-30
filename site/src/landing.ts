@@ -2,10 +2,7 @@ import type { Piece, PieceName } from 'ascii.rest'
 import type { Scene } from './scene/scenes'
 
 interface PageData {
-  readonly charts: readonly ({
-    readonly data: Record<string, number>
-    readonly max: number
-  } | null)[]
+  readonly version: string
   readonly scores: readonly {
     readonly label: string
     readonly value: number
@@ -14,6 +11,10 @@ interface PageData {
 }
 
 const TAB_STEPS: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }
+const INSTALL_COMMANDS: Readonly<Record<string, string>> = {
+  bun: 'bun add ghostty-webgpu',
+  npm: 'npm install ghostty-webgpu',
+}
 
 function json<T>(id: string): T {
   return JSON.parse(document.getElementById(id)!.textContent!) as T
@@ -107,7 +108,7 @@ function revealOnce(host: HTMLElement, empty: () => void, reveal: () => void) {
 
 /** The page's ascii.rest pieces in the scene's colours: the wordmark on a canvas, the rest as animated HTML text. */
 async function paintArt() {
-  const [{ mount }, { chart, score, wordmark, working }, { frameHtml }] = await Promise.all([
+  const [{ mount }, { score, wordmark, working }, { frameHtml }] = await Promise.all([
     import('ascii.rest'),
     import('./scene/art'),
     import('./scene/ascii-html'),
@@ -133,16 +134,6 @@ async function paintArt() {
     const piece = working(scene.theme)
     playWhileVisible(host, (t) => draw(host, piece, t))
   }
-  for (const host of document.querySelectorAll<HTMLElement>('[data-chart]')) {
-    const entry = page.charts[Number(host.dataset['chart'])]
-    if (!entry) continue
-    const piece = chart(entry.data, entry.max)(scene.theme)
-    revealOnce(
-      host,
-      () => draw(host, piece, 0),
-      () => play(piece.meta.still ?? REVEAL_SECONDS, (t) => draw(host, piece, t)),
-    )
-  }
   for (const host of document.querySelectorAll<HTMLElement>('[data-score]')) {
     const entry = page.scores[Number(host.dataset['score'])]
     if (!entry) continue
@@ -161,15 +152,33 @@ async function paintArt() {
   }
 }
 
-function wireCopy() {
-  const button = document.getElementById('copy-install') as HTMLButtonElement
-  button.addEventListener('click', async () => {
-    const copied = await navigator.clipboard.writeText('npm install ghostty-webgpu').then(
+function wireInstall() {
+  const command = document.getElementById('install-command') as HTMLElement
+  const copyButton = document.getElementById('copy-install') as HTMLButtonElement
+  const toggle = document.getElementById('pm-toggle')
+  if (toggle) {
+    const buttons = Array.from(toggle.querySelectorAll<HTMLButtonElement>('button[data-pm]'))
+    toggle.addEventListener('click', (event) => {
+      const target = (event.target as Element).closest<HTMLButtonElement>('button[data-pm]')
+      if (!target) return
+      const next = INSTALL_COMMANDS[target.dataset['pm'] ?? '']
+      if (!next) return
+      command.textContent = next
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button === target))
+    })
+  }
+  let resetTimer = 0
+  copyButton.addEventListener('click', async () => {
+    const text = command.textContent?.trim() || INSTALL_COMMANDS['bun']!
+    const copied = await navigator.clipboard.writeText(text).then(
       () => true,
       () => false,
     )
-    button.textContent = copied ? '[ copied ]' : '[ select it ]'
-    setTimeout(() => (button.textContent = '[ copy ]'), 1600)
+    copyButton.textContent = copied ? '[ copied ]' : '[ select it ]'
+    clearTimeout(resetTimer)
+    resetTimer = window.setTimeout(() => {
+      copyButton.textContent = '[ copy ]'
+    }, 1600)
   })
 }
 
@@ -198,8 +207,42 @@ function wireTabs() {
   })
 }
 
-wireCopy()
+wireInstall()
 wireTabs()
+
+function startHeroShell() {
+  const host = document.getElementById('hero-terminal')
+  if (!host) return
+  import('./shell/hero-shell')
+    .then(({ mountHeroShell }) =>
+      mountHeroShell(
+        {
+          host,
+          statusBadge: document.getElementById('shell-status'),
+          backendBadge: document.getElementById('shell-backend'),
+          themeBadge: document.getElementById('shell-theme'),
+          windowEl: document.getElementById('shell-window'),
+        },
+        scene.theme,
+        page.version,
+        reducedMotion,
+      ),
+    )
+    .then((handle) => {
+      const actions = document.getElementById('shell-actions')
+      actions?.addEventListener('click', (event) => {
+        const button = (event.target as Element).closest<HTMLButtonElement>(
+          'button[data-shell-cmd]',
+        )
+        const command = button?.dataset['shellCmd']
+        if (command) handle.runCommand(command)
+      })
+      window.addEventListener('pagehide', () => handle.dispose(), { once: true })
+    })
+    .catch((cause: unknown) => console.error('The hero shell did not start', cause))
+}
+
+startHeroShell()
 // The scene's terminal and the page's art load side by side; neither waits for the other.
 import('./scene/player')
   .then(({ mountScene }) =>
