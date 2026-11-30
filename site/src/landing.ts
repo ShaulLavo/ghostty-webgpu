@@ -2,7 +2,6 @@ import type { Piece, PieceName } from 'ascii.rest'
 import type { Scene } from './scene/scenes'
 
 interface PageData {
-  readonly version: string
   readonly scores: readonly {
     readonly label: string
     readonly value: number
@@ -210,39 +209,6 @@ function wireTabs() {
 wireInstall()
 wireTabs()
 
-function startHeroShell() {
-  const host = document.getElementById('hero-terminal')
-  if (!host) return
-  import('./shell/hero-shell')
-    .then(({ mountHeroShell }) =>
-      mountHeroShell(
-        {
-          host,
-          statusBadge: document.getElementById('shell-status'),
-          backendBadge: document.getElementById('shell-backend'),
-          themeBadge: document.getElementById('shell-theme'),
-          windowEl: document.getElementById('shell-window'),
-        },
-        scene.theme,
-        page.version,
-        reducedMotion,
-      ),
-    )
-    .then((handle) => {
-      const actions = document.getElementById('shell-actions')
-      actions?.addEventListener('click', (event) => {
-        const button = (event.target as Element).closest<HTMLButtonElement>(
-          'button[data-shell-cmd]',
-        )
-        const command = button?.dataset['shellCmd']
-        if (command) handle.runCommand(command)
-      })
-      window.addEventListener('pagehide', () => handle.dispose(), { once: true })
-    })
-    .catch((cause: unknown) => console.error('The hero shell did not start', cause))
-}
-
-startHeroShell()
 // The scene's terminal and the page's art load side by side; neither waits for the other.
 import('./scene/player')
   .then(({ mountScene }) =>

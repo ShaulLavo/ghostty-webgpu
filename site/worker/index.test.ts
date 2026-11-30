@@ -50,9 +50,6 @@ test('a revalidation gets the page written for this visit, with no file validato
   expect(response.status).toBe(200)
   expect(response.headers.get('etag')).toBeNull()
   expect(response.headers.get('cache-control')).toBe('private, no-store')
-  expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin')
-  expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp')
-  expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin')
   expect(html).toContain('data-scene="kyoto-dusk"')
   expect(html).toContain('--scene-label:&quot;kyoto dusk&quot;')
   expect(response.headers.get('set-cookie')).toStartWith('scene=kyoto-dusk;')
@@ -94,7 +91,6 @@ test('files pass through untouched', async () => {
   }
   const response = await worker.fetch(new Request('https://ghostty.test/x.wasm'), wasm)
   expect(response.headers.get('etag')).toBe('"w"')
-  expect(response.headers.get('cross-origin-resource-policy')).toBe('same-origin')
 })
 
 test('a baked frame from the build passes into the landing page whole', async () => {

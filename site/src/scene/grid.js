@@ -7,8 +7,8 @@ export const MIN_CELL = 3
 export const MAX_CELL = 4
 // The terminal keeps a 1px scrollbar gutter on the right; the grid leaves it out too.
 export const SCROLLBAR = 1
-// A wide window crops the 2:1 picture to this share of the viewport's height, so the interactive terminal sits above the fold.
-const VIEWPORT_SHARE = 0.42
+// A wide window crops the 2:1 picture to this share of the viewport's height, so the page starts above the fold.
+const VIEWPORT_SHARE = 0.72
 // Short windows (a phone on its side) keep at least this many CSS pixels of scene.
 const MIN_HEIGHT = 320
 // A cropped scene loses its bottom (under the wordmark's fade) three times faster than its sky.

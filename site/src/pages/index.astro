@@ -54,18 +54,8 @@ const arts = {
 }
 
 const pageData = {
-  version,
   scores: scores.map(({ label, value, ours }) => ({ label, value, ours })),
 }
-
-const quickCommands = [
-  './demo.sh',
-  './colors.sh',
-  './unicode.sh',
-  './animation.sh',
-  './stress.sh',
-  'clear',
-] as const
 
 // The grid module and the first-frame painter, inlined and scoped so the hero paints before any bundle loads.
 const firstFrameScript = ['(() => {', gridSource.replace(/^export /gm, ''), firstFrameSource, '})()'].join('\n')
@@ -128,30 +118,6 @@ const bundlePercent = (kib: number) => `${Math.min(100, (kib / maxBundleKiB) * 1
     </nav>
 
     <main>
-      <section class="showcase" id="showcase" aria-label="Interactive Ghostty shell">
-        <div class="shell-window" id="shell-window">
-          <div class="shell-chrome">
-            <div class="shell-meta">
-              <span class="shell-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-              <span class="shell-title">ghostty</span>
-              <span class="shell-pill" id="shell-backend" title="Active Ghostty renderer">auto</span>
-              <span class="shell-pill" id="shell-theme" title="Active terminal theme">scene</span>
-              <span class="shell-status" id="shell-status" aria-live="polite">booting...</span>
-            </div>
-            <div class="shell-actions" id="shell-actions" role="group" aria-label="Run showcase script">
-              {quickCommands.map((cmd) => (
-                <button type="button" data-shell-cmd={cmd}>
-                  {cmd}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div class="shell-stage" id="hero-terminal">
-            <pre class="shell-placeholder" aria-hidden="true">ghostty-webgpu v{version} · mounting libghostty-vt...</pre>
-          </div>
-        </div>
-      </section>
-
       <section class="quickstart" aria-label="Install and mount">
         <div class="install-box">
           <div class="install-head">

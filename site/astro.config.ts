@@ -139,21 +139,7 @@ export default defineConfig({
       },
     ],
     // main.ts imports the built package from ../dist, outside the site root.
-    server: {
-      fs: { allow: [projectRoot] },
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'require-corp',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-      },
-    },
-    preview: {
-      strictPort: true,
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'require-corp',
-        'Cross-Origin-Resource-Policy': 'same-origin',
-      },
-    },
+    server: { fs: { allow: [projectRoot] } },
+    preview: { strictPort: true },
   },
 })

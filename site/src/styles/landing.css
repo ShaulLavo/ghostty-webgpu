@@ -138,7 +138,7 @@ code {
   /* Every scene is 200 by 100 square cells; the terminal settles the exact height once its font is measured. */
   aspect-ratio: 2 / 1;
   /* grid.js crops a wide window's scene the same way. */
-  max-height: max(320px, 42vh);
+  max-height: max(320px, 72vh);
   overflow: hidden;
   background: var(--ground);
 }
@@ -266,120 +266,6 @@ hr::before {
   content: '· · ─ ─ ──────────────────────━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────── ─ ─ · ·';
   text-align: center;
   white-space: nowrap;
-}
-
-/* Live interactive Ghostty + bash-web showcase */
-.showcase {
-  margin-bottom: 24px;
-}
-
-.shell-window {
-  --shell-bg: var(--ground);
-  background: var(--shell-bg);
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.shell-chrome {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-  padding: 10px 14px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.shell-meta {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-width: 0;
-  min-height: 24px;
-  font-size: 12.5px;
-  overflow: hidden;
-}
-
-.shell-dots {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 6px;
-  margin-right: 4px;
-}
-
-.shell-dots span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--line);
-}
-
-.shell-title {
-  flex: 0 0 auto;
-  color: var(--text);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.shell-pill {
-  flex: 0 0 auto;
-  padding: 1px 7px;
-  border: 1px solid var(--line);
-  color: var(--accent);
-  font-size: 11.5px;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.shell-status {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.shell-actions {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-
-.shell-actions button {
-  min-height: 28px;
-  padding: 2px 9px;
-  background: color-mix(in srgb, var(--ground) 75%, var(--surface));
-  border: 1px solid var(--line);
-  color: var(--text);
-  font-size: 12px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .shell-actions button:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-}
-
-.shell-stage {
-  position: relative;
-  width: 100%;
-  height: 390px;
-  background: var(--shell-bg);
-  overflow: hidden;
-}
-
-.shell-placeholder {
-  margin: 0;
-  padding: 12px 14px;
-  font: 13.5px/1.35 var(--font);
-  color: var(--muted);
 }
 
 /* Quickstart: install bar + 5-line mount snippet */
@@ -1068,27 +954,6 @@ footer p:last-child {
 }
 
 @media (max-width: 980px) {
-  .shell-chrome {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .shell-actions {
-    overflow-x: auto;
-    max-width: 100%;
-    scrollbar-width: none;
-  }
-
-  .shell-actions::-webkit-scrollbar {
-    display: none;
-  }
-
-  .shell-actions button {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
   .quickstart {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1196,39 +1061,6 @@ footer p:last-child {
   .install {
     padding: 12px 14px;
     font-size: 14px;
-  }
-
-  .shell-dots,
-  .shell-title {
-    display: none;
-  }
-
-  .shell-chrome {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 10px 12px;
-  }
-
-  .shell-actions {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    max-width: 100%;
-    scrollbar-width: none;
-  }
-
-  .shell-actions::-webkit-scrollbar {
-    display: none;
-  }
-
-  .shell-actions button {
-    flex: 0 0 auto;
-    white-space: nowrap;
-    min-height: 36px;
-  }
-
-  .shell-stage {
-    height: 320px;
   }
 
   .pm-toggle button,
