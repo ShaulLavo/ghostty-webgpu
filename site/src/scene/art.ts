@@ -1,5 +1,5 @@
 import { banner } from 'ascii.rest/banner'
-import { barChart, card, progressBar, spinner, type KitPiece } from 'ascii.rest/kit'
+import { progressBar, spinner, type KitPiece } from 'ascii.rest/kit'
 import type { Piece } from 'ascii.rest'
 import { frameHtml } from './ascii-html'
 import type { SceneTheme } from './theme'
@@ -15,16 +15,6 @@ export const wordmark: Art = (theme) =>
     'ghostty-webgpu',
     theme ? { color: [theme.accent, theme.second], effect: 'glint' } : { effect: 'still' },
   )
-
-export const fact =
-  (title: string, text: string): Art =>
-  (theme) =>
-    card({ title, text, width: 34, ...(theme && { color: theme.accent }) })
-
-export const chart =
-  (data: Readonly<Record<string, number>>, max: number): Art =>
-  (theme) =>
-    barChart(data, { horizontal: true, max, size: 24, ...(theme && { color: theme.accent }) })
 
 export const score =
   (label: string, value: number | (() => number), ours: boolean): Art =>

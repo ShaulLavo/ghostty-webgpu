@@ -4,7 +4,7 @@ export const GET: APIRoute = ({ site }) =>
   new Response(
     `# ghostty-webgpu
 
-Unpatched libghostty-vt compiled to WebAssembly, paired with a browser host and four renderers: WebGPU, WebGL2, Canvas 2D, and DOM.
+Unpatched libghostty-vt compiled to WebAssembly, synced weekly with upstream Ghostty, paired with a Zig frame builder and four renderers: WebGPU, WebGL2, Canvas 2D, and DOM. Beats xterm.js 6.0, ghostty-web 0.4, Wraith 0.6.1, and Restty 0.3 on whole-browser CPU in 26/34 Linux workloads (0.71x median) and 24/34 M1 Mac workloads (0.77x median), at 269.2 KiB Brotli.
 
 ## Learn
 

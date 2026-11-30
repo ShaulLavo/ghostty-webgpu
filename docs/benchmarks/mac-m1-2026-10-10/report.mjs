@@ -37,15 +37,6 @@ const number = (value) => value.toFixed(3)
 const less = (ratio, digits = 0) => ((1 - ratio) * 100).toFixed(digits)
 const more = (ratio, digits = 0) => ((ratio - 1) * 100).toFixed(digits)
 const pick = (rows, workload) => rows.find((row) => row.workload === workload)
-const compact = (rows) =>
-  ['| Workload | CPU energy ratio | Instruction ratio |', '| --- | ---: | ---: |']
-    .concat(
-      rows.map(
-        (row) =>
-          `| ${labels[row.workload]} | ${number(row.energy)} | ${number(row.instructions)} |`,
-      ),
-    )
-    .join('\n')
 const table = (rows) =>
   [
     '| Workload | History | CPU energy ratio | Instruction ratio | CPU seconds ratio | Pairs | Evidence |',
@@ -128,11 +119,11 @@ const sectionStart = oldOverview.indexOf('## Performance\n')
 const sectionEnd = oldOverview.indexOf('\n### Correctness\n', sectionStart)
 assert(sectionStart >= 0 && sectionEnd > sectionStart, 'overview benchmark section is missing')
 const section = oldOverview.slice(sectionStart, sectionEnd)
-const overviewTable = /^\| Workload\s*\| CPU energy ratio[^\n]*\n(?:\|[^\n]*\n)+/m
-assert(overviewTable.test(section), 'overview WebGL table is missing')
+const overviewTable = /^\| Metric\s*\| ghostty-webgpu[^\n]*\n(?:\|[^\n]*\n)+/m
+assert(overviewTable.test(section), 'overview November benchmark table is missing')
 const nextOverview =
   oldOverview.slice(0, sectionStart) +
-  section.replace(overviewTable, `${compact(gl)}\n`) +
+  section.replace(overviewTable, `${november.overviewTable}\n`) +
   oldOverview.slice(sectionEnd)
 const normalize = (text) =>
   text

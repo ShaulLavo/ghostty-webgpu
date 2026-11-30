@@ -307,10 +307,85 @@ function coldLoadNotes(data: Data) {
   return `Fastest first paint: ${fastest.join(', ')}.`
 }
 
-export async function renderNovember(): Promise<{ version: string; markdown: string }> {
+export async function renderNovember(): Promise<{
+  version: string
+  markdown: string
+  overviewTable: string
+}> {
   const source = new URL(`../../${folder}results.json`, import.meta.url)
   const data: Data = JSON.parse(await readFile(source, 'utf8'))
-  return { version: data.version, markdown: render(data) }
+  return {
+    version: data.version,
+    markdown: render(data),
+    overviewTable: renderOverviewTable(data),
+  }
+}
+
+function fastestCompetitor(data: Data, host: Host, profile: 'unthrottled' | 'fast4g'): LoadRow {
+  return data.coldLoad[host][profile]
+    .filter((row) => !isOurs(row.app))
+    .toSorted((a, b) => a.median - b.median)[0]!
+}
+
+function fastestOurs(data: Data, host: Host, profile: 'unthrottled' | 'fast4g'): LoadRow {
+  return data.coldLoad[host][profile]
+    .filter((row) => isOurs(row.app))
+    .toSorted((a, b) => a.median - b.median)[0]!
+}
+
+function sizeByShortName(rows: readonly SizeRow[], name: string): number {
+  const found = rows.find((row) => shortName(row.app) === name)
+  if (!found) throw new Error(`missing size row for ${name}`)
+  return found.brotliWithFont
+}
+
+function renderOverviewTable(data: Data): string {
+  const pcCpu = standing(compare(rowsOf(data, 'pc', 'cpu')), false)
+  const macCpu = standing(compare(rowsOf(data, 'mac', 'cpu')), false)
+  const macEnergy = standing(compare(rowsOf(data, 'mac', 'energy')), false)
+  const oursSize = smallest(data.size)
+  const xtermSize = sizeByShortName(data.size, 'xterm.js')
+  const ghosttyWebSize = sizeByShortName(data.size, 'ghostty-web')
+  const resttySize = sizeByShortName(data.size, 'Restty')
+  const wraithSize = sizeByShortName(data.size, 'Wraith')
+  const pcCold = fastestOurs(data, 'pc', 'unthrottled').median
+  const macCold = fastestOurs(data, 'mac', 'unthrottled').median
+  const pcFast4g = fastestOurs(data, 'pc', 'fast4g').median
+  const macFast4g = fastestOurs(data, 'mac', 'fast4g').median
+  const pcLeader = fastestCompetitor(data, 'pc', 'unthrottled')
+  const macLeader = fastestCompetitor(data, 'mac', 'unthrottled')
+
+  return table(
+    ['Metric', 'ghostty-webgpu', 'vs. xterm.js 6.0, ghostty-web 0.4, Wraith 0.6.1, Restty 0.3'],
+    [
+      [
+        `Linux PC CPU (${pcCpu.total} cells)`,
+        `${pcCpu.ahead} wins, ${pcCpu.even} even, ${pcCpu.lost.length} losses`,
+        `Median ${pcCpu.median.toFixed(2)}x whole-browser CPU vs. best competitor`,
+      ],
+      [
+        `M1 Mac CPU (${macCpu.total} cells)`,
+        `${macCpu.ahead} wins, ${macCpu.even} even, ${macCpu.lost.length} loss`,
+        `Median ${macCpu.median.toFixed(2)}x whole-browser CPU vs. best competitor`,
+      ],
+      [
+        `M1 Mac CPU energy (${macEnergy.total} cells)`,
+        `${macEnergy.ahead} wins, ${macEnergy.even} even, ${macEnergy.lost.length} losses`,
+        `Median ${macEnergy.median.toFixed(2)}x vs. best competitor; Wraith leads full-screen redraws`,
+      ],
+      [
+        'Download size (Brotli + font)',
+        `${oursSize.brotliWithFont.toFixed(1)} KiB (${shortName(oursSize.app)})`,
+        `Smaller: xterm.js ${xtermSize.toFixed(1)}, ghostty-web ${ghosttyWebSize.toFixed(1)}; larger: Restty ${resttySize.toFixed(1)}, Wraith ${wraithSize.toFixed(1)}`,
+      ],
+      [
+        'Cold load (PC / Mac unthrottled)',
+        `${pcCold} ms / ${macCold} ms`,
+        `Fast 4G: ${pcFast4g} ms / ${macFast4g} ms; ${shortName(pcLeader.app)} leads unthrottled (${pcLeader.median} / ${macLeader.median} ms)`,
+      ],
+    ],
+    3,
+  )
 }
 
 function formatCommitSummary(

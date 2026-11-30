@@ -90,6 +90,9 @@ async function checkDocsWidth(browserInstance: Browser, width: number): Promise<
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `${name} overflows at ${width}`,
       )
+      if (name === 'landing' && width === 390) {
+        await page.screenshot({ path: `${directory}/390-landing.png`, fullPage: true })
+      }
     }
   } finally {
     await context.close()

@@ -109,7 +109,7 @@ test('omits experimental rows and preserves reviewed losses', () => {
   ])
 })
 
-test('refreshes the overview WebGL table without replacing product copy', () => {
+test('refreshes the overview November table without replacing product copy', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'ghostty-report-'))
   const reportDirectory = path.join(directory, 'docs/benchmarks/mac-m1-2026-10-10')
   const source = new URL('../../docs/benchmarks/mac-m1-2026-10-10/', import.meta.url)
@@ -133,16 +133,17 @@ test('refreshes the overview WebGL table without replacing product copy', () => 
     }
     writeFileSync(
       path.join(directory, 'docs/overview.md'),
-      `${before}| Workload | CPU energy ratio | Instruction ratio |\n| --- | ---: | ---: |\n| Stale workload | 999 | 999 |\n${after}`,
+      `${before}| Metric | ghostty-webgpu | vs. xterm.js 6.0 |\n| --- | --- | --- |\n| Stale metric | 999 | 999 |\n${after}`,
     )
     const script = path.join(reportDirectory, 'report.mjs')
     execFileSync(process.execPath, [script])
     const updated = readFileSync(path.join(directory, 'docs/overview.md'), 'utf8')
     expect(updated.startsWith(before)).toBe(true)
     expect(updated.endsWith(after)).toBe(true)
-    expect(updated).toContain('| Heavy log output | 0.612 | 0.613 |')
-    expect(updated).toContain('| One ASCII line per tick | 0.955 | 0.985 |')
-    expect(updated).not.toContain('Stale workload')
+    expect(updated).toContain('Linux PC CPU (34 cells)')
+    expect(updated).toContain('26 wins, 5 even, 3 losses')
+    expect(updated).toContain('269.2 KiB (main, auto backend)')
+    expect(updated).not.toContain('Stale metric')
     expect(updated.split('\n').filter((line) => line.startsWith('|'))).toHaveLength(7)
     expect(execFileSync(process.execPath, [script, '--check'], { encoding: 'utf8' })).toContain(
       'overview match reviewed data',

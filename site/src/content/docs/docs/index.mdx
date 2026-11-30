@@ -5,44 +5,46 @@ description: Embed Ghostty's unpatched libghostty-vt WebAssembly core with WebGP
 
 import { docsHref } from '../../../site-links'
 
-`ghostty-webgpu` runs Ghostty's unpatched `libghostty-vt` terminal emulator in WebAssembly and pairs it with a browser host and four renderers. Use it to embed interactive shells, build logs, or local command prompts without re-implementing VT parsing in JavaScript.
+`ghostty-webgpu` compiles Ghostty's unpatched `libghostty-vt` terminal emulator to WebAssembly, pairs it with a Zig frame builder, and renders through WebGPU, WebGL2, Canvas 2D, or DOM with automatic fallback. Install `ghostty-webgpu@0.3.36` from npm with `bun add ghostty-webgpu` or `npm install ghostty-webgpu`.
+
+In the November 2026 five-way suite against xterm.js 6.0, ghostty-web 0.4, Wraith 0.6.1, and Restty 0.3, `ghostty-webgpu` uses more than 10% less whole-browser CPU than the best competitor in 26 of 34 Linux PC workloads at 0.71x median and 24 of 34 M1 Mac workloads at 0.77x median, shipping 269.2 KiB Brotli for the main auto-backend bundle.
 
 <div class='doc-cards'>
   <a class='doc-card' href={docsHref('start/quick-start')}>
     <span class='doc-card__title'>Quick start</span>
     <span class='doc-card__desc'>
-      Install the package, mount a fitted terminal in ten lines, and try a live prompt.
+      Install the package, mount a fitted terminal in five lines, and try a live prompt.
     </span>
   </a>
   <a class='doc-card' href={docsHref('start/real-shell')}>
     <span class='doc-card__title'>Connect a real shell</span>
     <span class='doc-card__desc'>
-      Spawn Bash in a Bun PTY and stream raw bytes over a binary WebSocket.
+      Spawn Bash in a Bun PTY and stream raw Uint8Array bytes over a binary WebSocket.
     </span>
   </a>
   <a class='doc-card' href={docsHref('start/xterm')}>
     <span class='doc-card__title'>Migrating from xterm.js</span>
     <span class='doc-card__desc'>
-      Map constructors, byte I/O, built-in fit, and addon replacements.
+      Map async constructors, byte I/O, built-in fit, and addon replacements.
     </span>
   </a>
-  <a class='doc-card' href={docsHref('guides/workers')}>
-    <span class='doc-card__title'>Run in a worker</span>
+  <a class='doc-card' href={docsHref('concepts/benchmarks')}>
+    <span class='doc-card__title'>Benchmarks and tradeoffs</span>
     <span class='doc-card__desc'>
-      Move parsing, frame building, and GPU rendering onto OffscreenCanvas.
+      See the November 2026 five-way CPU, Mac energy, bundle size, and cold-load numbers.
     </span>
   </a>
 </div>
 
 ## How the pieces fit together
 
-One native `libghostty-vt` instance owns escape parsing, active screen state, modes, scrollback, selection coordinates, and Unicode cell widths. Four renderers read from that single source of truth:
+One native `libghostty-vt` instance, synced weekly with upstream Ghostty in CI, owns escape parsing, active screen state, modes, scrollback, selection coordinates, and Unicode cell widths. Four renderers read from that single state:
 
-- **WebGPU and WebGL2** consume persistent cell and glyph buffers built in Zig (`bridge.wasm`) and upload only dirty byte ranges.
-- **Canvas 2D** paints frame one immediately while WebGPU or WebGL2 compiles its shaders in the background, then hands off in place without flashing. It also serves as the fallback when neither GPU API is available.
-- **DOM** renders plain styled rows when Canvas is unavailable or explicitly chosen through `rendererFactory`.
+- **WebGPU and WebGL2** consume persistent cell and glyph buffers built in Zig (`bridge.wasm`) and upload only dirty byte ranges. Idle terminals submit zero GPU work.
+- **Canvas 2D** paints frame one immediately while WebGPU or WebGL2 compiles its shaders in the background, then swaps in place without flashing. It also acts as the fallback when neither GPU API is available.
+- **DOM** renders plain styled rows when Canvas is unavailable or chosen through `rendererFactory`.
 
-`await terminal.open(host)` measures the container synchronously before constructing the renderer, so `terminal.appearance.grid` and `terminal.geometry()` already hold the fitted column and row counts as soon as `open()` resolves.
+`await terminal.open(host)` measures the container synchronously before constructing the renderer, so `terminal.appearance.grid` and `terminal.geometry()` already hold the fitted column and row counts as soon as `open()` resolves. Input and output stay in raw bytes: `write()` accepts `Uint8Array` or strings, and `onData()` emits `{ bytes, origin }` so callers can separate user input from terminal replies.
 
 ## Entry points
 
