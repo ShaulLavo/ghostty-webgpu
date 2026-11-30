@@ -1,9 +1,6 @@
 const std = @import("std");
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-});
+const c = @import("ghostty-c");
+const render_cell = @import("render-cell.zig");
 extern "env" fn ghostty_wasm_alloc(len: usize) ?[*]u8;
 extern "env" fn ghostty_wasm_free(ptr: ?[*]u8, len: usize) void;
 
@@ -71,47 +68,30 @@ pub fn destroy(frame: *Frame) callconv(.c) void {
     ghostty_wasm_free(@ptrCast(frame), @sizeOf(Frame));
 }
 
-fn color(cells: c.GhosttyRenderStateRowCells, field: c.GhosttyRenderStateRowCellsData, out: *u32) c.GhosttyResult {
-    var rgb: c.GhosttyColorRgb = undefined;
-    const result = c.ghostty_render_state_row_cells_get(cells, field, &rgb);
-    if (result == c.GHOSTTY_INVALID_VALUE) {
-        out.* = 0xffffffff;
-        return c.GHOSTTY_SUCCESS;
-    }
-    if (result != c.GHOSTTY_SUCCESS) return result;
-    out.* = @as(u32, rgb.r) | (@as(u32, rgb.g) << 8) | (@as(u32, rgb.b) << 16);
-    return c.GHOSTTY_SUCCESS;
-}
 fn decoration(cells: c.GhosttyRenderStateRowCells, styled: bool, out: *Decoration) c.GhosttyResult {
     out.* = .{};
     if (styled) {
         var style: c.GhosttyStyle = undefined;
-        style.size = @sizeOf(c.GhosttyStyle);
         var result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
         if (result != c.GHOSTTY_SUCCESS) return result;
-        out.flags = 8 | (@as(u32, @intFromBool(style.bold)) << 4) | (@as(u32, @intFromBool(style.italic)) << 5) |
-            (@as(u32, @intFromBool(style.faint)) << 6) | (@as(u32, @intFromBool(style.blink)) << 7) |
-            (@as(u32, @intFromBool(style.inverse)) << 8) | (@as(u32, @intFromBool(style.invisible)) << 9) |
-            (@as(u32, @intFromBool(style.strikethrough)) << 10) | (@as(u32, @intFromBool(style.overline)) << 11) |
-            (@as(u32, @intCast(style.underline)) << 12);
-        result = color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &out.foreground);
+        out.flags = 8 | (@as(u32, style.flags) << 4);
+        result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &out.foreground);
         if (result != c.GHOSTTY_SUCCESS) return result;
     }
-    return color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &out.background);
+    return render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &out.background);
 }
 
 fn captureGrapheme(frame: *Frame, slot: usize, cells: c.GhosttyRenderStateRowCells) c.GhosttyResult {
     const g = &frame.graphemes[slot];
     var length: u32 = 0;
-    var result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &length);
+    const result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &length);
     if (result != c.GHOSTTY_SUCCESS) return result;
     if (length != g.length) {
         const pointer = allocate(u32, length) orelse return c.GHOSTTY_OUT_OF_MEMORY;
         if (g.pointer) |old| free(u32, old, g.length);
         g.* = .{ .pointer = pointer, .length = length };
     }
-    result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, g.pointer);
-    return result;
+    return render_cell.graphemes(cells, g.pointer.?[0..g.length]);
 }
 
 fn captureRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, cells: c.GhosttyRenderStateRowCells, y: usize, tag_shift: u6, style_shift: u6, style_mask: u64) c.GhosttyResult {

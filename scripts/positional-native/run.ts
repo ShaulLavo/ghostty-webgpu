@@ -44,7 +44,7 @@ try {
     .name = .positional_native,
     .version = "0.0.0",
     .fingerprint = 0x84650620d74bc354,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.0",
     .dependencies = .{ .ghostty = .{ .path = ${JSON.stringify(relative(workspace, source))} } },
     .paths = .{ "build.zig", "build.zig.zon", "paint.zig", "paint-test.zig", "c-controls.zig" },
   }`,

@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GHOSTTY_SOURCE_REPOSITORY, GHOSTTY_SOURCE_REVISION } from '../src/core/version.js'
 
+import { buildBridge } from './build-bridge.js'
 import { ArtifactBuildError, verifyCleanSource, verifyRevision } from './ghostty-source.js'
 import { GHOSTTY_VT_EXPORTS } from './ghostty-vt-exports.js'
 import { trimWasmExports } from './wasm-exports.js'
@@ -37,22 +38,6 @@ function argument(name: string): string | undefined {
   throw new ArtifactBuildError(`${name} requires a value`)
 }
 
-async function verifyZigVersion(zig: string): Promise<void> {
-  const process = Bun.spawn([zig, 'version'], {
-    stderr: 'inherit',
-    stdout: 'pipe',
-  })
-  const version = (await new Response(process.stdout).text()).trim()
-  const exitCode = await process.exited
-  if (exitCode !== 0) throw new ArtifactBuildError('Unable to read the Zig version')
-  const [major, minor] = version.split('.').map(Number)
-  if (major === 0 && (minor ?? 0) >= 16) return
-  if ((major ?? 0) > 0) return
-  throw new ArtifactBuildError(
-    `Ghostty ${sourceRevision} requires Zig 0.16.0+, received ${version}`,
-  )
-}
-
 async function checkoutSource(workspace: string): Promise<string> {
   const source = join(workspace, 'ghostty')
   await run(
@@ -73,36 +58,13 @@ async function validateWasm(path: string): Promise<void> {
 
 async function buildArtifacts(source: string, workspace: string, zig: string): Promise<void> {
   await run([zig].concat(TERMINAL_BUILD_ARGS), source)
-  const bridgeOutput = join(workspace, 'bridge.wasm')
-  await run(
-    [
-      zig,
-      'build-exe',
-      join(projectRoot, 'scripts/bridge.zig'),
-      '-target',
-      'wasm32-freestanding',
-      '-fno-entry',
-      '-rdynamic',
-      '--import-memory',
-      '--export=__stack_pointer',
-      '--stack',
-      '65536',
-      '-I',
-      join(source, 'include'),
-      '-O',
-      'ReleaseSmall',
-      `-femit-bin=${bridgeOutput}`,
-    ],
-    projectRoot,
-  )
+  await buildBridge(source, workspace, zig)
   const terminalOutput = join(source, 'zig-out/bin/ghostty-vt.wasm')
   await validateWasm(terminalOutput)
-  await validateWasm(bridgeOutput)
   const trimmedTerminal = join(workspace, 'ghostty-vt.trimmed.wasm')
   const keep = new Set<string>(GHOSTTY_VT_EXPORTS)
   await writeFile(trimmedTerminal, trimWasmExports(await readFile(terminalOutput), keep))
-  await optimizeWasm(trimmedTerminal, join(projectRoot, 'ghostty-vt.wasm'))
-  await optimizeWasm(bridgeOutput, join(projectRoot, 'bridge.wasm'))
+  await optimizeWasm(trimmedTerminal, join(workspace, 'ghostty-vt.wasm'))
 }
 
 // Post-link only: the Ghostty source stays unpatched. Features match what Zig emits for wasm32.
@@ -115,13 +77,15 @@ async function main(): Promise<void> {
   const workspace = await mkdtemp(join(tmpdir(), 'ghostty-webgpu-'))
   try {
     const zig = argument('--zig') ?? 'zig'
-    await verifyZigVersion(zig)
     const existingSource = argument('--source')
-    const source = existingSource ?? (await checkoutSource(workspace))
+    const source = existingSource ? resolve(existingSource) : await checkoutSource(workspace)
     await verifyRevision(source)
     await verifyCleanSource(source)
     await buildArtifacts(source, workspace, zig)
-    await recordWasmProvenance(source, zig)
+    await recordWasmProvenance(source, workspace, zig)
+    for (const path of ['ghostty-vt.wasm', 'bridge.wasm', 'ghostty-vt.provenance.json']) {
+      await copyFile(join(workspace, path), join(projectRoot, path))
+    }
     console.log(`Built libghostty-vt at ${sourceRevision}`)
   } finally {
     await rm(workspace, { force: true, recursive: true })

@@ -92,7 +92,7 @@ jobs:
         run: bun test scripts/browser/ci-workflow.test.ts
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
-          version: '0.16.0'
+          version: '0.17.0'
           use-cache: false
       - name: Test bridge row identity index
         run: bun run test:bridge

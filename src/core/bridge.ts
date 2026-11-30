@@ -494,11 +494,6 @@ export class CallbackBridge {
 
   private readClipboardWrite(pointer: number): ClipboardWrite | undefined {
     if (!this.isReadable(pointer, this.clipboardWriteLayout.size)) return undefined
-    const reportedSize = this.memory.view.getUint32(
-      pointer + fieldOffset(this.clipboardWriteLayout, 'size'),
-      true,
-    )
-    if (reportedSize < this.clipboardWriteLayout.size) return undefined
     const contentsPointer = this.memory.view.getUint32(
       pointer + fieldOffset(this.clipboardWriteLayout, 'contents'),
       true,

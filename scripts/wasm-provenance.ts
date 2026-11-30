@@ -7,10 +7,12 @@ import { ArtifactBuildError } from './ghostty-source.js'
 
 export const WASM_BUILD_INPUTS = [
   'scripts/build-wasm.ts',
+  'scripts/build-bridge.ts',
   'scripts/bridge.zig',
   'scripts/row-index.zig',
   'scripts/snapshot.zig',
   'scripts/retained-frame.zig',
+  'scripts/render-cell.zig',
   'scripts/glyph-index.zig',
   'scripts/unknown-osc.zig',
   'scripts/ghostty-source.ts',
@@ -39,6 +41,34 @@ export const TERMINAL_BUILD_ARGS = [
   `-Dvt-features=${GHOSTTY_VT_FEATURES.join(',')}`,
 ] as const
 
+const WASM_TARGET = 'wasm32-freestanding'
+
+export function bridgeTranslateArgs(include: string): string[] {
+  return ['translate-c', '-target', WASM_TARGET, '-I', include, join(include, 'ghostty/vt.h')]
+}
+
+export function bridgeBuildArgs(bindings: string): string[] {
+  return [
+    'build-exe',
+    '-fno-entry',
+    '-rdynamic',
+    '--import-memory',
+    '--export=__stack_pointer',
+    '--stack',
+    '65536',
+    '-target',
+    WASM_TARGET,
+    '-O',
+    'ReleaseSmall',
+    '--dep',
+    'ghostty-c',
+    '-Mroot=scripts/bridge.zig',
+    '-target',
+    WASM_TARGET,
+    `-Mghostty-c=${bindings}`,
+  ]
+}
+
 export const WASM_OPT = join(
   dirname(dirname(fileURLToPath(import.meta.url))),
   'node_modules/.bin/wasm-opt',
@@ -65,7 +95,11 @@ async function output(command: string[], cwd: string): Promise<Uint8Array> {
   throw new ArtifactBuildError(`Unable to record ${command[0]} build provenance`)
 }
 
-export async function recordWasmProvenance(source: string, zig: string): Promise<void> {
+export async function recordWasmProvenance(
+  source: string,
+  artifactsDir: string,
+  zig: string,
+): Promise<void> {
   const root = dirname(dirname(fileURLToPath(import.meta.url)))
   const decoder = new TextDecoder()
   const version = decoder.decode(await output([zig, 'version'], root)).trim()
@@ -87,7 +121,7 @@ export async function recordWasmProvenance(source: string, zig: string): Promise
   const artifacts = Object.fromEntries(
     await Promise.all(
       ['ghostty-vt.wasm', 'bridge.wasm'].map(async (path) => {
-        const bytes = await readFile(join(root, path))
+        const bytes = await readFile(join(artifactsDir, path))
         const module = await WebAssembly.compile(bytes)
         const names = WebAssembly.Module.customSections(module, 'name')
         return [
@@ -102,7 +136,7 @@ export async function recordWasmProvenance(source: string, zig: string): Promise
     ),
   )
   await writeFile(
-    join(root, 'ghostty-vt.provenance.json'),
+    join(artifactsDir, 'ghostty-vt.provenance.json'),
     JSON.stringify(
       {
         schema: 1,
@@ -120,23 +154,8 @@ export async function recordWasmProvenance(source: string, zig: string): Promise
         },
         recipe: {
           terminal: ['zig'].concat(TERMINAL_BUILD_ARGS),
-          bridge: [
-            'zig',
-            'build-exe',
-            'scripts/bridge.zig',
-            '-target',
-            'wasm32-freestanding',
-            '-fno-entry',
-            '-rdynamic',
-            '--import-memory',
-            '--export=__stack_pointer',
-            '--stack',
-            '65536',
-            '-I',
-            '<official-source>/include',
-            '-O',
-            'ReleaseSmall',
-          ],
+          bridgeTranslate: ['zig'].concat(bridgeTranslateArgs('<official-source>/include')),
+          bridge: ['zig'].concat(bridgeBuildArgs('<workspace>/ghostty-c.zig')),
           postLink: {
             exports: 'scripts/ghostty-vt-exports.ts',
             wasmOpt: {

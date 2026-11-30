@@ -123,6 +123,26 @@ function validateUint32(operation: string, name: string, value: number, allowZer
   throw createGhosttyError(operation, `${name} must be an integer from ${minimum} to 4294967295`)
 }
 
+export function setNativeKeyText(
+  runtime: GhosttyRuntime,
+  event: number,
+  text: WasmAllocation,
+): void {
+  const { memory, layouts, exports } = runtime
+  const layout = requireLayout(layouts, 'GhosttyString')
+  const pointer = memory.borrow(layout.size)
+  try {
+    memory.view.setUint32(pointer + layout.fields.ptr!.offset, text.pointer, true)
+    memory.view.setUint32(pointer + layout.fields.len!.offset, text.length, true)
+    assertGhosttyResult(
+      'ghostty_key_event_set_utf8',
+      exports.ghostty_key_event_set_utf8(event, pointer),
+    )
+  } finally {
+    memory.release(pointer, layout.size)
+  }
+}
+
 export class GhosttyKeyEncoder {
   private disposed = false
   private encoderHandle = 0
@@ -159,7 +179,10 @@ export class GhosttyKeyEncoder {
     exports.ghostty_key_event_set_consumed_mods(this.eventHandle, event.consumedModifiers)
     exports.ghostty_key_event_set_composing(this.eventHandle, Number(event.composing))
     exports.ghostty_key_event_set_unshifted_codepoint(this.eventHandle, event.unshiftedCodepoint)
-    exports.ghostty_key_encoder_setopt_from_terminal(this.encoderHandle, this.terminal.handle)
+    assertGhosttyResult(
+      'ghostty_key_encoder_set_from_terminal',
+      exports.ghostty_key_encoder_set_from_terminal(this.encoderHandle, this.terminal.handle),
+    )
     return encodeNative(this.runtime, 'ghostty_key_encoder_encode', (buffer, capacity, out) =>
       exports.ghostty_key_encoder_encode(
         this.encoderHandle,
@@ -192,7 +215,7 @@ export class GhosttyKeyEncoder {
   private setText(value: string): void {
     const next = this.runtime.memory.allocateBytes(value)
     try {
-      this.runtime.exports.ghostty_key_event_set_utf8(this.eventHandle, next.pointer, next.length)
+      setNativeKeyText(this.runtime, this.eventHandle, next)
     } catch (cause) {
       this.runtime.memory.freeBytes(next)
       throw cause
@@ -262,15 +285,23 @@ export class GhosttyMouseEncoder {
 
   syncFromTerminal(): void {
     this.ensureActive()
-    this.runtime.exports.ghostty_mouse_encoder_setopt_from_terminal(
-      this.encoderHandle,
-      this.terminal.handle,
+    assertGhosttyResult(
+      'ghostty_mouse_encoder_set_from_terminal',
+      this.runtime.exports.ghostty_mouse_encoder_set_from_terminal(
+        this.encoderHandle,
+        this.terminal.handle,
+      ),
     )
+    // A write starts a new motion batch even when the terminal kept the same mouse modes.
+    this.reset()
   }
 
   reset(): void {
     this.ensureActive()
-    this.runtime.exports.ghostty_mouse_encoder_reset(this.encoderHandle)
+    assertGhosttyResult(
+      'ghostty_mouse_encoder_reset',
+      this.runtime.exports.ghostty_mouse_encoder_reset(this.encoderHandle),
+    )
   }
 
   dispose(): void {
@@ -307,7 +338,14 @@ export class GhosttyMouseEncoder {
 
   private setBooleanOption(option: MouseEncoderOption, value: boolean): void {
     this.runtime.memory.view.setUint8(this.boolPointer, Number(value))
-    this.runtime.exports.ghostty_mouse_encoder_setopt(this.encoderHandle, option, this.boolPointer)
+    this.setOption(option, this.boolPointer)
+  }
+
+  private setOption(option: MouseEncoderOption, pointer: number): void {
+    assertGhosttyResult(
+      'ghostty_mouse_encoder_set',
+      this.runtime.exports.ghostty_mouse_encoder_set(this.encoderHandle, option, pointer),
+    )
   }
 
   private setButton(button: MouseButton | null): void {
@@ -328,7 +366,6 @@ export class GhosttyMouseEncoder {
     validateUint32(operation, 'paddingBottom', geometry.paddingBottom, true)
     validateUint32(operation, 'paddingRight', geometry.paddingRight, true)
     validateUint32(operation, 'paddingLeft', geometry.paddingLeft, true)
-    // Native size updates reset motion history, even when the geometry is unchanged.
     if (this.geometryMatches(geometry)) return
     const fields = this.geometryLayout.fields
     const view = this.runtime.memory.view
@@ -345,11 +382,7 @@ export class GhosttyMouseEncoder {
     )
     view.setUint32(this.geometryPointer + fields.padding_right!.offset, geometry.paddingRight, true)
     view.setUint32(this.geometryPointer + fields.padding_left!.offset, geometry.paddingLeft, true)
-    this.runtime.exports.ghostty_mouse_encoder_setopt(
-      this.encoderHandle,
-      MouseEncoderOption.Size,
-      this.geometryPointer,
-    )
+    this.setOption(MouseEncoderOption.Size, this.geometryPointer)
     this.geometry = { ...geometry }
   }
 

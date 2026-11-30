@@ -223,14 +223,14 @@ export const enum PhysicalKey {
 }
 
 export const enum KeyEncoderOption {
-  CursorKeyApplication = 0,
-  KeypadKeyApplication = 1,
-  IgnoreKeypadWithNumLock = 2,
-  AltEscapePrefix = 3,
-  ModifyOtherKeysState2 = 4,
-  KittyFlags = 5,
-  MacOsOptionAsAlt = 6,
-  BackarrowKeyMode = 7,
+  CursorKeyApplication = 1,
+  KeypadKeyApplication = 2,
+  IgnoreKeypadWithNumLock = 3,
+  AltEscapePrefix = 4,
+  ModifyOtherKeysState2 = 5,
+  KittyFlags = 6,
+  MacOsOptionAsAlt = 7,
+  BackarrowKeyMode = 8,
 }
 
 export const enum OptionAsAlt {
@@ -278,11 +278,11 @@ export const enum MouseFormat {
 }
 
 export const enum MouseEncoderOption {
-  Event = 0,
-  Format = 1,
-  Size = 2,
-  AnyButtonPressed = 3,
-  TrackLastCell = 4,
+  Event = 1,
+  Format = 2,
+  Size = 3,
+  AnyButtonPressed = 4,
+  TrackLastCell = 5,
 }
 
 export const enum FocusEvent {
@@ -335,6 +335,13 @@ export const enum FormatterFormat {
   Html = 2,
 }
 
+export const enum FormatterOption {
+  Emit = 1,
+  Unwrap = 2,
+  Trim = 3,
+  Selection = 4,
+}
+
 export const enum SelectionOrder {
   Forward = 0,
   Reverse = 1,
@@ -356,11 +363,11 @@ export const enum SelectionGestureAutoscroll {
 }
 
 export const enum SelectionGestureData {
-  ClickCount = 0,
-  Dragged = 1,
-  Autoscroll = 2,
-  Behavior = 3,
-  Anchor = 4,
+  ClickCount = 1,
+  Dragged = 2,
+  Autoscroll = 3,
+  Behavior = 4,
+  Anchor = 5,
 }
 
 export const enum SelectionGestureEventType {
@@ -372,16 +379,16 @@ export const enum SelectionGestureEventType {
 }
 
 export const enum SelectionGestureEventOption {
-  Ref = 0,
-  Position = 1,
-  RepeatDistance = 2,
-  TimeNanoseconds = 3,
-  RepeatIntervalNanoseconds = 4,
-  WordBoundaryCodepoints = 5,
-  Behaviors = 6,
-  Rectangle = 7,
-  Geometry = 8,
-  Viewport = 9,
+  Ref = 1,
+  Position = 2,
+  RepeatDistance = 3,
+  TimeNanoseconds = 4,
+  RepeatIntervalNanoseconds = 5,
+  WordBoundaryCodepoints = 6,
+  Behaviors = 7,
+  Rectangle = 8,
+  Geometry = 9,
+  Viewport = 10,
 }
 
 export const enum ColorScheme {
@@ -405,45 +412,45 @@ export const enum ClipboardWriteResult {
 }
 
 export const enum TerminalOption {
-  Userdata = 0,
-  WritePty = 1,
-  Bell = 2,
-  Enquiry = 3,
-  Xtversion = 4,
-  TitleChanged = 5,
-  Size = 6,
-  ColorScheme = 7,
-  DeviceAttributes = 8,
-  Title = 9,
-  Pwd = 10,
-  ColorForeground = 11,
-  ColorBackground = 12,
-  ColorCursor = 13,
-  ColorPalette = 14,
-  KittyImageStorageLimit = 15,
-  KittyImageMediumFile = 16,
-  KittyImageMediumTempFile = 17,
-  KittyImageMediumSharedMemory = 18,
-  ApcMaxBytes = 19,
-  ApcMaxBytesKitty = 20,
-  Selection = 21,
-  DefaultCursorStyle = 22,
-  DefaultCursorBlink = 23,
-  GlyphProtocol = 24,
-  PwdChanged = 25,
-  ClipboardWrite = 26,
-  ScrollbackMaxBytes = 27,
-  ScrollbackMaxLines = 28,
-  DesktopNotification = 29,
-  ProgressReport = 30,
-  ContinuationMaxBytes = 31,
-  TitleReport = 32,
-  ModeDefault = 33,
-  Mode = 34,
-  UnknownSequence = 35,
-  UnknownMaxBytes = 36,
-  TerminfoName = 37,
-  RenderHold = 41,
+  Userdata = 1,
+  WritePty = 2,
+  Bell = 3,
+  Enquiry = 4,
+  Xtversion = 5,
+  TitleChanged = 6,
+  Size = 7,
+  ColorScheme = 8,
+  DeviceAttributes = 9,
+  Title = 10,
+  Pwd = 11,
+  ColorForeground = 12,
+  ColorBackground = 13,
+  ColorCursor = 14,
+  ColorPalette = 15,
+  KittyImageStorageLimit = 16,
+  KittyImageMediumFile = 17,
+  KittyImageMediumTempFile = 18,
+  KittyImageMediumSharedMemory = 19,
+  ApcMaxBytes = 20,
+  ApcMaxBytesKitty = 21,
+  Selection = 22,
+  DefaultCursorStyle = 23,
+  DefaultCursorBlink = 24,
+  GlyphProtocol = 25,
+  PwdChanged = 26,
+  ClipboardWrite = 27,
+  ScrollbackMaxBytes = 28,
+  ScrollbackMaxLines = 29,
+  DesktopNotification = 30,
+  ProgressReport = 31,
+  ContinuationMaxBytes = 32,
+  TitleReport = 33,
+  ModeDefault = 34,
+  Mode = 35,
+  UnknownSequence = 36,
+  UnknownMaxBytes = 37,
+  TerminfoName = 38,
+  RenderHold = 42,
 }
 
 export const enum TerminalData {
@@ -513,7 +520,7 @@ export const enum RenderStateCursorVisualStyle {
 }
 
 export const enum RenderStateOption {
-  Dirty = 0,
+  Dirty = 1,
 }
 
 export const enum RenderStateRowData {
@@ -524,7 +531,7 @@ export const enum RenderStateRowData {
 }
 
 export const enum RenderStateRowOption {
-  Dirty = 0,
+  Dirty = 1,
 }
 
 export const enum RenderStateCellData {
@@ -546,9 +553,9 @@ export const enum RenderStateDirty {
 }
 
 export const enum SystemOption {
-  Userdata = 0,
-  DecodePng = 1,
-  Log = 2,
+  Userdata = 1,
+  DecodePng = 2,
+  Log = 3,
 }
 
 export interface GhosttyWasmExports extends WebAssembly.Exports {
@@ -599,7 +606,7 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
     outWritten: number,
   ): number
   ghostty_terminal_vt_write(terminal: number, data: number, length: number): void
-  ghostty_terminal_scroll_viewport(terminal: number, viewport: number): void
+  ghostty_terminal_scroll_viewport(terminal: number, viewport: number): number
   ghostty_terminal_grid_ref(terminal: number, point: number, outRef: number): number
   ghostty_terminal_grid_ref_track(terminal: number, point: number, outRef: number): number
   ghostty_tracked_grid_ref_free(ref: number): void
@@ -612,9 +619,11 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
     outPoint: number,
   ): number
   ghostty_terminal_select_all(terminal: number, outSelection: number): number
-  ghostty_terminal_selection_format_buf(
-    terminal: number,
-    options: number,
+  ghostty_formatter_terminal_new(allocator: number, outFormatter: number, terminal: number): number
+  ghostty_formatter_free(formatter: number): void
+  ghostty_formatter_set(formatter: number, option: number, value: number): number
+  ghostty_formatter_format_buf(
+    formatter: number,
     buffer: number,
     bufferLength: number,
     outWritten: number,
@@ -639,17 +648,17 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
   ): number
   ghostty_key_event_new(allocator: number, outEvent: number): number
   ghostty_key_event_free(event: number): void
-  ghostty_key_event_set_action(event: number, action: number): void
-  ghostty_key_event_set_key(event: number, key: number): void
-  ghostty_key_event_set_mods(event: number, modifiers: number): void
-  ghostty_key_event_set_consumed_mods(event: number, modifiers: number): void
-  ghostty_key_event_set_composing(event: number, composing: number): void
-  ghostty_key_event_set_utf8(event: number, utf8: number, length: number): void
-  ghostty_key_event_set_unshifted_codepoint(event: number, codepoint: number): void
+  ghostty_key_event_set_action(event: number, action: number): number
+  ghostty_key_event_set_key(event: number, key: number): number
+  ghostty_key_event_set_mods(event: number, modifiers: number): number
+  ghostty_key_event_set_consumed_mods(event: number, modifiers: number): number
+  ghostty_key_event_set_composing(event: number, composing: number): number
+  ghostty_key_event_set_utf8(event: number, utf8: number): number
+  ghostty_key_event_set_unshifted_codepoint(event: number, codepoint: number): number
   ghostty_key_encoder_new(allocator: number, outEncoder: number): number
   ghostty_key_encoder_free(encoder: number): void
-  ghostty_key_encoder_setopt(encoder: number, option: number, value: number): void
-  ghostty_key_encoder_setopt_from_terminal(encoder: number, terminal: number): void
+  ghostty_key_encoder_set(encoder: number, option: number, value: number): number
+  ghostty_key_encoder_set_from_terminal(encoder: number, terminal: number): number
   ghostty_key_encoder_encode(
     encoder: number,
     event: number,
@@ -659,16 +668,16 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
   ): number
   ghostty_mouse_event_new(allocator: number, outEvent: number): number
   ghostty_mouse_event_free(event: number): void
-  ghostty_mouse_event_set_action(event: number, action: number): void
-  ghostty_mouse_event_set_button(event: number, button: number): void
-  ghostty_mouse_event_clear_button(event: number): void
-  ghostty_mouse_event_set_mods(event: number, modifiers: number): void
-  ghostty_mouse_event_set_position(event: number, position: number): void
+  ghostty_mouse_event_set_action(event: number, action: number): number
+  ghostty_mouse_event_set_button(event: number, button: number): number
+  ghostty_mouse_event_clear_button(event: number): number
+  ghostty_mouse_event_set_mods(event: number, modifiers: number): number
+  ghostty_mouse_event_set_position(event: number, position: number): number
   ghostty_mouse_encoder_new(allocator: number, outEncoder: number): number
   ghostty_mouse_encoder_free(encoder: number): void
-  ghostty_mouse_encoder_setopt(encoder: number, option: number, value: number): void
-  ghostty_mouse_encoder_setopt_from_terminal(encoder: number, terminal: number): void
-  ghostty_mouse_encoder_reset(encoder: number): void
+  ghostty_mouse_encoder_set(encoder: number, option: number, value: number): number
+  ghostty_mouse_encoder_set_from_terminal(encoder: number, terminal: number): number
+  ghostty_mouse_encoder_reset(encoder: number): number
   ghostty_mouse_encoder_encode(
     encoder: number,
     event: number,

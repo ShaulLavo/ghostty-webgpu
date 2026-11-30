@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { bidiProjection, RowBidiMapper } from '../../bidi/row.js'
 import { GlyphAtlas } from '../../render/shared/atlas/atlas.js'
@@ -10,37 +10,16 @@ import { defaultRendererTheme } from '../../render/shared/instances/types.js'
 import { GhosttyRuntime } from '../runtime.js'
 import { GhosttySelectionGesture } from '../selection.js'
 import type { ZigFrameOptions } from '../zig-frame.js'
-import { createRuntimeWithExports } from './runtime-fixture.js'
 import { fixtureGlyphs } from './zig-frame-fixtures.js'
 
-// The bridge from main before the plain-cell cache (sha256 42c56087…).
-const previousBridge = new URL('./fixtures/bridge-before-plain-cells.wasm', import.meta.url)
-const wasm = new URL('../../../ghostty-vt.wasm', import.meta.url)
-
+// Snapshots were captured from the pre-cache bridge (42c56087…) with Ghostty VT 7b11f3dc.
 const runtimes: GhosttyRuntime[] = []
 afterEach(() => {
   for (const runtime of runtimes.splice(0)) runtime.dispose()
 })
 
-async function runtimeFor(bridge: 'previous' | 'current'): Promise<GhosttyRuntime> {
-  const core = await readFile(wasm)
-  const runtime =
-    bridge === 'previous'
-      ? await createRuntimeWithExports(
-          'bridge_build_frame',
-          (exports) => ({
-            ...exports,
-            bridge_pwd_changed: exports.bridge_title_changed!,
-            bridge_pwd_suffix_is_empty() {
-              throw new Error('The reference bridge has no working-directory export')
-            },
-            bridge_patch_frame() {
-              throw new Error('The reference bridge has no frame patch export')
-            },
-          }),
-          { wasm: core, bridge: await readFile(previousBridge) },
-        )
-      : await GhosttyRuntime.create({ wasm: core })
+async function createRuntime(): Promise<GhosttyRuntime> {
+  const runtime = await GhosttyRuntime.create()
   runtimes.push(runtime)
   return runtime
 }
@@ -56,12 +35,18 @@ const adjustedTheme = {
 type Mode = 'unstable' | 'stable' | 'ligatures' | 'bidi'
 type Kind = 'grayscale' | 'color'
 
-function bytes(view: Float32Array): number[] {
-  return Array.from(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))
+function bytes(view: Float32Array): string {
+  return createHash('sha256')
+    .update(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))
+    .digest('hex')
 }
 
-async function recordFrames(bridge: 'previous' | 'current', mode: Mode, kind: Kind) {
-  const runtime = await runtimeFor(bridge)
+function frameDigest(frame: { cells: string; glyphs: string; ranges?: unknown }): string {
+  return createHash('sha256').update(JSON.stringify(frame)).digest('hex')
+}
+
+async function recordFrames(mode: Mode, kind: Kind) {
+  const runtime = await createRuntime()
   const terminal = runtime.createTerminal({ columns: 32, rows: 4 })
   const state = runtime.createRenderState(terminal)
   const builder = state.createFrameBuilder(32, 4)
@@ -146,10 +131,7 @@ describe('native frame records match the previous builder', () => {
       (['grayscale', 'color'] as const).map((kind) => [mode, kind] as const),
     ),
   )('%s rows with %s glyphs', async (mode, kind) => {
-    const previous = await recordFrames('previous', mode, kind)
-    const current = await recordFrames('current', mode, kind)
-    for (const [index, frame] of current.entries())
-      expect({ index, ...frame }).toEqual({ index, ...previous[index] })
+    expect((await recordFrames(mode, kind)).map(frameDigest)).toMatchSnapshot()
   })
 
   // Reported in review: selection and a block cursor repaint cells inside one styled run, so a
@@ -157,8 +139,8 @@ describe('native frame records match the previous builder', () => {
   it.each(['grayscale', 'color'] as const)(
     'repaints selection and block cursor cells inside styled runs (%s glyphs)',
     async (kind) => {
-      const record = async (bridge: 'previous' | 'current') => {
-        const runtime = await runtimeFor(bridge)
+      const record = async () => {
+        const runtime = await createRuntime()
         const terminal = runtime.createTerminal({ columns: 24, rows: 3 })
         const state = runtime.createRenderState(terminal)
         const builder = state.createFrameBuilder(24, 3)
@@ -213,68 +195,61 @@ describe('native frame records match the previous builder', () => {
           terminal.dispose()
         }
       }
-      const previous = await record('previous')
-      const current = await record('current')
+      const frames = await record()
       // Every step repaints something; otherwise the overlays aren't exercised.
-      for (let index = 1; index < previous.length; index += 1)
-        expect(previous[index]!.cells, `step ${index}`).not.toEqual(previous[index - 1]!.cells)
-      for (const [index, frame] of current.entries())
-        expect({ index, ...frame }).toEqual({ index, ...previous[index] })
+      for (let index = 1; index < frames.length; index += 1)
+        expect(frames[index]!.cells, `step ${index}`).not.toEqual(frames[index - 1]!.cells)
+      expect(frames.map(frameDigest)).toMatchSnapshot()
     },
   )
 
   // Reported in review: a deferred entry shares its key across brushes until it registers.
   it('keeps distinct color brushes after deferred glyphs register', async () => {
-    const columns = async (bridge: 'previous' | 'current') => {
-      const runtime = await runtimeFor(bridge)
-      const terminal = runtime.createTerminal({ columns: 6, rows: 1 })
-      const state = runtime.createRenderState(terminal)
-      const builder = state.createFrameBuilder(6, 1)
-      // The frozen bridge has no in-place retry; it finished missing glyphs with a second build.
-      if (bridge === 'previous') builder.retryMissing = (settings) => builder.build(settings)
-      const atlas = new GlyphAtlas({ pageWidth: 4, pageHeight: 2, padding: 0, maxLayersPerKind: 1 })
-      const rasterizer: GlyphRasterizer = {
-        rasterize: ({ foreground: { r, g, b } }) => ({
-          width: 2,
-          height: 2,
-          offsetX: 0,
-          offsetY: 0,
-          kind: 'color',
-          pixels: new Uint8Array([r, g, b, 255, r, g, b, 255, r, g, b, 255, r, g, b, 255]),
-        }),
-      }
-      const options = {
-        cellWidth: 8,
-        cellHeight: 16,
-        theme: {
-          ...defaultRendererTheme,
-          cursorText: defaultRendererTheme.background,
-          minimumContrast: 1,
-        },
-        full: false,
-        overlayRows: new Set<number>(),
-      }
-      try {
-        const frame = (text: string) => {
-          terminal.write(text)
-          state.update()
-          expect(buildZigFrame(builder, atlas, rasterizer, options)).toBe(0)
-          state.acknowledge()
-        }
-        frame('\x1b[?25lCD')
-        frame('\x1b[38;2;255;0;0mA\x1b[0mA')
-        expect(builder.hasDeferredGlyphs).toBe(true)
-        frame('\x1b[1;1H\x1b[2X')
-        expect(builder.hasDeferredGlyphs).toBe(false)
-        return [2, 3].map((x) => builder.glyphData[x * GLYPH_INSTANCE_FLOATS + GlyphOffset.Uv]! * 4)
-      } finally {
-        builder.dispose()
-        state.dispose()
-        terminal.dispose()
-      }
+    const runtime = await createRuntime()
+    const terminal = runtime.createTerminal({ columns: 6, rows: 1 })
+    const state = runtime.createRenderState(terminal)
+    const builder = state.createFrameBuilder(6, 1)
+    const atlas = new GlyphAtlas({ pageWidth: 4, pageHeight: 2, padding: 0, maxLayersPerKind: 1 })
+    const rasterizer: GlyphRasterizer = {
+      rasterize: ({ foreground: { r, g, b } }) => ({
+        width: 2,
+        height: 2,
+        offsetX: 0,
+        offsetY: 0,
+        kind: 'color',
+        pixels: new Uint8Array([r, g, b, 255, r, g, b, 255, r, g, b, 255, r, g, b, 255]),
+      }),
     }
-    const previous = await columns('previous')
-    expect(previous).toEqual([0, 2])
-    expect(await columns('current')).toEqual(previous)
+    const options = {
+      cellWidth: 8,
+      cellHeight: 16,
+      theme: {
+        ...defaultRendererTheme,
+        cursorText: defaultRendererTheme.background,
+        minimumContrast: 1,
+      },
+      full: false,
+      overlayRows: new Set<number>(),
+    }
+    try {
+      const frame = (text: string) => {
+        terminal.write(text)
+        state.update()
+        expect(buildZigFrame(builder, atlas, rasterizer, options)).toBe(0)
+        state.acknowledge()
+      }
+      frame('\x1b[?25lCD')
+      frame('\x1b[38;2;255;0;0mA\x1b[0mA')
+      expect(builder.hasDeferredGlyphs).toBe(true)
+      frame('\x1b[1;1H\x1b[2X')
+      expect(builder.hasDeferredGlyphs).toBe(false)
+      expect(
+        [2, 3].map((x) => builder.glyphData[x * GLYPH_INSTANCE_FLOATS + GlyphOffset.Uv]! * 4),
+      ).toEqual([0, 2])
+    } finally {
+      builder.dispose()
+      state.dispose()
+      terminal.dispose()
+    }
   })
 })

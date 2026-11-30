@@ -1,8 +1,5 @@
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-});
+const c = @import("ghostty-c");
+const render_cell = @import("render-cell.zig");
 
 const Row = extern struct { y: u32, dirty: u32, start: u32, len: u32 };
 const Cell = extern struct {
@@ -25,18 +22,6 @@ const Snapshot = extern struct {
     graphemes_len: u32,
 };
 
-fn color(cells: c.GhosttyRenderStateRowCells, field: c.GhosttyRenderStateRowCellsData, out: *u32) c.GhosttyResult {
-    var rgb: c.GhosttyColorRgb = undefined;
-    const result = c.ghostty_render_state_row_cells_get(cells, field, &rgb);
-    if (result == c.GHOSTTY_INVALID_VALUE) {
-        out.* = 0xffffffff;
-        return c.GHOSTTY_SUCCESS;
-    }
-    if (result != c.GHOSTTY_SUCCESS) return result;
-    out.* = @as(u32, rgb.r) | (@as(u32, rgb.g) << 8) | (@as(u32, rgb.b) << 16);
-    return c.GHOSTTY_SUCCESS;
-}
-
 fn readCell(raw: c.GhosttyCell, cells: c.GhosttyRenderStateRowCells, selected: bool, out: *Cell, snapshot: *Snapshot) c.GhosttyResult {
     out.* = .{ .codepoint = 0, .foreground = 0xffffffff, .background = 0xffffffff, .flags = 0, .grapheme_start = 0, .grapheme_len = 0 };
     var wide: c.GhosttyCellWide = 0;
@@ -50,18 +35,13 @@ fn readCell(raw: c.GhosttyCell, cells: c.GhosttyRenderStateRowCells, selected: b
     out.flags = @as(u32, @intCast(wide)) | (@as(u32, @intFromBool(selected)) << 2);
     if (styled) {
         var style: c.GhosttyStyle = undefined;
-        style.size = @sizeOf(c.GhosttyStyle);
         result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
         if (result != c.GHOSTTY_SUCCESS) return result;
-        out.flags |= 8 | (@as(u32, @intFromBool(style.bold)) << 4) | (@as(u32, @intFromBool(style.italic)) << 5) |
-            (@as(u32, @intFromBool(style.faint)) << 6) | (@as(u32, @intFromBool(style.blink)) << 7) |
-            (@as(u32, @intFromBool(style.inverse)) << 8) | (@as(u32, @intFromBool(style.invisible)) << 9) |
-            (@as(u32, @intFromBool(style.strikethrough)) << 10) | (@as(u32, @intFromBool(style.overline)) << 11) |
-            (@as(u32, @intCast(style.underline)) << 12);
-        result = color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &out.foreground);
+        out.flags |= 8 | (@as(u32, style.flags) << 4);
+        result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &out.foreground);
         if (result != c.GHOSTTY_SUCCESS) return result;
     }
-    result = color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &out.background);
+    result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &out.background);
     if (result != c.GHOSTTY_SUCCESS) return result;
     var tag: c.GhosttyCellContentTag = 0;
     result = c.ghostty_cell_get(raw, c.GHOSTTY_CELL_DATA_CONTENT_TAG, &tag);
@@ -72,7 +52,7 @@ fn readCell(raw: c.GhosttyCell, cells: c.GhosttyRenderStateRowCells, selected: b
     out.grapheme_start = snapshot.graphemes_len;
     snapshot.graphemes_len += out.grapheme_len;
     if (snapshot.graphemes_len > snapshot.graphemes_cap) return c.GHOSTTY_SUCCESS;
-    return c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, snapshot.graphemes + out.grapheme_start);
+    return render_cell.graphemes(cells, (snapshot.graphemes + out.grapheme_start)[0..out.grapheme_len]);
 }
 
 fn readRow(iterator: c.GhosttyRenderStateRowIterator, cells: *c.GhosttyRenderStateRowCells, y: u32, dirty: bool, snapshot: *Snapshot) c.GhosttyResult {

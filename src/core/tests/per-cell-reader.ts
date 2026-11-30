@@ -6,7 +6,7 @@ import {
   RenderStateData,
   RenderStateRowData,
 } from '../abi.js'
-import { assertGhosttyResult, createGhosttyError } from '../error.js'
+import { assertGhosttyResult } from '../error.js'
 import { requireLayout } from '../memory.js'
 import type { GhosttyRuntime } from '../runtime.js'
 import type { CellStyle, RenderCell, RenderRow, RgbColor } from '../types.js'
@@ -100,7 +100,7 @@ class CellReader {
 
   private readColor(cells: number, data: RenderStateCellData): RgbColor | undefined {
     const result = this.exports.ghostty_render_state_row_cells_get(cells, data, this.colorPointer)
-    if (result === GhosttyResult.InvalidValue) return undefined
+    if (result === GhosttyResult.NoValue) return undefined
     assertGhosttyResult(`ghostty_render_state_row_cells_get(${data})`, result)
     return {
       b: this.runtime.memory.view.getUint8(this.colorPointer + 2),
@@ -158,12 +158,6 @@ class CellReader {
 
   private readStyle(cells: number): CellStyle {
     const fields = this.styleLayout.fields
-    this.runtime.memory.bytes.fill(0, this.stylePointer, this.stylePointer + this.styleLayout.size)
-    this.runtime.memory.view.setUint32(
-      this.stylePointer + fields.size!.offset,
-      this.styleLayout.size,
-      true,
-    )
     assertGhosttyResult(
       'ghostty_render_state_row_cells_get(STYLE)',
       this.exports.ghostty_render_state_row_cells_get(
@@ -172,28 +166,18 @@ class CellReader {
         this.stylePointer,
       ),
     )
+    const flags = this.runtime.memory.view.getUint16(this.stylePointer + fields.flags!.offset, true)
     return {
-      blink: this.readStyleBoolean('blink'),
-      bold: this.readStyleBoolean('bold'),
-      faint: this.readStyleBoolean('faint'),
-      invisible: this.readStyleBoolean('invisible'),
-      inverse: this.readStyleBoolean('inverse'),
-      italic: this.readStyleBoolean('italic'),
-      overline: this.readStyleBoolean('overline'),
-      strikethrough: this.readStyleBoolean('strikethrough'),
-      underline: this.runtime.memory.view.getInt32(
-        this.stylePointer + fields.underline!.offset,
-        true,
-      ),
+      bold: (flags & 1) !== 0,
+      italic: (flags & 2) !== 0,
+      faint: (flags & 4) !== 0,
+      blink: (flags & 8) !== 0,
+      inverse: (flags & 16) !== 0,
+      invisible: (flags & 32) !== 0,
+      strikethrough: (flags & 64) !== 0,
+      overline: (flags & 128) !== 0,
+      underline: (flags >> 8) & 7,
     }
-  }
-
-  private readStyleBoolean(name: string): boolean {
-    const field = this.styleLayout.fields[name]
-    if (!field) {
-      throw createGhosttyError('ghostty_type_json', `GhosttyStyle.${name} is missing`)
-    }
-    return this.runtime.memory.view.getUint8(this.stylePointer + field.offset) !== 0
   }
 }
 
