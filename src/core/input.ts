@@ -171,10 +171,16 @@ export class GhosttyKeyEncoder {
 
   encode(event: NormalizedKeyEvent): Uint8Array {
     this.ensureActive()
-    this.setText(event.text)
     const exports = this.runtime.exports
-    exports.ghostty_key_event_set_action(this.eventHandle, event.action)
-    exports.ghostty_key_event_set_key(this.eventHandle, event.key)
+    assertGhosttyResult(
+      'ghostty_key_event_set_action',
+      exports.ghostty_key_event_set_action(this.eventHandle, event.action),
+    )
+    assertGhosttyResult(
+      'ghostty_key_event_set_key',
+      exports.ghostty_key_event_set_key(this.eventHandle, event.key),
+    )
+    this.setText(event.text)
     exports.ghostty_key_event_set_mods(this.eventHandle, event.modifiers)
     exports.ghostty_key_event_set_consumed_mods(this.eventHandle, event.consumedModifiers)
     exports.ghostty_key_event_set_composing(this.eventHandle, Number(event.composing))
@@ -268,7 +274,10 @@ export class GhosttyMouseEncoder {
     this.setGeometry(state.geometry)
     this.setBooleanOption(MouseEncoderOption.AnyButtonPressed, state.anyButtonPressed)
     this.setBooleanOption(MouseEncoderOption.TrackLastCell, true)
-    exports.ghostty_mouse_event_set_action(this.eventHandle, event.action)
+    assertGhosttyResult(
+      'ghostty_mouse_event_set_action',
+      exports.ghostty_mouse_event_set_action(this.eventHandle, event.action),
+    )
     this.setButton(event.button)
     exports.ghostty_mouse_event_set_mods(this.eventHandle, event.modifiers)
     this.setPosition(event.x, event.y)
@@ -353,7 +362,10 @@ export class GhosttyMouseEncoder {
       this.runtime.exports.ghostty_mouse_event_clear_button(this.eventHandle)
       return
     }
-    this.runtime.exports.ghostty_mouse_event_set_button(this.eventHandle, button)
+    assertGhosttyResult(
+      'ghostty_mouse_event_set_button',
+      this.runtime.exports.ghostty_mouse_event_set_button(this.eventHandle, button),
+    )
   }
 
   private setGeometry(geometry: MouseGeometry): void {

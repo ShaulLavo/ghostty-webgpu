@@ -322,7 +322,8 @@ it.each([
 ] as const)(
   'settles a clipped family owner in a tiny %s viewport with letter spacing %s',
   async (rendererMode, letterSpacing) => {
-    const { state, terminal } = await native('\x1b[?25l\x1b[?2027h👨‍👩‍👧‍👦', 2, 1)
+    // Keep the cursor on the glyph's row so reflow leaves that row in view.
+    const { state, terminal } = await native('\x1b[?25l\x1b[?2027h👨‍👩‍👧‍👦\x1b[H', 2, 1)
     const font = fitTerminalFont(
       document,
       {

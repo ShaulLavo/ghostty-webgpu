@@ -353,6 +353,19 @@ describe('native input wrappers', () => {
     expect(decoder.decode(keyEncoder.encode(arrowUp))).toBe('\u001bOA')
   })
 
+  it('rejects an invalid key without reusing the previous native key', async () => {
+    runtime = await GhosttyRuntime.create()
+    const encoder = new GhosttyKeyEncoder(runtime.createTerminal())
+    keyEncoder = encoder
+    const arrow = keyEvent({ key: PhysicalKey.ArrowLeft, text: '', unshiftedCodepoint: 0 })
+
+    expect(decoder.decode(encoder.encode(arrow))).toBe('\u001b[D')
+    expect(() => encoder.encode({ ...arrow, key: 999 as PhysicalKey })).toThrow(
+      'ghostty_key_event_set_key failed',
+    )
+    expect(decoder.decode(encoder.encode(arrow))).toBe('\u001b[D')
+  })
+
   it('encodes Kitty press, repeat, and release events', async () => {
     runtime = await GhosttyRuntime.create()
     const terminal = runtime.createTerminal()
