@@ -1,0 +1,89 @@
+name: Sync Ghostty VT
+
+on:
+  schedule:
+    - cron: '41 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-ghostty-vt
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Check upstream main
+        id: upstream
+        shell: bash
+        run: |
+          repository="$(bun -e 'import { GHOSTTY_SOURCE_REPOSITORY } from "./src/core/version.ts"; console.log(GHOSTTY_SOURCE_REPOSITORY)')"
+          pinned="$(bun -e 'import { GHOSTTY_SOURCE_REVISION } from "./src/core/version.ts"; console.log(GHOSTTY_SOURCE_REVISION)')"
+          read -r latest _ <<< "$(git ls-remote --exit-code "$repository" refs/heads/main)"
+          [[ "$latest" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$pinned" == "$latest" ]]; then
+            echo "Ghostty VT is already at $pinned"
+            exit 0
+          fi
+
+          source="$RUNNER_TEMP/ghostty"
+          git init -q "$source"
+          git -C "$source" fetch --depth=1 "$repository" "$latest"
+          git -C "$source" checkout --detach FETCH_HEAD
+          zig_version="$(sed -nE 's/^[[:space:]]*\.minimum_zig_version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$source/build.zig.zon")"
+          [[ "$zig_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.+-]+)?$ ]]
+          sed -i "s/$pinned/$latest/" src/core/version.ts
+          printf 'revision=%s\nzig=%s\n' "$latest" "$zig_version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.upstream.outputs.revision != ''
+        with:
+          node-version: '24'
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: steps.upstream.outputs.revision != ''
+        with:
+          version: ${{ steps.upstream.outputs.zig }}
+          use-cache: false
+      - name: Rebuild and verify Ghostty VT
+        if: steps.upstream.outputs.revision != ''
+        shell: bash
+        run: |
+          bun install --frozen-lockfile
+          bun run build:wasm --source "$RUNNER_TEMP/ghostty"
+          bun run config-resolver:bootstrap
+          bun run verify:config-resolver-state --state bootstrap
+          bunx playwright install --with-deps chromium
+          bun run test:bridge
+          bun run verify
+      - name: Open or update the Ghostty VT pull request
+        if: steps.upstream.outputs.revision != ''
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          branch: automation/sync-ghostty-vt
+          commit-message: Update libghostty-vt to ${{ steps.upstream.outputs.revision }}
+          title: Sync libghostty-vt with upstream Ghostty
+          body: |
+            ## Quick summary
+
+            This updates the terminal core and bridge to the latest upstream Ghostty main.
+
+            Builds from ghostty-org/ghostty@${{ steps.upstream.outputs.revision }} with Zig ${{ steps.upstream.outputs.zig }}.
+            `bun run test:bridge` and `bun run verify` passed.
+          add-paths: |
+            src/core/version.ts
+            ghostty-vt.wasm
+            bridge.wasm
+            ghostty-vt.provenance.json
+            native/config-resolver/bootstrap.json
+            scripts/config-resolver-native/native-inputs.json

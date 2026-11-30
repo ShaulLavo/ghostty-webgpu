@@ -15,6 +15,7 @@ import {
   GhosttyKeyEncoder,
   GhosttyMouseEncoder,
   isPasteSafe,
+  setNativeKeyText,
 } from '../input.js'
 import type { MouseEncoderState, NormalizedKeyEvent, NormalizedMouseEvent } from '../input.js'
 import { requireLayout } from '../memory.js'
@@ -36,8 +37,8 @@ const requiredAbiComparison = [
       'ghostty_key_event_set_unshifted_codepoint',
       'ghostty_key_encoder_new',
       'ghostty_key_encoder_free',
-      'ghostty_key_encoder_setopt',
-      'ghostty_key_encoder_setopt_from_terminal',
+      'ghostty_key_encoder_set',
+      'ghostty_key_encoder_set_from_terminal',
       'ghostty_key_encoder_encode',
     ],
   },
@@ -53,8 +54,8 @@ const requiredAbiComparison = [
       'ghostty_mouse_event_set_position',
       'ghostty_mouse_encoder_new',
       'ghostty_mouse_encoder_free',
-      'ghostty_mouse_encoder_setopt',
-      'ghostty_mouse_encoder_setopt_from_terminal',
+      'ghostty_mouse_encoder_set',
+      'ghostty_mouse_encoder_set_from_terminal',
       'ghostty_mouse_encoder_reset',
       'ghostty_mouse_encoder_encode',
     ],
@@ -77,7 +78,10 @@ const requiredAbiComparison = [
       'ghostty_selection_gesture_get_multi',
       'ghostty_terminal_select_all',
       'ghostty_terminal_selection_equal',
-      'ghostty_terminal_selection_format_buf',
+      'ghostty_formatter_format_buf',
+      'ghostty_formatter_free',
+      'ghostty_formatter_set',
+      'ghostty_formatter_terminal_new',
       'ghostty_terminal_selection_ordered',
     ],
   },
@@ -112,7 +116,7 @@ const requiredLayouts = [
   'GhosttyTerminalModeConfig',
   'GhosttyTerminalScrollViewport',
   'GhosttyTerminalScrollbar',
-  'GhosttyTerminalSelectionFormatOptions',
+  'GhosttyString',
 ] as const
 
 const decoder = new TextDecoder()
@@ -216,9 +220,9 @@ function encodeKey(activeRuntime: GhosttyRuntime, terminal: GhosttyTerminal): Ui
     activeRuntime.exports.ghostty_key_event_set_mods(event, 0)
     activeRuntime.exports.ghostty_key_event_set_consumed_mods(event, 0)
     activeRuntime.exports.ghostty_key_event_set_composing(event, 0)
-    activeRuntime.exports.ghostty_key_event_set_utf8(event, utf8.pointer, utf8.length)
+    setNativeKeyText(activeRuntime, event, utf8)
     activeRuntime.exports.ghostty_key_event_set_unshifted_codepoint(event, 97)
-    activeRuntime.exports.ghostty_key_encoder_setopt_from_terminal(encoder, terminal.handle)
+    activeRuntime.exports.ghostty_key_encoder_set_from_terminal(encoder, terminal.handle)
     return encodeOutput(activeRuntime, 'ghostty_key_encoder_encode', (buffer, length, out) =>
       activeRuntime.exports.ghostty_key_encoder_encode(encoder, event, buffer, length, out),
     )
@@ -253,8 +257,8 @@ function encodeMouse(activeRuntime: GhosttyRuntime, terminal: GhosttyTerminal): 
     activeRuntime.exports.ghostty_mouse_event_set_button(event, MouseButton.Left)
     activeRuntime.exports.ghostty_mouse_event_set_mods(event, 0)
     activeRuntime.exports.ghostty_mouse_event_set_position(event, position)
-    activeRuntime.exports.ghostty_mouse_encoder_setopt_from_terminal(encoder, terminal.handle)
-    activeRuntime.exports.ghostty_mouse_encoder_setopt(encoder, MouseEncoderOption.Size, size)
+    activeRuntime.exports.ghostty_mouse_encoder_set_from_terminal(encoder, terminal.handle)
+    activeRuntime.exports.ghostty_mouse_encoder_set(encoder, MouseEncoderOption.Size, size)
     return encodeOutput(activeRuntime, 'ghostty_mouse_encoder_encode', (buffer, length, out) =>
       activeRuntime.exports.ghostty_mouse_encoder_encode(encoder, event, buffer, length, out),
     )
@@ -347,6 +351,19 @@ describe('native input wrappers', () => {
     expect(decoder.decode(keyEncoder.encode(arrowUp))).toBe('\u001b[A')
     terminal.write('\u001b[?1h')
     expect(decoder.decode(keyEncoder.encode(arrowUp))).toBe('\u001bOA')
+  })
+
+  it('rejects an invalid key without reusing the previous native key', async () => {
+    runtime = await GhosttyRuntime.create()
+    const encoder = new GhosttyKeyEncoder(runtime.createTerminal())
+    keyEncoder = encoder
+    const arrow = keyEvent({ key: PhysicalKey.ArrowLeft, text: '', unshiftedCodepoint: 0 })
+
+    expect(decoder.decode(encoder.encode(arrow))).toBe('\u001b[D')
+    expect(() => encoder.encode({ ...arrow, key: 999 as PhysicalKey })).toThrow(
+      'ghostty_key_event_set_key failed',
+    )
+    expect(decoder.decode(encoder.encode(arrow))).toBe('\u001b[D')
   })
 
   it('encodes Kitty press, repeat, and release events', async () => {

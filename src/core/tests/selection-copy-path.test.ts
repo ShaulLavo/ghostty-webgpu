@@ -22,27 +22,22 @@ describe('native selection copy path', () => {
   })
 
   it('formats selection and physical history without per-cell reads', async () => {
-    const format = vi.fn<GhosttyWasmExports['ghostty_terminal_selection_format_buf']>()
+    const format = vi.fn<GhosttyWasmExports['ghostty_formatter_format_buf']>()
     const cell = vi.fn<GhosttyWasmExports['ghostty_grid_ref_cell']>()
     const graphemes = vi.fn<GhosttyWasmExports['ghostty_grid_ref_graphemes']>()
     const cellData = vi.fn<GhosttyWasmExports['ghostty_cell_get']>()
-    const runtime = await createRuntimeWithExports(
-      'ghostty_terminal_selection_format_buf',
-      (exports) => {
-        const native = exports as GhosttyWasmExports
-        return {
-          ...native,
-          ghostty_grid_ref_cell: cell.mockImplementation(native.ghostty_grid_ref_cell),
-          ghostty_grid_ref_graphemes: graphemes.mockImplementation(
-            native.ghostty_grid_ref_graphemes,
-          ),
-          ghostty_cell_get: cellData.mockImplementation(native.ghostty_cell_get),
-          ghostty_terminal_selection_format_buf: format.mockImplementation(
-            native.ghostty_terminal_selection_format_buf,
-          ),
-        }
-      },
-    )
+    const runtime = await createRuntimeWithExports('ghostty_formatter_format_buf', (exports) => {
+      const native = exports as GhosttyWasmExports
+      return {
+        ...native,
+        ghostty_grid_ref_cell: cell.mockImplementation(native.ghostty_grid_ref_cell),
+        ghostty_grid_ref_graphemes: graphemes.mockImplementation(native.ghostty_grid_ref_graphemes),
+        ghostty_cell_get: cellData.mockImplementation(native.ghostty_cell_get),
+        ghostty_formatter_format_buf: format.mockImplementation(
+          native.ghostty_formatter_format_buf,
+        ),
+      }
+    })
     try {
       const terminal = runtime.createTerminal({ columns: 4, rows: 2 })
       terminal.write('abc界z')

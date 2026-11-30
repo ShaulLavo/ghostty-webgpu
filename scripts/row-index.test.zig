@@ -35,7 +35,7 @@ fn collidingIds(entries: []const index.Entry, vary_first: bool) [8][2]u64 {
 }
 
 test "two current rows select the same first previous source" {
-    var entries = [_]index.Entry{.{ .source = 16 }} ** 32;
+    var entries: [32]index.Entry = @splat(.{ .source = 16 });
     index.reset(&entries, 16);
     const id = [2]u64{ 11, 19 };
     index.insert(&entries, id, 4, 16);

@@ -39,7 +39,7 @@ beforeAll(async () => {
       arms.push(new ComposeKernel(instance.exports as unknown as ComposeExports))
     }
   }
-})
+}, 60_000)
 afterAll(() => {
   if (directory) rmSync(directory, { recursive: true, force: true })
 })

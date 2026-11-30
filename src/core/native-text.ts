@@ -1,5 +1,5 @@
-import { FormatterFormat } from './abi.js'
-import { createGhosttyError } from './error.js'
+import { FormatterFormat, FormatterOption, GhosttyResult, TerminalData } from './abi.js'
+import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { requireLayout } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import type { GhosttyTerminal } from './terminal.js'
@@ -27,34 +27,46 @@ export function readSelectionText(
   options: TerminalSelectionFormatOptions,
   selection = 0,
 ): string | undefined {
+  const format = nativeFormatterFormat(options.format)
   const { memory, layouts, exports } = terminal.runtime
-  const layout = requireLayout(layouts, 'GhosttyTerminalSelectionFormatOptions')
-  const pointer = memory.allocate(layout.size)
+  const size = 4 + requireLayout(layouts, 'GhosttySelection').size
+  const pointer = memory.borrow(size)
+  let formatter = 0
   try {
-    memory.view.setUint32(pointer + layout.fields.size!.offset, layout.size, true)
-    memory.view.setInt32(
-      pointer + layout.fields.emit!.offset,
-      nativeFormatterFormat(options.format),
-      true,
+    const range = selection || pointer + 4
+    if (selection === 0) {
+      const result = exports.ghostty_terminal_get(terminal.handle, TerminalData.Selection, range)
+      if (result === GhosttyResult.NoValue) return undefined
+      assertGhosttyResult('ghostty_terminal_get(SELECTION)', result)
+    }
+    assertGhosttyResult(
+      'ghostty_formatter_terminal_new',
+      exports.ghostty_formatter_terminal_new(0, pointer, terminal.handle),
     )
-    memory.view.setUint8(pointer + layout.fields.unwrap!.offset, Number(options.unwrap ?? true))
-    memory.view.setUint8(pointer + layout.fields.trim!.offset, Number(options.trim ?? true))
-    memory.view.setUint32(pointer + layout.fields.selection!.offset, selection, true)
-    const bytes = readNativeBuffer(
-      memory,
-      'ghostty_terminal_selection_format_buf',
-      (buffer, length, out) =>
-        exports.ghostty_terminal_selection_format_buf(
-          terminal.handle,
-          pointer,
-          buffer,
-          length,
-          out,
-        ),
+    formatter = memory.takeOpaque(pointer, 'ghostty_formatter_terminal_new')
+    assertGhosttyResult(
+      'ghostty_formatter_set(SELECTION)',
+      exports.ghostty_formatter_set(formatter, FormatterOption.Selection, range),
+    )
+    const settings: readonly [FormatterOption, number][] = [
+      [FormatterOption.Emit, format],
+      [FormatterOption.Unwrap, Number(options.unwrap ?? true)],
+      [FormatterOption.Trim, Number(options.trim ?? true)],
+    ]
+    for (const [option, value] of settings) {
+      memory.view.setUint32(pointer, value, true)
+      assertGhosttyResult(
+        'ghostty_formatter_set',
+        exports.ghostty_formatter_set(formatter, option, pointer),
+      )
+    }
+    const bytes = readNativeBuffer(memory, 'ghostty_formatter_format_buf', (buffer, length, out) =>
+      exports.ghostty_formatter_format_buf(formatter, buffer, length, out),
     )
     if (!bytes) return undefined
     return decoder.decode(bytes)
   } finally {
-    memory.free(pointer, layout.size)
+    if (formatter !== 0) exports.ghostty_formatter_free(formatter)
+    memory.release(pointer, size)
   }
 }

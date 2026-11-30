@@ -1350,7 +1350,6 @@ export class TerminalSession<TEvent = unknown> {
     this.terminal.reset()
     this.selection.reset()
     this.selection.clear()
-    this.mouseEncoder.reset()
     this.mouseEncoder.syncFromTerminal()
     this.invalidateLinks()
     this.revisionValue += 1

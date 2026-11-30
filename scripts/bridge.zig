@@ -82,12 +82,8 @@ comptime {
 
 const std = @import("std");
 
-const c = @cImport({
-    @cInclude("ghostty/vt/render.h");
-    @cInclude("ghostty/vt/screen.h");
-    @cInclude("ghostty/vt/style.h");
-    @cInclude("ghostty/vt/terminal.h");
-});
+const c = @import("ghostty-c");
+const render_cell = @import("render-cell.zig");
 
 export fn bridge_pwd_suffix_is_empty(terminal: c.GhosttyTerminal, columns: u16, rows: u16, start_x: u16, start_y: u32) bool {
     // Bound this scan even for caller-supplied grids much larger than a display.
@@ -104,7 +100,7 @@ fn pwdRowSuffixIsEmpty(terminal: c.GhosttyTerminal, columns: u16, start_x: u16, 
     var x = start_x;
     while (x < columns) : (x += 1) {
         const point: c.GhosttyPoint = .{ .tag = c.GHOSTTY_POINT_TAG_ACTIVE, .value = .{ .coordinate = .{ .x = x, .y = y } } };
-        var ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+        var ref: c.GhosttyGridRef = undefined;
         var cell: c.GhosttyCell = undefined;
         var has_text: bool = undefined;
         if (c.ghostty_terminal_grid_ref(terminal, point, &ref) != c.GHOSTTY_SUCCESS) return false;
@@ -166,7 +162,7 @@ fn readTextCell(raw: c.GhosttyCell, cells: c.GhosttyRenderStateRowCells, x: u32,
     out.grapheme_start = text.graphemes_len;
     text.graphemes_len += out.grapheme_len;
     if (text.graphemes_len > text.graphemes_cap) return c.GHOSTTY_SUCCESS;
-    return c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, text.graphemes + out.grapheme_start);
+    return render_cell.graphemes(cells, (text.graphemes + out.grapheme_start)[0..out.grapheme_len]);
 }
 
 fn readTextRow(iterator: c.GhosttyRenderStateRowIterator, cells: *c.GhosttyRenderStateRowCells, y: u32, text: *TextSnapshot) c.GhosttyResult {
@@ -297,7 +293,7 @@ const CachedRow = struct {
     selection_start: u32 = 0,
     selection_end: u32 = 0,
     cursor: bool = false,
-    appearance: [11]u32 = [_]u32{0} ** 11,
+    appearance: [11]u32 = @splat(0),
 };
 const FrameCache = struct {
     columns: u32,
@@ -320,7 +316,7 @@ const FrameCache = struct {
     streaming: bool = false,
     previous_offset: u32 = 0,
     row_starts: ?[*]u32 = null,
-    appearance: [11]u32 = [_]u32{0} ** 11,
+    appearance: [11]u32 = @splat(0),
     default_style: c.GhosttyStyle,
     // Per-row memos; style ids are only comparable within one row's page.
     run: StyledRun = .{},
@@ -518,11 +514,8 @@ fn planFrameRows(frame: *Frame, state: c.GhosttyRenderState, iterator: c.Ghostty
     return c.GHOSTTY_SUCCESS;
 }
 
-fn visualStyle(style: c.GhosttyStyle) u32 {
-    return @as(u32, @intFromBool(style.bold)) | (@as(u32, @intFromBool(style.italic)) << 1) |
-        (@as(u32, @intFromBool(style.faint)) << 2) | (@as(u32, @intFromBool(style.inverse)) << 3) |
-        (@as(u32, @intFromBool(style.invisible)) << 4) | (@as(u32, @intFromBool(style.strikethrough)) << 5) |
-        (@as(u32, @intFromBool(style.overline)) << 6) | (@as(u32, @intFromBool(style.blink)) << 7) | (@as(u32, @intCast(style.underline)) << 8);
+fn hasStyleFlag(style: c.GhosttyStyle, flag: c.GhosttyStyleFlags) bool {
+    return style.flags & flag != 0;
 }
 
 fn matchingFrameRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, cells: *c.GhosttyRenderStateRowCells, y: u32, matches: *bool) c.GhosttyResult {
@@ -557,18 +550,17 @@ fn matchingFrameRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, ce
         if (result != c.GHOSTTY_SUCCESS) return result;
         if (!default_colors) {
             var background: u32 = 0xffffffff;
-            result = frameColor(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &background);
+            result = render_cell.color(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &background);
             if (result != c.GHOSTTY_SUCCESS) return result;
             if (background != input.background) return c.GHOSTTY_SUCCESS;
         }
         if (input.styled) {
             var style: c.GhosttyStyle = undefined;
-            style.size = @sizeOf(c.GhosttyStyle);
             result = c.ghostty_render_state_row_cells_get(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
             if (result != c.GHOSTTY_SUCCESS) return result;
-            if (visualStyle(style) != input.style) return c.GHOSTTY_SUCCESS;
+            if (style.flags != input.style) return c.GHOSTTY_SUCCESS;
             var foreground: u32 = 0xffffffff;
-            result = frameColor(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &foreground);
+            result = render_cell.color(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &foreground);
             if (result != c.GHOSTTY_SUCCESS) return result;
             if (foreground != input.foreground) return c.GHOSTTY_SUCCESS;
         }
@@ -579,7 +571,7 @@ fn matchingFrameRow(frame: *Frame, iterator: c.GhosttyRenderStateRowIterator, ce
         const key = input.key.?.key;
         if (length != key.text_len) return c.GHOSTTY_SUCCESS;
         const text = glyph_index.scratch(frame.glyph_index, length) orelse return c.GHOSTTY_OUT_OF_MEMORY;
-        result = c.ghostty_render_state_row_cells_get(cells.*, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, text.ptr);
+        result = render_cell.graphemes(cells.*, text);
         if (result != c.GHOSTTY_SUCCESS) return result;
         if (!std.mem.eql(u32, text, key.text[0..key.text_len])) return c.GHOSTTY_SUCCESS;
     }
@@ -698,18 +690,6 @@ fn rowGlyphsChanged(frame: *Frame, y: u32) bool {
     return false;
 }
 
-fn frameColor(cells: c.GhosttyRenderStateRowCells, field: c.GhosttyRenderStateRowCellsData, out: *u32) c.GhosttyResult {
-    var rgb: c.GhosttyColorRgb = undefined;
-    const result = c.ghostty_render_state_row_cells_get(cells, field, &rgb);
-    if (result == c.GHOSTTY_INVALID_VALUE) {
-        out.* = 0xffffffff;
-        return c.GHOSTTY_SUCCESS;
-    }
-    if (result != c.GHOSTTY_SUCCESS) return result;
-    out.* = @as(u32, rgb.r) | (@as(u32, rgb.g) << 8) | (@as(u32, rgb.b) << 16);
-    return c.GHOSTTY_SUCCESS;
-}
-
 // Inlined: as a call it showed up at 3% of plain-text frame builds, and V8's own wasm inlining
 // budget shrinks as the module grows.
 inline fn writeColor(out: []f32, rgb: u32, alpha: f32) void {
@@ -791,7 +771,7 @@ fn resolveCellKey(comptime bidi: bool, projection: ?[*]const BidiCell, frame: *F
         var result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN, &length);
         if (result != c.GHOSTTY_SUCCESS) return result;
         const scratch = glyph_index.scratch(frame.glyph_index, length) orelse return c.GHOSTTY_OUT_OF_MEMORY;
-        result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, scratch.ptr);
+        result = render_cell.graphemes(cells, scratch);
         if (result != c.GHOSTTY_SUCCESS) return result;
         text = scratch;
     }
@@ -808,7 +788,7 @@ fn resolveCellKey(comptime bidi: bool, projection: ?[*]const BidiCell, frame: *F
         .text = text.ptr,
         .text_len = @intCast(text.len),
         .span = content.span,
-        .style = @as(u32, @intFromBool(style.bold)) | (@as(u32, @intFromBool(style.italic)) << 1),
+        .style = style.flags & (c.GHOSTTY_STYLE_FLAG_BOLD | c.GHOSTTY_STYLE_FLAG_ITALIC),
         .foreground = foreground,
         .background = background,
         .minimum_contrast = frame.glyph_minimum_contrast,
@@ -828,7 +808,7 @@ fn writeInstances(comptime stable: bool, comptime bidi: bool, projection: ?[*]co
     var foreground = if (fg == 0xffffffff) frame.foreground else fg;
     var background = if (bg == 0xffffffff) frame.background else bg;
     var draw_background = bg != 0xffffffff;
-    if (style.inverse) {
+    if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_INVERSE)) {
         const previous = foreground;
         foreground = background;
         background = previous;
@@ -848,19 +828,19 @@ fn writeInstances(comptime stable: bool, comptime bidi: bool, projection: ?[*]co
     const painted = if (bidi) projection.?[y * frame.columns + x].visual else x;
     const left = @as(f32, @floatFromInt(painted)) * frame.cell_width;
     const top = if (stable) 0 else @as(f32, @floatFromInt(y)) * frame.cell_height;
-    if (draw_background or cursor or style.underline > 0 or style.strikethrough or style.overline) {
+    if (draw_background or cursor or c.GHOSTTY_STYLE_UNDERLINE(style) > 0 or hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_STRIKETHROUGH) or hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_OVERLINE)) {
         cell[0..4].* = .{ left, top, frame.cell_width, frame.cell_height };
     }
     writeColor(cell[4..8], foreground, 1);
     writeColor(cell[8..12], background, if (draw_background) 1 else 0);
-    const flags: u32 = @as(u32, @intFromBool(cursor)) | (@as(u32, @intFromBool(style.overline)) << 1) |
-        (@as(u32, @intFromBool(style.strikethrough)) << 2);
-    cell[12] = @floatFromInt(flags | (@as(u32, @intFromBool(style.blink)) << 3));
-    if (style.blink and !style.invisible and (style.underline > 0 or style.strikethrough or style.overline)) frame.row_cache.?.next[y].blinking = true;
-    cell[13] = @floatFromInt(style.underline);
+    const flags: u32 = @as(u32, @intFromBool(cursor)) | (@as(u32, @intFromBool(hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_OVERLINE))) << 1) |
+        (@as(u32, @intFromBool(hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_STRIKETHROUGH))) << 2);
+    cell[12] = @floatFromInt(flags | (@as(u32, @intFromBool(hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_BLINK))) << 3));
+    if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_BLINK) and !hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_INVISIBLE) and (c.GHOSTTY_STYLE_UNDERLINE(style) > 0 or hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_STRIKETHROUGH) or hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_OVERLINE))) frame.row_cache.?.next[y].blinking = true;
+    cell[13] = @floatFromInt(c.GHOSTTY_STYLE_UNDERLINE(style));
     cell[14] = if (cursor) @floatFromInt(frame.cursor_style) else 0;
     cell[15] = frame.minimum_contrast;
-    if (content.continuation or content.codepoint == 0 or style.invisible) return c.GHOSTTY_SUCCESS;
+    if (content.continuation or content.codepoint == 0 or hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_INVISIBLE)) return c.GHOSTTY_SUCCESS;
     var resolved = content.resolved;
     if (resolved == null) {
         // A BiDi mirror replaces the codepoint, so mirrored rows never use the memo.
@@ -880,11 +860,11 @@ fn writeInstances(comptime stable: bool, comptime bidi: bool, projection: ?[*]co
     }
     if (entry.width == 0 or entry.height == 0) return c.GHOSTTY_SUCCESS;
     glyph[0..4].* = .{ left + entry.offset_x, top + entry.offset_y, entry.width, entry.height };
-    writeColor(glyph[4..8], foreground, if (style.faint) 0.5 else 1);
+    writeColor(glyph[4..8], foreground, if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_FAINT)) 0.5 else 1);
     glyph[8..12].* = .{ entry.u0, entry.v0, entry.u1, entry.v1 };
     writeColor(glyph[12..16], background, 1);
-    glyph[16] = if (style.blink) 3 else 1;
-    if (style.blink) frame.row_cache.?.next[y].blinking = true;
+    glyph[16] = if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_BLINK)) 3 else 1;
+    if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_BLINK)) frame.row_cache.?.next[y].blinking = true;
     glyph[18] = frame.minimum_contrast;
     glyph[20] = entry.layer;
     glyph[21] = entry.generation;
@@ -988,7 +968,7 @@ fn buildCell(comptime stable: bool, comptime bidi: bool, projection: ?[*]const B
         .raw = raw,
         .foreground = fg,
         .background = bg,
-        .style = visualStyle(fields.style),
+        .style = fields.style.flags,
         .styled = styled,
         .tag = tag,
         .key = null,
@@ -1055,11 +1035,11 @@ fn readCellColors(cells: c.GhosttyRenderStateRowCells, x: u32, tag: c.GhosttyCel
     if (styled) {
         result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, style);
         if (result != c.GHOSTTY_SUCCESS) return result;
-        result = frameColor(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, fg);
+        result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, fg);
         if (result != c.GHOSTTY_SUCCESS) return result;
     }
     if (default_colors) return c.GHOSTTY_SUCCESS;
-    return frameColor(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, bg);
+    return render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, bg);
 }
 
 // A styled codepoint cell's style and colors depend only on its style id within the row, so a run
@@ -1084,7 +1064,7 @@ fn readStyledRun(frame: *Frame, raw: c.GhosttyCell, cells: c.GhosttyRenderStateR
 
 // Styled runs repeat one glyph and brush, so the row's last resolved glyph often answers.
 fn resolveMemoKey(frame: *Frame, cells: c.GhosttyRenderStateRowCells, x: u32, y: u32, content: CellContent, style: c.GhosttyStyle, foreground: u32, background: u32, out: *?*glyph_index.Entry) c.GhosttyResult {
-    const brush = @as(u32, @intFromBool(style.bold)) | (@as(u32, @intFromBool(style.italic)) << 1);
+    const brush = style.flags & (c.GHOSTTY_STYLE_FLAG_BOLD | c.GHOSTTY_STYLE_FLAG_ITALIC);
     out.* = memoGlyph(frame, content, brush, foreground, background);
     if (out.* != null) return c.GHOSTTY_SUCCESS;
     const result = resolveCellKey(false, null, frame, cells, x, y, content, style, foreground, background, out);
@@ -1147,7 +1127,7 @@ fn buildPlainCell(comptime stable: bool, frame: *Frame, cells: c.GhosttyRenderSt
         .raw = raw,
         .foreground = 0xffffffff,
         .background = 0xffffffff,
-        .style = visualStyle(cache.default_style),
+        .style = cache.default_style.flags,
         .styled = false,
         .tag = c.GHOSTTY_CELL_CONTENT_CODEPOINT,
         .key = null,
@@ -1248,13 +1228,13 @@ fn ligatureCell(frame: *Frame, raw: c.GhosttyCell, cells: c.GhosttyRenderStateRo
         if (result != c.GHOSTTY_SUCCESS) return result;
         result = c.ghostty_render_state_row_cells_get(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
         if (result != c.GHOSTTY_SUCCESS) return result;
-        if (style.invisible) return c.GHOSTTY_SUCCESS;
-        ink.style = visualStyle(style);
-        result = frameColor(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &ink.foreground);
+        if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_INVISIBLE)) return c.GHOSTTY_SUCCESS;
+        ink.style = style.flags;
+        result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &ink.foreground);
         if (result != c.GHOSTTY_SUCCESS) return result;
         // Minimum contrast adjusts each glyph against its own background, so it changes ink too.
-        if (style.inverse or frame.glyph_minimum_contrast > 1) {
-            result = frameColor(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &ink.background);
+        if (hasStyleFlag(style, c.GHOSTTY_STYLE_FLAG_INVERSE) or frame.glyph_minimum_contrast > 1) {
+            result = render_cell.color(cells, c.GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &ink.background);
             if (result != c.GHOSTTY_SUCCESS) return result;
         }
     }

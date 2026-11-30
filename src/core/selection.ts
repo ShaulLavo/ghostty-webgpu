@@ -303,7 +303,6 @@ export class GhosttySelectionGesture {
 
   selectAll(): SelectionGestureUpdate {
     this.ensureActive()
-    this.initializeSized(this.selectionPointer, this.layouts.selection)
     const result = this.runtime.exports.ghostty_terminal_select_all(
       this.terminal.handle,
       this.selectionPointer,
@@ -324,7 +323,6 @@ export class GhosttySelectionGesture {
     end: SelectionPoint,
     rectangle = false,
   ): SelectionGestureUpdate {
-    this.initializeSized(this.selectionPointer, this.layouts.selection)
     const startRef = this.selectionPointer + fieldOffset(this.layouts.selection, 'start')
     const endRef = this.selectionPointer + fieldOffset(this.layouts.selection, 'end')
     this.writeScreenRef(startRef, start)
@@ -432,7 +430,6 @@ export class GhosttySelectionGesture {
     options: TerminalSelectionFormatOptions = {},
   ): string | undefined {
     this.ensureActive()
-    this.initializeSized(this.currentSelectionPointer, this.layouts.selection)
     this.writeScreenRef(
       this.currentSelectionPointer + fieldOffset(this.layouts.selection, 'start'),
       coordinates.start,
@@ -450,7 +447,6 @@ export class GhosttySelectionGesture {
 
   coordinates(): SelectionCoordinates | undefined {
     this.ensureActive()
-    this.initializeSized(this.selectionPointer, this.layouts.selection)
     const result = this.runtime.exports.ghostty_terminal_get(
       this.terminal.handle,
       TerminalData.Selection,
@@ -459,7 +455,6 @@ export class GhosttySelectionGesture {
     if (result === GhosttyResult.NoValue) return undefined
     assertGhosttyResult('ghostty_terminal_get(SELECTION)', result)
 
-    this.initializeSized(this.orderedSelectionPointer, this.layouts.selection)
     assertGhosttyResult(
       'ghostty_terminal_selection_ordered',
       this.runtime.exports.ghostty_terminal_selection_ordered(
@@ -589,7 +584,6 @@ export class GhosttySelectionGesture {
 
   private setRefOption(eventHandle: number, viewport: SelectionPoint): void {
     this.writePoint(viewport, PointTag.Viewport)
-    this.initializeSized(this.refPointer, this.layouts.ref)
     assertGhosttyResult(
       'ghostty_terminal_grid_ref',
       this.runtime.exports.ghostty_terminal_grid_ref(
@@ -603,7 +597,6 @@ export class GhosttySelectionGesture {
 
   private writeScreenRef(pointer: number, point: SelectionPoint): void {
     this.writePoint(point, PointTag.Screen)
-    this.initializeSized(pointer, this.layouts.ref)
     assertGhosttyResult(
       'ghostty_terminal_grid_ref(SCREEN)',
       this.runtime.exports.ghostty_terminal_grid_ref(
@@ -670,7 +663,6 @@ export class GhosttySelectionGesture {
   }
 
   private dispatchSelectionEvent(eventHandle: number, name: string): boolean | undefined {
-    this.initializeSized(this.selectionPointer, this.layouts.selection)
     const result = this.runtime.exports.ghostty_selection_gesture_event(
       this.gestureHandle,
       this.terminal.handle,
@@ -696,7 +688,6 @@ export class GhosttySelectionGesture {
   }
 
   private candidateEqualsCurrentSelection(): boolean {
-    this.initializeSized(this.currentSelectionPointer, this.layouts.selection)
     const currentResult = this.runtime.exports.ghostty_terminal_get(
       this.terminal.handle,
       TerminalData.Selection,
@@ -737,10 +728,6 @@ export class GhosttySelectionGesture {
   private validatePoint(point: SelectionPoint): void {
     validateUnsigned('selection_gesture.viewport', 'x', point.x, uint16Max, true)
     validateUnsigned('selection_gesture.viewport', 'y', point.y, uint32Max, true)
-  }
-
-  private initializeSized(pointer: number, layout: AbiLayout): void {
-    this.runtime.memory.view.setUint32(pointer + fieldOffset(layout, 'size'), layout.size, true)
   }
 
   private readAutoscroll(): SelectionAutoscrollDirection {

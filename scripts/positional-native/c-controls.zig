@@ -1,9 +1,5 @@
 const std = @import("std");
-const c = @cImport({
-    @cInclude("ghostty/vt/terminal.h");
-    @cInclude("ghostty/vt/grid_ref_tracked.h");
-    @cInclude("ghostty/vt/formatter.h");
-});
+const c = @import("ghostty-c");
 const equal = std.testing.expectEqual;
 
 fn write(t: c.GhosttyTerminal, bytes: []const u8) void {
@@ -27,9 +23,9 @@ fn point(x: u16, y: u32) c.GhosttyPoint {
 }
 
 fn style(t: c.GhosttyTerminal, x: u16, y: u32) !c.GhosttyStyle {
-    var ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+    var ref: c.GhosttyGridRef = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_terminal_grid_ref(t, point(x, y), &ref));
-    var value: c.GhosttyStyle = .{ .size = @sizeOf(c.GhosttyStyle) };
+    var value: c.GhosttyStyle = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_grid_ref_style(&ref, &value));
     return value;
 }
@@ -70,8 +66,8 @@ test "official C handle replay of native grapheme changes a colored prompt cell"
     defer c.ghostty_terminal_free(t);
     write(t, "\x1b[31mabcd\x1b[0m");
     const before = try style(t, 3, 0);
-    try equal(@as(c.GhosttyStyleColorTag, c.GHOSTTY_STYLE_COLOR_PALETTE), before.fg_color.tag);
-    var ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+    try equal(@as(u8, c.GHOSTTY_STYLE_COLOR_PALETTE), before.fg_color.tag);
+    var ref: c.GhosttyGridRef = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_terminal_grid_ref(t, point(3, 0), &ref));
     var grapheme: [4]u32 = undefined;
     var length: usize = undefined;
@@ -83,7 +79,7 @@ test "official C handle replay of native grapheme changes a colored prompt cell"
     write(t, encoded[0..encoded_length]);
     try cursor(t, 3, 0, true);
     const after = try style(t, 3, 0);
-    try equal(@as(c.GhosttyStyleColorTag, c.GHOSTTY_STYLE_COLOR_NONE), after.fg_color.tag);
+    try equal(@as(u8, c.GHOSTTY_STYLE_COLOR_NONE), after.fg_color.tag);
 }
 
 test "official native VT formatter restores colored pending-wrap caret after bottom scroll" {
@@ -95,22 +91,22 @@ test "official native VT formatter restores colored pending-wrap caret after bot
     var tracked: c.GhosttyTrackedGridRef = null;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_terminal_grid_ref_track(t, point(3, 2), &tracked));
     defer c.ghostty_tracked_grid_ref_free(tracked);
-    var ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+    var ref: c.GhosttyGridRef = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_terminal_grid_ref(t, point(3, 2), &ref));
-    const selection: c.GhosttySelection = .{ .size = @sizeOf(c.GhosttySelection), .start = ref, .end = ref, .rectangle = false };
+    const selection: c.GhosttySelection = .{ .start = ref, .end = ref, .rectangle = false };
     var formatter: c.GhosttyFormatter = null;
-    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_terminal_new(null, &formatter, t, .{
-        .size = @sizeOf(c.GhosttyFormatterTerminalOptions),
-        .emit = c.GHOSTTY_FORMATTER_FORMAT_VT,
-        .unwrap = true,
-        .trim = false,
-        .selection = &selection,
-        .extra = .{
-            .size = @sizeOf(c.GhosttyFormatterTerminalExtra),
-            .screen = .{ .size = @sizeOf(c.GhosttyFormatterScreenExtra), .style = true, .hyperlink = true, .protection = true, .charsets = true },
-        },
-    }));
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_terminal_new(null, &formatter, t));
     defer c.ghostty_formatter_free(formatter);
+    const emit: c.GhosttyFormatterFormat = c.GHOSTTY_FORMATTER_FORMAT_VT;
+    const extras: c.GhosttyFormatterExtras = c.GHOSTTY_FORMATTER_EXTRA_STYLE |
+        c.GHOSTTY_FORMATTER_EXTRA_HYPERLINK | c.GHOSTTY_FORMATTER_EXTRA_PROTECTION | c.GHOSTTY_FORMATTER_EXTRA_CHARSETS;
+    const unwrap = true;
+    const trim = false;
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_set(formatter, c.GHOSTTY_FORMATTER_OPT_EMIT, &emit));
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_set(formatter, c.GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap));
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_set(formatter, c.GHOSTTY_FORMATTER_OPT_TRIM, &trim));
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_set(formatter, c.GHOSTTY_FORMATTER_OPT_SELECTION, &selection));
+    try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_set(formatter, c.GHOSTTY_FORMATTER_OPT_EXTRAS, &extras));
     var bytes: [1024]u8 = undefined;
     var length: usize = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_formatter_format_buf(formatter, &bytes, bytes.len, &length));
@@ -127,9 +123,9 @@ test "official native VT formatter restores colored pending-wrap caret after bot
     try equal(before.fg_color.value.palette, after.fg_color.value.palette);
     write(t, "x");
     try cursor(t, 1, 2, false);
-    var next_ref: c.GhosttyGridRef = .{ .size = @sizeOf(c.GhosttyGridRef) };
+    var next_ref: c.GhosttyGridRef = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_terminal_grid_ref(t, point(0, 2), &next_ref));
-    var next_style: c.GhosttyStyle = .{ .size = @sizeOf(c.GhosttyStyle) };
+    var next_style: c.GhosttyStyle = undefined;
     try equal(c.GHOSTTY_SUCCESS, c.ghostty_grid_ref_style(&next_ref, &next_style));
-    try equal(@as(c.GhosttyStyleColorTag, c.GHOSTTY_STYLE_COLOR_NONE), next_style.fg_color.tag);
+    try equal(@as(u8, c.GHOSTTY_STYLE_COLOR_NONE), next_style.fg_color.tag);
 }

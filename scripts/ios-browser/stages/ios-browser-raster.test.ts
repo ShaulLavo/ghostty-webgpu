@@ -35,7 +35,7 @@ const stages = [
     'pixels',
     'pixels/pixels',
     17,
-    '31b67ce8f370247afb7cc32634d94d68ae49b90d9af156f58b38c3705c8c95e0',
+    'bd9d33a50d360fe1f7e37e6d24fe7c6898c72354774d17f7ae44319c434f7be7',
   ],
   [
     'glyph-constraints',

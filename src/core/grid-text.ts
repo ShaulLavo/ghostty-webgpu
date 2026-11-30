@@ -21,7 +21,6 @@ class RowRange {
   private readonly runtime
   private readonly pointLayout
   private readonly coordinateLayout
-  private readonly refLayout
   private readonly selectionLayout
   private readonly storage: number
   private readonly storageSize: number
@@ -35,11 +34,11 @@ class RowRange {
     this.runtime = terminal.runtime
     this.pointLayout = requireLayout(this.runtime.layouts, 'GhosttyPoint')
     this.coordinateLayout = requireLayout(this.runtime.layouts, 'GhosttyPointCoordinate')
-    this.refLayout = requireLayout(this.runtime.layouts, 'GhosttyGridRef')
+    const refLayout = requireLayout(this.runtime.layouts, 'GhosttyGridRef')
     this.selectionLayout = requireLayout(this.runtime.layouts, 'GhosttySelection')
     const union = requireLayout(this.runtime.layouts, 'GhosttyPointValue')
     const refOffset = Math.ceil(this.pointLayout.size / 8) * 8
-    const selectionOffset = Math.ceil((refOffset + this.refLayout.size) / 8) * 8
+    const selectionOffset = Math.ceil((refOffset + refLayout.size) / 8) * 8
     const scalarOffset = Math.ceil((selectionOffset + this.selectionLayout.size) / 8) * 8
     this.storageSize = scalarOffset + 8 + inlineGraphemeLength * 4
     this.storage = this.runtime.memory.allocate(this.storageSize)
@@ -52,11 +51,6 @@ class RowRange {
     this.runtime.memory.view.setInt32(
       this.point + this.pointLayout.fields.tag!.offset,
       PointTag.Screen,
-      true,
-    )
-    this.runtime.memory.view.setUint32(
-      this.selection + this.selectionLayout.fields.size!.offset,
-      this.selectionLayout.size,
       true,
     )
   }
@@ -151,11 +145,6 @@ class RowRange {
     this.runtime.memory.view.setUint32(
       this.coordinate + this.coordinateLayout.fields.y!.offset,
       row,
-      true,
-    )
-    this.runtime.memory.view.setUint32(
-      ref + this.refLayout.fields.size!.offset,
-      this.refLayout.size,
       true,
     )
     assertGhosttyResult(

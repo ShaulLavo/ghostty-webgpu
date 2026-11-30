@@ -62,7 +62,7 @@ it('rejects an unpinned bridge source before invoking Zig', () => {
   expect(result.stderr).not.toContain('zig-must-not-run')
 })
 
-it('validates and compiles the same relative bridge source from an external cwd', () => {
+it('validates and translates headers from the same relative bridge source', () => {
   source = mkdtempSync(join(tmpdir(), 'ghostty-source-test-'))
   const path = join(source, 'ghostty')
   const bin = join(source, 'bin')
@@ -88,7 +88,7 @@ if (process.argv[2] === 'rev-parse') console.log(${JSON.stringify(GHOSTTY_SOURCE
     { cwd: source, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, encoding: 'utf8' },
   )
   expect(result.status).not.toBe(0)
-  expect(result.stderr).toContain('zig exited with status 1')
+  expect(result.stderr).toContain('Unable to translate Ghostty headers')
   const invocations: { cwd: string; args: string[] }[] = readFileSync(calls, 'utf8')
     .trim()
     .split('\n')
@@ -99,9 +99,17 @@ if (process.argv[2] === 'rev-parse') console.log(${JSON.stringify(GHOSTTY_SOURCE
     cwd: path,
     args: ['status', '--porcelain=v1', '--untracked-files=all'],
   })
-  const compilation = invocations[2]!
-  expect(compilation.cwd).toBe(join(import.meta.dirname, '..'))
-  expect(compilation.args[compilation.args.indexOf('-I') + 1]).toBe(join(path, 'include'))
+  expect(invocations[2]).toEqual({
+    cwd: join(import.meta.dirname, '..'),
+    args: [
+      'translate-c',
+      '-target',
+      'wasm32-freestanding',
+      '-I',
+      join(path, 'include'),
+      join(path, 'include/ghostty/vt.h'),
+    ],
+  })
 })
 
 it('accepts a clean source tree', () => {

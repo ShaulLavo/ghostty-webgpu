@@ -29,7 +29,6 @@ function historyPageNodes(terminal: GhosttyTerminal): readonly number[] {
       point + pointLayout.fields.value!.offset + valueLayout.fields.coordinate!.offset
     memory.view.setInt32(point + pointLayout.fields.tag!.offset, PointTag.Screen, true)
     memory.view.setUint16(coordinate + coordinateLayout.fields.x!.offset, 0, true)
-    memory.view.setUint32(ref + refLayout.fields.size!.offset, refLayout.size, true)
     const nodes: number[] = []
     for (let row = 0; row < terminal.lineCount(); row += 1) {
       memory.view.setUint32(coordinate + coordinateLayout.fields.y!.offset, row, true)
@@ -234,7 +233,7 @@ describe('plain selection parity with pinned upstream formatter', () => {
     ])
     gesture.selectRange({ x: 0, y: row }, { x: 79, y: row })
     expect(gesture.getSelection({ unwrap: true })).toBe(terminal.getSelection({ unwrap: true }))
-    expect(terminal.getSelection({ unwrap: true })).toBe('界' + 'a'.repeat(77))
+    expect(terminal.getSelection({ unwrap: true })).toBe('界' + 'a'.repeat(77) + '界')
     expect(gesture.getSelection({ unwrap: false })).toBe(terminal.getSelection({ unwrap: false }))
   })
 

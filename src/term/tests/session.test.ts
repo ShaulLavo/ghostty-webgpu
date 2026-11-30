@@ -1299,7 +1299,8 @@ describe('TerminalSession', () => {
       const selections: Array<{ event: TerminalSelectionEvent; text: string | undefined }> = []
       session.on('selection', (event) => selections.push({ event, text: session.getSelection() }))
       session[write](
-        Array.from({ length: 1800 }, (_, index) => `\r\nrow-${20000 + index}`).join(''),
+        // One page is pruned while the total row count grows.
+        Array.from({ length: 1200 }, (_, index) => `\r\nrow-${20000 + index}`).join(''),
       )
       expect(session.lineCount()).toBeGreaterThan(count)
       expect(session.selectionCoordinates()).toEqual(coordinates)

@@ -135,11 +135,6 @@ interface ModeAbi {
   value: number
 }
 
-interface SizedAbi {
-  size: number
-  sizeField: number
-}
-
 function scrollbarAbi(layouts: AbiLayouts): ScrollbarAbi {
   const layout = requireLayout(layouts, 'GhosttyTerminalScrollbar')
   return {
@@ -169,11 +164,6 @@ function modeAbi(layouts: AbiLayouts): ModeAbi {
     size: layout.size,
     value: fieldOffset(layout, 'value'),
   }
-}
-
-function selectionAbi(layouts: AbiLayouts): SizedAbi {
-  const layout = requireLayout(layouts, 'GhosttySelection')
-  return { size: layout.size, sizeField: fieldOffset(layout, 'size') }
 }
 
 // Shared readers keep scalar getters free of per-call closures.
@@ -237,7 +227,7 @@ export class GhosttyTerminal {
   private scrollbarLayout?: ScrollbarAbi
   private scrollViewportLayout?: ScrollViewportAbi
   private modeLayout?: ModeAbi
-  private selectionLayout?: SizedAbi
+  private selectionSize?: number
   private readonly directoryHistory: WorkingDirectoryHistory
   private readonly writeInput = (pointer: number, length: number): void => {
     this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
@@ -467,11 +457,13 @@ export class GhosttyTerminal {
 
   get hasSelection(): boolean {
     this.ensureActive()
-    const abi = (this.selectionLayout ??= selectionAbi(this.resources.layouts))
+    const size = (this.selectionSize ??= requireLayout(
+      this.resources.layouts,
+      'GhosttySelection',
+    ).size)
     const memory = this.resources.memory
-    const pointer = memory.borrow(abi.size)
+    const pointer = memory.borrow(size)
     try {
-      memory.view.setUint32(pointer + abi.sizeField, abi.size, true)
       const result = this.resources.exports.ghostty_terminal_get(
         this.handleValue,
         TerminalData.Selection,
@@ -481,7 +473,7 @@ export class GhosttyTerminal {
       assertGhosttyResult('ghostty_terminal_get(SELECTION)', result)
       return true
     } finally {
-      memory.release(pointer, abi.size)
+      memory.release(pointer, size)
     }
   }
 
@@ -580,16 +572,12 @@ export class GhosttyTerminal {
   setScrollbackLimit(limit?: number): void {
     this.ensureActive()
     const value = normalizeScrollbackLimit(limit, 'ghostty_terminal_set(SCROLLBACK_MAX_LINES)')
-    if (value === undefined) {
-      this.setNullOption(TerminalOption.ScrollbackMaxLines, 'SCROLLBACK_MAX_LINES')
-      return
-    }
     this.setAllocatedOption(
       TerminalOption.ScrollbackMaxLines,
       4,
       'SCROLLBACK_MAX_LINES',
       (pointer) => {
-        this.resources.memory.view.setUint32(pointer, value, true)
+        this.resources.memory.view.setUint32(pointer, value ?? uint32Max, true)
       },
     )
   }
@@ -598,16 +586,12 @@ export class GhosttyTerminal {
   setScrollbackByteLimit(limit?: number): void {
     this.ensureActive()
     const value = normalizeScrollbackLimit(limit, 'ghostty_terminal_set(SCROLLBACK_MAX_BYTES)')
-    if (value === undefined) {
-      this.setNullOption(TerminalOption.ScrollbackMaxBytes, 'SCROLLBACK_MAX_BYTES')
-      return
-    }
     this.setAllocatedOption(
       TerminalOption.ScrollbackMaxBytes,
       4,
       'SCROLLBACK_MAX_BYTES',
       (pointer) => {
-        this.resources.memory.view.setUint32(pointer, value, true)
+        this.resources.memory.view.setUint32(pointer, value ?? uint32Max, true)
       },
     )
   }
@@ -636,10 +620,12 @@ export class GhosttyTerminal {
 
   selectAll(): boolean {
     this.ensureActive()
-    const abi = (this.selectionLayout ??= selectionAbi(this.resources.layouts))
-    const pointer = this.resources.memory.borrow(abi.size)
+    const size = (this.selectionSize ??= requireLayout(
+      this.resources.layouts,
+      'GhosttySelection',
+    ).size)
+    const pointer = this.resources.memory.borrow(size)
     try {
-      this.resources.memory.view.setUint32(pointer + abi.sizeField, abi.size, true)
       const result = this.resources.exports.ghostty_terminal_select_all(this.handleValue, pointer)
       if (result === GhosttyResult.NoValue) return false
       assertGhosttyResult('ghostty_terminal_select_all', result)
@@ -653,7 +639,7 @@ export class GhosttyTerminal {
       )
       return true
     } finally {
-      this.resources.memory.release(pointer, abi.size)
+      this.resources.memory.release(pointer, size)
     }
   }
 
@@ -670,11 +656,6 @@ export class GhosttyTerminal {
     const refPointer = this.resources.memory.allocate(refLayout.size)
     try {
       this.initializePoint(pointPointer, pointLayout, point)
-      this.resources.memory.view.setUint32(
-        refPointer + fieldOffset(refLayout, 'size'),
-        refLayout.size,
-        true,
-      )
       const result = this.resources.exports.ghostty_terminal_grid_ref(
         this.handleValue,
         pointPointer,
@@ -958,7 +939,10 @@ export class GhosttyTerminal {
       view.setInt32(pointer + abi.tag, tag, true)
       if (tag === ScrollViewportTag.Delta) view.setInt32(pointer + abi.delta, value, true)
       if (tag === ScrollViewportTag.Row) view.setUint32(pointer + abi.row, value, true)
-      this.resources.exports.ghostty_terminal_scroll_viewport(this.handleValue, pointer)
+      assertGhosttyResult(
+        'ghostty_terminal_scroll_viewport',
+        this.resources.exports.ghostty_terminal_scroll_viewport(this.handleValue, pointer),
+      )
     } finally {
       memory.release(pointer, abi.size)
     }
