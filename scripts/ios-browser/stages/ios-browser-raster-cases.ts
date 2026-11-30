@@ -206,14 +206,14 @@ export const pixelsCases = [
   {
     file: pixelsFile,
     fullName: 'keeps brush colors independent of alpha and restored drawing state',
-    sourceKey: 'src/render/pixels/pixels.browser.test.ts:390:0',
+    sourceKey: 'src/render/pixels/pixels.browser.test.ts:391:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: pixelsFile,
     fullName: 'defers invalid brush errors until a draw and retries every failed draw',
-    sourceKey: 'src/render/pixels/pixels.browser.test.ts:432:0',
+    sourceKey: 'src/render/pixels/pixels.browser.test.ts:433:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -221,7 +221,7 @@ export const pixelsCases = [
     file: pixelsFile,
     fullName:
       'keeps packed glyph variants distinct and clears font-scoped stamps across memory growth',
-    sourceKey: 'src/render/pixels/pixels.browser.test.ts:467:0',
+    sourceKey: 'src/render/pixels/pixels.browser.test.ts:468:0',
     timeoutMs: 15000,
     retries: 0,
   },
