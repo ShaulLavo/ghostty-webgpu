@@ -291,34 +291,43 @@ describe.each(['main', 'main-webgl', 'webgl', 'webgpu'])('BiDi %s interactions',
     await terminal.selectRange({ x: 3, y: 0 }, { x: 6, y: 0 })
     expect(await terminal.getSelection()).toBe('שלום')
   })
-  test('maps OSC 8 hover and paints the logical link cells', async () => {
-    const { terminal, root, activations } = await create(mode, link)
-    for (const column of [3, 4, 5, 6]) {
-      pointer(terminal, 'pointermove', column)
+  test.each(['keyboard', 'pointer'] as const)(
+    'paints the logical OSC 8 cells after %s discovery',
+    async (trigger) => {
+      const { terminal, root, activations } = await create(mode, link)
+      if (trigger === 'keyboard') {
+        await expect(terminal.focusNextLink()).resolves.toBe(true)
+        expect(document.activeElement).toBe(root.querySelector('[role="link"]'))
+      } else {
+        for (const column of [3, 4, 5, 6]) {
+          pointer(terminal, 'pointermove', column)
+          await expect
+            .poll(() => root.querySelector('[role="link"]')?.getAttribute('aria-label'))
+            .toBe('שלום')
+        }
+      }
+      const overlay = root.querySelector<HTMLElement>('[role="link"]')!
+      expect(overlay.getAttribute('aria-label')).toBe('שלום')
+      expect(
+        Array.from(
+          overlay.children,
+          (child) =>
+            Number.parseFloat(overlay.style.left) +
+            Number.parseFloat((child as HTMLElement).style.left),
+        ).sort((a, b) => a - b),
+      ).toEqual(
+        [3, 4, 5, 6].map((x) => expect.closeTo(x * terminal.submittedFrame!.grid.cellWidth, 5)),
+      )
+      overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      await expect.poll(() => activations).toEqual(['https://example.test'])
+      await terminal.write('\x1b[1;10HX')
+      await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('ab שלום cX')
+      pointer(terminal, 'pointermove', 3)
       await expect
         .poll(() => root.querySelector('[role="link"]')?.getAttribute('aria-label'))
         .toBe('שלום')
-    }
-    const overlay = root.querySelector<HTMLElement>('[role="link"]')!
-    expect(
-      Array.from(
-        overlay.children,
-        (child) =>
-          Number.parseFloat(overlay.style.left) +
-          Number.parseFloat((child as HTMLElement).style.left),
-      ).sort((a, b) => a - b),
-    ).toEqual(
-      [3, 4, 5, 6].map((x) => expect.closeTo(x * terminal.submittedFrame!.grid.cellWidth, 5)),
-    )
-    overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-    await expect.poll(() => activations).toEqual(['https://example.test'])
-    await terminal.write('\x1b[1;10HX')
-    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('ab שלום cX')
-    pointer(terminal, 'pointermove', 3)
-    await expect
-      .poll(() => root.querySelector('[role="link"]')?.getAttribute('aria-label'))
-      .toBe('שלום')
-  })
+    },
+  )
   test('reports logical SGR columns and stops after mouse tracking is disabled', async () => {
     const { terminal } = await create(mode, mouse)
     const reports: string[] = []

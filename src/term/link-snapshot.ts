@@ -3,7 +3,8 @@ import {
   LinkResolver,
   createLinkLineSnapshot,
   type LinkCell,
-  type LinkLineSnapshot,
+  type LinkDiscoveryCell,
+  type LinkDiscoveryHit,
   type LinkProvider,
   type LinkProviderRegistration,
   type LinkRange,
@@ -54,7 +55,7 @@ export function linkProjectionEquals(
   )
 }
 
-function ownLinkCells(row: RendererTextFrameRow): readonly LinkCell[] {
+export function linkCellsForRow(row: RendererTextFrameRow): readonly LinkCell[] {
   return Object.freeze(
     row.cells.map((text, column) =>
       Object.freeze({
@@ -81,7 +82,7 @@ export function captureNativeLinkSnapshot(
     .readTextRows?.({ dirtyOnly: false, rows: new Set([row]) })
     .find((candidate) => candidate.y === row)
   if (!nativeRow || column >= nativeRow.cells.length) return undefined
-  const line = ownLinkCells(nativeRow)
+  const line = linkCellsForRow(nativeRow)
   const osc8Uri = source.linkAt(column, row)
   let osc8Range: LinkRange | undefined
   if (osc8Uri !== undefined) {
@@ -96,16 +97,6 @@ export function captureNativeLinkSnapshot(
   if (source.revision !== projection.revision) return undefined
   if (!linkProjectionEquals(projection, getProjection())) return undefined
   return Object.freeze({ column, row, projection, line, osc8Uri, osc8Range, logical })
-}
-
-export interface LinkDiscoveryCell {
-  readonly column: number
-  readonly row: number
-}
-
-export interface LinkDiscoveryHit<TEvent> {
-  readonly cell: LinkDiscoveryCell
-  readonly resolution: LinkResolution<TEvent>
 }
 
 export interface NativeLinkDiscoveryRequest {
@@ -145,7 +136,7 @@ export function captureNativeLinkDiscovery(
   for (const row of requestedRows) {
     const nativeRow = nativeRows.find((candidate) => candidate.y === row)
     if (!nativeRow) return undefined
-    const line = ownLinkCells(nativeRow)
+    const line = linkCellsForRow(nativeRow)
     const osc8Links: Array<{ readonly range: LinkRange; readonly uri: string }> = []
     for (let column = 0; column < line.length; column += 1) {
       const uri = source.linkAt(column, row)
@@ -199,7 +190,10 @@ export interface ProjectedLinkSession<TEvent> {
 class HostLinkSession<TEvent> implements ProjectedLinkSession<TEvent> {
   private disposed = false
   private epoch = 0
-  private readonly projections = new WeakMap<LinkResolution<TEvent>, LinkProjection>()
+  private readonly resolvedRequests = new WeakMap<
+    LinkResolution<TEvent>,
+    { readonly epoch: number; readonly projection: LinkProjection }
+  >()
   private readonly resolver: LinkResolver<TEvent>
 
   constructor(private readonly options: ProjectedLinkSessionOptions<TEvent>) {
@@ -257,64 +251,54 @@ class HostLinkSession<TEvent> implements ProjectedLinkSession<TEvent> {
         osc8Range: snapshot.osc8Range,
       },
       () => this.isCurrentRequest(epoch, projection),
-      undefined,
       ownedLogicalProjection(snapshot.logical),
     )
-    if (this.isCurrentRequest(epoch, projection)) this.projections.set(resolution, projection)
+    if (this.isCurrentRequest(epoch, projection))
+      this.resolvedRequests.set(resolution, { epoch, projection })
     return resolution
   }
 
   async findNextLink(
     candidates: readonly LinkDiscoveryCell[],
   ): Promise<LinkDiscoveryHit<TEvent> | undefined> {
-    this.cancelLinkResolution()
-    const epoch = this.epoch
+    const epoch = ++this.epoch
     const current = this.options.getProjection()
     if (this.disposed || !current || candidates.length === 0) return undefined
     const projection = Object.freeze({ ...current })
     const cells = candidates.map(({ column, row }) => ({ column, row }))
     const snapshot = await this.options.resolveLinkDiscovery({
       projection,
-      rows: Object.freeze([...new Set(cells.map((cell) => cell.row))]),
+      rows: Object.freeze(Array.from(new Set(cells.map((cell) => cell.row)))),
       includeLogicalLine: this.resolver.hasProviders,
     })
     if (!snapshot || !this.isCurrentRequest(epoch, projection)) return undefined
     if (!linkProjectionEquals(snapshot.projection, projection)) return undefined
     const rows = new Map(snapshot.rows.map((row) => [row.row, row]))
-    const lines = new Map<number, LinkLineSnapshot>()
-    for (const cell of cells) {
-      const row = rows.get(cell.row)
-      if (!row || cell.column < 0 || cell.column >= row.line.length) continue
-      let line = lines.get(cell.row)
-      if (!line) {
-        line = createLinkLineSnapshot(row.line)
-        lines.set(cell.row, line)
-      }
-      const osc8 = row.osc8Links.find(
-        ({ range }) => cell.column >= range.start && cell.column <= range.end,
-      )
-      const resolution = await this.resolver.resolve(
-        {
-          ...cell,
-          line: line.cells,
-          osc8Range: osc8?.range,
-          osc8Uri: osc8?.uri,
-        },
-        () => this.isCurrentRequest(epoch, projection),
-        line,
-        ownedLogicalProjection(row.logical),
-      )
-      if (!this.isCurrentRequest(epoch, projection)) return undefined
-      if (!resolution.hit) continue
-      this.projections.set(resolution, projection)
-      return { cell, resolution }
-    }
-    return undefined
+    const isRequestCurrent = () => this.isCurrentRequest(epoch, projection)
+    const found = await this.resolver.findNext(
+      cells,
+      (cell) => {
+        const row = rows.get(cell.row)
+        if (!row) return undefined
+        return {
+          line: createLinkLineSnapshot(row.line),
+          getOsc8: (column) =>
+            row.osc8Links.find(({ range }) => column >= range.start && column <= range.end),
+          getLogicalLine: () => ownedLogicalProjection(row.logical),
+        }
+      },
+      isRequestCurrent,
+    )
+    if (!found || !isRequestCurrent() || !this.resolver.isCurrent(found.resolution))
+      return undefined
+    this.resolvedRequests.set(found.resolution, { epoch, projection })
+    return found
   }
 
   isLinkCurrent(resolution: LinkResolution<TEvent>): boolean {
     if (this.disposed || !this.resolver.isCurrent(resolution)) return false
-    return linkProjectionEquals(this.projections.get(resolution), this.options.getProjection())
+    const request = this.resolvedRequests.get(resolution)
+    return !!request && this.isCurrentRequest(request.epoch, request.projection)
   }
 
   async activateLink(resolution: LinkResolution<TEvent>, event: TEvent): Promise<boolean> {

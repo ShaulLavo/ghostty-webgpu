@@ -71,6 +71,8 @@ import {
 } from './link-snapshot.js'
 import {
   LinkResolver,
+  type LinkDiscoveryCell,
+  type LinkDiscoveryHit,
   type LinkProvider,
   type LinkProviderRegistration,
   type LinkRange,
@@ -1185,27 +1187,51 @@ export class TerminalSession<TEvent = unknown> {
   resolveLink(
     request: TerminalLinkRequest,
     isRequestCurrent?: () => boolean,
-    ownedLine?: LinkLineSnapshot,
   ): Promise<LinkResolution<TEvent>> {
     return this.runOperation(() => {
-      const osc8Uri = this.selection.linkAt({ x: request.column, y: request.row })
-      const osc8Range = osc8Uri ? this.osc8Range(request, osc8Uri) : undefined
+      const osc8 = this.osc8At(request, request.line.length)
       const logical =
-        !osc8Uri && this.links.hasProviders ? this.projectedLogicalLine(request.row) : undefined
+        !osc8 && this.links.hasProviders ? this.projectedLogicalLine(request.row) : undefined
       return this.links.resolve(
-        { ...request, osc8Range, osc8Uri },
+        { ...request, osc8Range: osc8?.range, osc8Uri: osc8?.uri },
         isRequestCurrent,
-        ownedLine,
         logical,
       )
     })
   }
 
-  private osc8Range(request: TerminalLinkRequest, uri: string): LinkRange {
+  findNextLink<TCell extends LinkDiscoveryCell>(
+    cells: readonly TCell[],
+    readLine: (cell: TCell) => LinkLineSnapshot,
+    isRequestCurrent: () => boolean,
+  ): Promise<LinkDiscoveryHit<TEvent> | undefined> {
+    return this.runOperation(() =>
+      this.links.findNext(
+        cells,
+        (cell) => {
+          const line = readLine(cell)
+          return {
+            line,
+            getOsc8: (column) => this.osc8At({ row: cell.row, column }, line.cells.length),
+            getLogicalLine: () => this.projectedLogicalLine(cell.row),
+          }
+        },
+        isRequestCurrent,
+      ),
+    )
+  }
+
+  private osc8At(cell: LinkDiscoveryCell, cellCount: number) {
+    const uri = this.selection.linkAt({ x: cell.column, y: cell.row })
+    if (uri === undefined) return undefined
+    return { uri, range: this.osc8Range(cell, cellCount, uri) }
+  }
+
+  private osc8Range(request: LinkDiscoveryCell, cellCount: number, uri: string): LinkRange {
     const cached = this.osc8RangeCache
     if (
       cached &&
-      cached.cellCount === request.line.length &&
+      cached.cellCount === cellCount &&
       cached.row === request.row &&
       cached.uri === uri &&
       request.column >= cached.range.start &&
@@ -1221,14 +1247,14 @@ export class TerminalSession<TEvent = unknown> {
       start -= 1
     }
     let end = request.column
-    while (end + 1 < request.line.length) {
+    while (end + 1 < cellCount) {
       const adjacent = this.selection.linkAt({ x: end + 1, y: request.row })
       if (adjacent !== uri) break
       end += 1
     }
     const range = Object.freeze({ end, start })
     this.osc8RangeCache = Object.freeze({
-      cellCount: request.line.length,
+      cellCount,
       range,
       row: request.row,
       uri,

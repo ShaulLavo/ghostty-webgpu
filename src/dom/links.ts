@@ -1,18 +1,16 @@
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot, RendererTextFrameRow } from '../render/shared/types.js'
-import {
-  createLinkLineSnapshot,
-  type LinkCell,
-  type LinkHit,
-  type LinkLineSnapshot,
-  type LinkResolution,
-  type LinkViewportRange,
+import type {
+  LinkDiscoveryCell,
+  LinkDiscoveryHit,
+  LinkHit,
+  LinkResolution,
+  LinkViewportRange,
 } from '../term/links.js'
 import type { TerminalLinkRequest } from '../term/types.js'
 import {
+  linkCellsForRow,
   linkProjectionEquals,
-  type LinkDiscoveryCell,
-  type LinkDiscoveryHit,
   type LinkProjection,
 } from '../term/link-snapshot.js'
 import {
@@ -24,13 +22,9 @@ import {
 export interface DomLinkSession {
   activateLink(resolution: LinkResolution<Event>, event: Event): boolean | Promise<boolean>
   cancelLinkResolution?(): void
-  findNextLink?(cells: readonly LinkDiscoveryCell[]): Promise<LinkDiscoveryHit<Event> | undefined>
+  findNextLink(cells: readonly FrameLinkCell[]): Promise<LinkDiscoveryHit<Event> | undefined>
   isLinkCurrent(resolution: LinkResolution<Event>): boolean | Promise<boolean>
-  resolveLink(
-    request: TerminalLinkRequest,
-    isRequestCurrent?: () => boolean,
-    ownedLine?: LinkLineSnapshot,
-  ): LinkResolution<Event> | Promise<LinkResolution<Event>>
+  resolveLink(request: TerminalLinkRequest): LinkResolution<Event> | Promise<LinkResolution<Event>>
 }
 
 export interface DomLinkControllerOptions {
@@ -87,7 +81,7 @@ interface ResolvedCell {
   readonly row: number
 }
 
-interface FrameCell extends ResolvedCell {
+export interface FrameLinkCell extends LinkDiscoveryCell {
   readonly frameRow: RendererTextFrameRow
 }
 
@@ -142,12 +136,6 @@ function frameRow(
   return snapshot.rows.find((candidate) => candidate.y === row)
 }
 
-function linkCells(row: RendererTextFrameRow): readonly LinkCell[] {
-  return row.cells.map((text, column) =>
-    Object.freeze({ continuation: row.continuations[column] === true, text: text.slice() }),
-  )
-}
-
 function ownedLinkFrame(snapshot: RendererTextFrameSnapshot): RendererTextFrameSnapshot {
   return Object.freeze({
     cursor: snapshot.cursor,
@@ -175,8 +163,8 @@ function frameContentEquals(
   return true
 }
 
-function frameCells(snapshot: RendererTextFrameSnapshot): readonly FrameCell[] {
-  const result: FrameCell[] = []
+function frameCells(snapshot: RendererTextFrameSnapshot): readonly FrameLinkCell[] {
+  const result: FrameLinkCell[] = []
   const rows = snapshot.rows.toSorted((left, right) => left.y - right.y)
   for (const row of rows) {
     for (let column = 0; column < row.cells.length; column += 1) {
@@ -187,7 +175,7 @@ function frameCells(snapshot: RendererTextFrameSnapshot): readonly FrameCell[] {
   return result
 }
 
-function discoveryStart(cells: readonly FrameCell[], hit: LinkHit<Event> | undefined): number {
+function discoveryStart(cells: readonly FrameLinkCell[], hit: LinkHit<Event> | undefined): number {
   if (!hit) return 0
   const last = hit.viewportRanges?.at(-1) ?? { row: hit.row, end: hit.range.end }
   const index = cells.findIndex(
@@ -200,7 +188,7 @@ function discoveryStart(cells: readonly FrameCell[], hit: LinkHit<Event> | undef
 function orderedDiscoveryCells(
   snapshot: RendererTextFrameSnapshot,
   currentHit: LinkHit<Event> | undefined,
-): readonly FrameCell[] {
+): readonly FrameLinkCell[] {
   const cells = frameCells(snapshot)
   const start = discoveryStart(cells, currentHit)
   return Object.freeze(cells.slice(start).concat(cells.slice(0, start)))
@@ -385,37 +373,12 @@ class BrowserLinkController implements DomLinkController {
     this.lastPoint = undefined
     this.lastQuery = undefined
     this.clearVisibleHit()
-    if (this.options.session.findNextLink) return this.discoverBatch(cells, scope)
-    const lines = new Map<RendererTextFrameRow, LinkLineSnapshot>()
-    for (const cell of cells) {
-      let line = lines.get(cell.frameRow)
-      if (!line) {
-        line = createLinkLineSnapshot(linkCells(cell.frameRow))
-        lines.set(cell.frameRow, line)
-      }
-      const resolution = await this.resolveForCell(cell.frameRow, cell, scope, line)
-      if (!resolution || !this.isScopeCurrent(scope)) {
-        this.finishResolution(scope)
-        return false
-      }
-      if (!resolution.hit || !cellInsideHit(cell, resolution.hit)) continue
-      this.pendingGeneration = undefined
-      return this.focusHit(cell, resolution, scope)
-    }
-    this.finishResolution(scope)
-    return false
-  }
-
-  private async discoverBatch(
-    cells: readonly LinkDiscoveryCell[],
-    scope: LinkScope,
-  ): Promise<boolean> {
     if (!this.isScopeCurrent(scope)) {
       this.finishResolution(scope)
       return false
     }
     try {
-      const found = await this.options.session.findNextLink?.(cells)
+      const found = await this.options.session.findNextLink(cells)
       if (!this.isScopeCurrent(scope) || !found) {
         this.finishResolution(scope)
         return false
@@ -612,7 +575,10 @@ class BrowserLinkController implements DomLinkController {
       const snapshot = this.options.getFrame ? this.options.getFrame() : this.readFrame()
       const row = snapshot && frameRow(snapshot, cell.row)
       if (!row) return undefined
-      const resolution = await this.options.session.resolveLink({ ...cell, line: linkCells(row) })
+      const resolution = await this.options.session.resolveLink({
+        ...cell,
+        line: linkCellsForRow(row),
+      })
       return resolution.hit ? { hit: resolution.hit, resolution } : undefined
     } catch (cause) {
       if (!this.disposed) this.options.onError?.(cause, 'resolve')
@@ -921,22 +887,17 @@ class BrowserLinkController implements DomLinkController {
     row: RendererTextFrameRow,
     cell: ResolvedCell,
     scope: LinkScope,
-    ownedLine?: LinkLineSnapshot,
   ): Promise<LinkResolution<Event> | undefined> {
     if (!this.isScopeCurrent(scope)) {
       this.finishResolution(scope)
       return undefined
     }
     try {
-      const resolution = await this.options.session.resolveLink(
-        {
-          column: cell.column,
-          line: ownedLine?.cells ?? linkCells(row),
-          row: cell.row,
-        },
-        undefined,
-        ownedLine,
-      )
+      const resolution = await this.options.session.resolveLink({
+        column: cell.column,
+        line: linkCellsForRow(row),
+        row: cell.row,
+      })
       if (!this.isScopeCurrent(scope)) {
         this.finishResolution(scope)
         return undefined

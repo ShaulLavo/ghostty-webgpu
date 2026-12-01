@@ -10,7 +10,7 @@ import type {
 } from '../../worker/protocol.js'
 import type { NativeLinkSnapshot } from '../../term/link-snapshot.js'
 import { page, userEvent } from 'vitest/browser'
-import { Terminal as MainTerminal } from '../../../dist/index.js'
+import { GhosttyTerminal, Terminal as MainTerminal } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
@@ -60,10 +60,14 @@ async function create(mode: 'main' | 'worker', activateUri: (uri: string, event:
   return terminal
 }
 
-async function open(mode: 'main' | 'worker', activateUri: (uri: string, event: Event) => void) {
+async function open(
+  mode: 'main' | 'worker',
+  activateUri: (uri: string, event: Event) => void,
+  width = 480,
+) {
   const terminal = await create(mode, activateUri)
   const root = document.createElement('div')
-  root.style.cssText = 'width:480px;height:120px;position:relative;background:#151515'
+  root.style.cssText = `width:${width}px;height:120px;position:relative;background:#151515`
   document.body.append(root)
   roots.push(root)
   await terminal.open(root)
@@ -74,9 +78,21 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
   it('delivers a native OSC8 URI absent from rendered text to the host', async () => {
     const activations: string[] = []
     const { root, terminal } = await open(mode, (uri) => activations.push(uri))
+    const provideLinks = vi.fn(() => [])
+    terminal.registerLinkProvider({ provideLinks })
     await terminal.write('\x1b]8;;https://native-only.test/owned\x07Native label\x1b]8;;\x07')
     await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('Native label')
+    const readLogicalLine = vi.spyOn(GhosttyTerminal.prototype, 'readLogicalLine')
+    const freeze = vi.spyOn(Object, 'freeze')
     await expect(terminal.focusNextLink()).resolves.toBe(true)
+    const logicalFreezes = freeze.mock.calls.filter(
+      ([value]) =>
+        value && typeof value === 'object' && 'firstRow' in value && 'workingDirectories' in value,
+    )
+    freeze.mockRestore()
+    expect(provideLinks).not.toHaveBeenCalled()
+    expect(logicalFreezes).toHaveLength(0)
+    if (mode === 'main') expect(readLogicalLine).not.toHaveBeenCalled()
     const overlay = root.querySelector<HTMLElement>('[role="link"]')!
     expect(overlay.getAttribute('aria-label')).toBe('Native label')
     overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -84,32 +100,49 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     await page.screenshot({ element: root, path: `.artifacts/packaged-links-${mode}.png` })
   }, 20_000)
 
-  it('shares one normalized row per discovery through the packaged adapter', async () => {
-    const { terminal } = await open(mode, () => {})
-    await writeLabel(terminal, 'No links here')
-    const seen = new Map<number, Set<LinkLineSnapshot>>()
-    let calls = 0
-    terminal.registerLinkProvider({
-      provideLinks: (line, row) => {
-        calls += 1
-        const snapshots = seen.get(row) ?? new Set<LinkLineSnapshot>()
-        snapshots.add(line)
-        seen.set(row, snapshots)
-        return []
-      },
-    })
-    await expect(terminal.focusNextLink()).resolves.toBe(false)
-    const firstCalls = calls
-    expect(firstCalls).toBeGreaterThan(seen.size)
-    expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual(
-      Array.from(seen.values(), () => 1),
-    )
-    await expect(terminal.focusNextLink()).resolves.toBe(false)
-    expect(calls).toBe(firstCalls * 2)
-    expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual(
-      Array.from(seen.values(), () => 2),
-    )
-  }, 20_000)
+  it.each(['blank', 'populated'] as const)(
+    'calls a provider once per visited row on a wide %s viewport and refreshes on rediscovery',
+    async (content) => {
+      const { root, terminal } = await open(mode, () => {}, 1600)
+      const { columns, rows } = await terminal.geometry()
+      expect(columns).toBeGreaterThan(120)
+      expect(rows).toBeGreaterThan(2)
+      if (content === 'populated') {
+        const lines = Array.from({ length: rows }, (_, row) => `${row}`.padEnd(columns - 1, 'x'))
+        await terminal.write(lines.join('\r\n'))
+        await expect.poll(() => terminal.visibleLines().at(-1)?.trimEnd()).toBe(lines.at(-1))
+      } else {
+        await writeLabel(terminal, 'frame seed')
+        await terminal.write('\x1b[2J\x1b[H')
+        await expect
+          .poll(() => terminal.visibleLines().map((line) => line.trimEnd()))
+          .toEqual(Array.from({ length: rows }, () => ''))
+      }
+      const seen: LinkLineSnapshot[] = []
+      let winningRow: number | undefined
+      const provideLinks = vi.fn((line: LinkLineSnapshot, row: number) => {
+        seen.push(line)
+        if (row !== winningRow) return []
+        return [
+          { range: { start: columns - 2, end: columns - 2 }, text: 'fresh', activate: () => {} },
+        ]
+      })
+      terminal.registerLinkProvider({ provideLinks })
+      await expect(terminal.focusNextLink()).resolves.toBe(false)
+      expect(provideLinks.mock.calls.map(([, row]) => row)).toEqual(
+        Array.from({ length: rows }, (_, row) => row),
+      )
+
+      winningRow = 1
+      provideLinks.mockClear()
+      await expect(terminal.focusNextLink()).resolves.toBe(true)
+      expect(root.querySelector('[role="link"]')?.getAttribute('aria-label')).toBe('fresh')
+      expect(provideLinks.mock.calls.map(([, row]) => row)).toEqual([0, 1])
+      expect(seen[0]).not.toBe(seen[rows])
+      expect(seen[1]).not.toBe(seen[rows + 1])
+    },
+    20_000,
+  )
 
   it('registers, discovers and activates a provider closure held on the host', async () => {
     const { root, terminal } = await open(mode, () => {})
@@ -146,6 +179,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     const oldUri = 'file://terminal-host/old%20directory'
     const currentUri = 'file://terminal-host/current'
     const activated: string[] = []
+    let frozenLogical = false
     terminal.registerLinkProvider({
       provideLinks: (_line, _row, context) => {
         const logical = context?.logicalLine
@@ -156,6 +190,14 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
           (span) => span.textStart <= textStart && span.textEnd >= textEnd,
         )?.directory
         if (!directory) return []
+        frozenLogical = [
+          logical,
+          logical.cells,
+          logical.cells[0],
+          logical.workingDirectories,
+          logical.workingDirectories[0],
+          directory,
+        ].every(Object.isFrozen)
         return [
           {
             range: { textStart, textEnd },
@@ -167,6 +209,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
       },
     })
     await terminal.write(`\x1b]7;${oldUri}\x07${prefix}${path}\r\n`)
+    await terminal.write('https://next.test\r\n')
     await terminal.write(`\x1b]7;${currentUri}\x07${'later\r\n'.repeat(rows + 2)}`)
     expect(await terminal.getWorkingDirectory()).toEqual({ source: 'osc', uri: currentUri })
     expect(await terminal.readLogicalLine(1)).toMatchObject({
@@ -188,6 +231,12 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     const link = () => root.querySelector<HTMLElement>('[role="link"]')
     await expect.poll(() => link()?.getAttribute('aria-label')).toBe(path)
     expect(link()?.children).toHaveLength(2)
+    await expect(terminal.focusNextLink()).resolves.toBe(true)
+    expect(link()?.getAttribute('aria-label')).toBe('https://next.test')
+    await expect(terminal.focusNextLink()).resolves.toBe(true)
+    expect(link()?.getAttribute('aria-label')).toBe(path)
+    expect(link()?.children).toHaveLength(2)
+    expect(frozenLogical).toBe(true)
 
     await terminal.scrollToRow(1)
     await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('/relative.ts')
@@ -195,6 +244,17 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     expect(link()?.getAttribute('aria-label')).toBe(path)
     await userEvent.keyboard('{Enter}')
     await expect.poll(() => activated).toEqual([oldUri])
+  }, 20_000)
+
+  it('passes no logical context when the wrapped line exceeds the native read budget', async () => {
+    const { terminal } = await open(mode, () => {})
+    const { columns } = await terminal.geometry()
+    await terminal.write('x'.repeat(65_536 + columns))
+    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('x'.repeat(columns))
+    const provideLinks = vi.fn(() => [{ range: { start: 0, end: 0 }, activate: () => {} }])
+    terminal.registerLinkProvider({ provideLinks })
+    await expect(terminal.focusNextLink()).resolves.toBe(true)
+    expect(provideLinks).toHaveBeenCalledExactlyOnceWith(expect.any(Object), 0, undefined)
   }, 20_000)
 })
 

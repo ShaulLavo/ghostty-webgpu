@@ -13,8 +13,9 @@ import type {
   RendererTextFrameSnapshot,
   WebGpuTerminalRendererOptions,
 } from '../render/shared/types.js'
-import type { LinkLineSnapshot, LinkResolution } from '../term/links.js'
+import { createLinkLineSnapshot, type LinkResolution } from '../term/links.js'
 import {
+  linkCellsForRow,
   linkProjectionEquals,
   type LinkProjection,
   type NativeLinkRequest,
@@ -35,6 +36,7 @@ import type {
   TerminalSessionOptions,
 } from '../term/types.js'
 import type { TerminalElementPadding } from './elements.js'
+import type { FrameLinkCell } from './links.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuRendererFactory } from './types.js'
 import {
   CapturedSubmission,
@@ -310,18 +312,27 @@ export class LocalTerminalExecution {
     cancelLinkResolution: () => {
       this.linkEpoch += 1
     },
+    findNextLink: async (cells: readonly FrameLinkCell[]) => {
+      const projection = this.linkProjection
+      const epoch = ++this.linkEpoch
+      const isRequestCurrent = () =>
+        epoch === this.linkEpoch && linkProjectionEquals(projection, this.linkProjection)
+      const found = await this.session.findNextLink(
+        cells,
+        (cell) => createLinkLineSnapshot(linkCellsForRow(cell.frameRow)),
+        isRequestCurrent,
+      )
+      if (!found || !isRequestCurrent() || !this.session.isLinkCurrent(found.resolution))
+        return undefined
+      return found
+    },
     isLinkCurrent: (resolution: LinkResolution<Event>) => this.session.isLinkCurrent(resolution),
-    resolveLink: (
-      request: TerminalLinkRequest,
-      _isRequestCurrent?: () => boolean,
-      ownedLine?: LinkLineSnapshot,
-    ) => {
+    resolveLink: (request: TerminalLinkRequest) => {
       const projection = this.linkProjection
       const epoch = ++this.linkEpoch
       return this.session.resolveLink(
         request,
         () => epoch === this.linkEpoch && linkProjectionEquals(projection, this.linkProjection),
-        ownedLine,
       )
     },
   }
