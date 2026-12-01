@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { canonicalRendererTheme, mergeRendererTheme } from '../shared/config.js'
 import { CanvasRowPainter } from './painter.js'
-import type { PaintTarget } from './paint-target.js'
+import type { RowDrawTarget } from './row-draw-target.js'
 import { fittedFont } from './tests/font.js'
 
 let runtime: GhosttyRuntime | undefined
@@ -13,27 +13,15 @@ afterEach(() => {
 
 function target() {
   return {
-    fillText: vi.fn(),
+    stampedGlyphs: false,
+    drawGlyph: vi.fn<RowDrawTarget['drawGlyph']>(),
     fillRect: vi.fn(),
     clearRect: vi.fn(),
-    save: vi.fn(),
-    restore: vi.fn(),
-    beginPath: vi.fn(),
-    rect: vi.fn(),
-    clip: vi.fn(),
-    moveTo: vi.fn(),
-    lineTo: vi.fn(),
-    stroke: vi.fn(),
     strokeRect: vi.fn(),
-    setLineDash: vi.fn(),
-    fillStyle: '',
-    strokeStyle: '',
-    font: '',
-    globalAlpha: 1,
-    lineWidth: 1,
-    textAlign: 'center',
-    textBaseline: 'alphabetic',
-  } satisfies PaintTarget
+    strokeUnderline: vi.fn(),
+    beginRowClip: vi.fn(),
+    endRowClip: vi.fn(),
+  } satisfies RowDrawTarget
 }
 
 describe('Canvas native cell ownership', () => {
@@ -57,12 +45,12 @@ describe('Canvas native cell ownership', () => {
       )
       painter.resetContext(fittedFont())
       painter.paint(row, undefined, 120)
-      expect(context.fillText.mock.calls).toEqual(
+      expect(context.drawGlyph.mock.calls.map(([text, x, y, span]) => [text, x, y, span])).toEqual(
         enabled
-          ? [['👩‍💻', 30, 36]]
+          ? [['👩‍💻', 20, 20, 2]]
           : [
-              ['👩‍', 30, 36],
-              ['💻', 50, 36],
+              ['👩‍', 20, 20, 2],
+              ['💻', 40, 20, 2],
             ],
       )
       expect(state.readRows()[1]!.cells).toEqual(row.cells)
@@ -84,11 +72,11 @@ describe('Canvas native cell ownership', () => {
     )
     painter.resetContext(fittedFont())
     painter.paint(row, undefined, 160)
-    expect(context.fillText.mock.calls).toEqual([
-      ['Á', 5, 16],
-      ['界', 20, 16],
-      ['👩‍', 40, 16],
-      ['💻', 60, 16],
+    expect(context.drawGlyph.mock.calls.map(([text, x, y, span]) => [text, x, y, span])).toEqual([
+      ['Á', 0, 0, 1],
+      ['界', 10, 0, 2],
+      ['👩‍', 30, 0, 2],
+      ['💻', 50, 0, 2],
     ])
     expect(row.cells[3]!.style?.bold).toBe(true)
     expect(row.cells[3]!.style?.italic).toBe(true)

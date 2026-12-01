@@ -1,3 +1,4 @@
+import { CanvasColorCache } from '../canvas/colors.js'
 import { Terminal } from '../../index.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -8,7 +9,7 @@ import { TestClock } from '../webgl/tests/fixture.js'
 import { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import { ComposeKernel } from './kernel.js'
 import { CanvasRowPainter } from '../canvas/painter.js'
-import { StampTarget } from './stamp-target.js'
+import { PixelDrawTarget } from './pixel-draw-target.js'
 import { fittedFont } from '../canvas/tests/font.js'
 
 const cleanups: (() => void)[] = []
@@ -39,7 +40,7 @@ it.each([1, 2])(
     canvas.height = 4 * font.deviceCellHeight
     const output = canvas.getContext('2d')!
     const kernel = await ComposeKernel.create()
-    const target = new StampTarget(kernel, output)
+    const target = new PixelDrawTarget(kernel, output)
     cleanups.push(() => target.dispose())
     target.resize(canvas.width, canvas.height, font.deviceCellHeight)
     target.setFont(font)
@@ -51,21 +52,19 @@ it.each([1, 2])(
     painter.resetContext(font)
     const draw = () => {
       for (const row of state.readRows()) {
-        target.beginRow(row.y)
         painter.paint(row, undefined, canvas.width)
-        target.finishRow(row.y)
       }
       target.present()
     }
     const rasterText = vi.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'fillText')
     const readback = vi.spyOn(OffscreenCanvasRenderingContext2D.prototype, 'getImageData')
     const submit = vi.spyOn(output, 'putImageData')
-    const glyphs = vi.spyOn(target, 'glyph')
+    const glyphs = vi.spyOn(target, 'drawGlyph')
     draw()
     expect(
       glyphs.mock.calls
-        .filter(([input]) => input.text.includes('👩') || input.text === '💻')
-        .map(([input, x, y]) => [input.text, input.cellSpan, x, y]),
+        .filter(([text]) => text.includes('👩') || text === '💻')
+        .map(([text, x, y, span]) => [text, span, x, y]),
     ).toEqual([
       ['👩‍', 2, 30 * dpr, 0],
       ['💻', 2, 50 * dpr, 0],
@@ -299,7 +298,7 @@ it('rejects framebuffer reallocation during synchronous presentation and dispose
   const canvas = document.createElement('canvas')
   const output = canvas.getContext('2d')!
   const kernel = await ComposeKernel.create()
-  const target = new StampTarget(kernel, output)
+  const target = new PixelDrawTarget(kernel, output)
   cleanups.push(() => target.dispose())
   target.resize(24, 20, 20)
   const submit = output.putImageData.bind(output)
@@ -388,37 +387,67 @@ it.each([
   },
 )
 
-it('keeps brush colors independent of alpha and restored drawing state', async () => {
+it('clips sparse pixel rows and commits damage only after a successful paint', async () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 12
+  canvas.height = 20
+  const output = canvas.getContext('2d')!
+  const kernel = await ComposeKernel.create()
+  const target = new PixelDrawTarget(kernel, output)
+  cleanups.push(() => target.dispose())
+  target.resize(12, 20, 20)
+  target.present()
+  const upload = vi.spyOn(output, 'putImageData')
+  const color = new CanvasColorCache(1).paint({ r: 60, g: 90, b: 120 })
+
+  target.beginRowClip(4, 0, 3, 20)
+  target.fillRect(0, 0, 12, 20, color)
+  target.endRowClip(false)
+  target.present()
+  expect(upload).not.toHaveBeenCalled()
+
+  target.beginRowClip(4, 0, 3, 20)
+  target.fillRect(0, 0, 12, 20, color)
+  target.endRowClip(true)
+  target.present()
+  expect(upload.mock.calls.map(([, , , x, y, width, height]) => [x, y, width, height])).toEqual([
+    [4, 0, 3, 20],
+  ])
+  expect(Array.from(output.getImageData(3, 0, 5, 1).data)).toEqual([
+    0, 0, 0, 0, 60, 90, 120, 255, 60, 90, 120, 255, 60, 90, 120, 255, 0, 0, 0, 0,
+  ])
+})
+
+it('keeps packed paint colors independent of draw opacity', async () => {
   const canvas = document.createElement('canvas')
   canvas.width = 40
   canvas.height = 20
   const output = canvas.getContext('2d')!
   const kernel = await ComposeKernel.create()
-  const target = new StampTarget(kernel, output)
+  const target = new PixelDrawTarget(kernel, output)
   cleanups.push(() => target.dispose())
   target.resize(40, 20, 20)
-  target.fillStyle = 'rgb(18.4, 100.5, 230.6)'
-  target.fillRect(0, 0, 1, 1)
-  target.globalAlpha = 0.5
-  target.fillRect(1, 0, 1, 1)
-  target.globalAlpha = 1
-  target.save()
-  target.fillStyle = 'rgb(200, 19, 80)'
-  target.fillRect(2, 0, 1, 1)
-  target.restore()
-  target.fillRect(3, 0, 1, 1)
+  const colors = new CanvasColorCache(1)
+  const original = colors.paint({ r: 18.4, g: 100.5, b: 230.6 })
+  const alternate = colors.paint({ r: 200, g: 19, b: 80 })
+  target.beginRowClip(0, 0, 40, 20)
+  target.fillRect(0, 0, 1, 1, original)
+  target.fillRect(1, 0, 1, 1, original, 0.5)
+  target.fillRect(2, 0, 1, 1, alternate)
+  target.fillRect(3, 0, 1, 1, original)
+  target.endRowClip(true)
   expect(target.frame.getImage().data.slice(0, 16)).toEqual(
     new Uint8ClampedArray([
       18, 101, 231, 255, 18, 101, 231, 128, 200, 19, 80, 255, 18, 101, 231, 255,
     ]),
   )
   const paint = () => {
+    target.beginRowClip(0, 0, 40, 20)
     target.clearRect(0, 0, 40, 20)
-    target.fillStyle = 'rgb(18.4, 100.5, 230.6)'
-    target.fillRect(1.5, 1.5, 5, 5)
-    target.strokeStyle = 'rgb(200, 19, 80)'
-    target.strokeRect(10.5, 2.5, 5, 5)
-    target.fillRect(20.5, 1.5, 5, 5)
+    target.fillRect(1.5, 1.5, 5, 5, original)
+    target.strokeRect(10.5, 2.5, 5, 5, 1, alternate)
+    target.fillRect(20.5, 1.5, 5, 5, original)
+    target.endRowClip(true)
   }
   paint()
   const cold = target.frame.getImage().data.slice()
@@ -430,51 +459,17 @@ it('keeps brush colors independent of alpha and restored drawing state', async (
   expect(target.frame.getImage().data).toEqual(cold)
 })
 
-it('defers invalid brush errors until a draw and retries every failed draw', async () => {
-  const canvas = document.createElement('canvas')
-  const output = canvas.getContext('2d')!
-  const kernel = await ComposeKernel.create()
-  const target = new StampTarget(kernel, output)
-  cleanups.push(() => target.dispose())
-  target.resize(40, 20, 20)
-  target.setFont(fittedFont())
-  const pattern = output.createPattern(canvas, 'repeat')!
-  const glyph = {
-    cellSpan: 1,
-    foreground: { r: 220, g: 220, b: 220 },
-    italic: false,
-    weight: 'normal',
-    text: '',
-  } as const
-  for (const brush of ['red', 'rgb(1,2,3)', output.createLinearGradient(0, 0, 1, 1), pattern]) {
-    expect(() => {
-      target.fillStyle = brush
-    }).not.toThrow()
-    expect(() => target.fillRect(0, 0, 1, 1)).toThrow('Canvas pixel')
-    expect(() => target.fillRect(0, 0, 1, 1)).toThrow('Canvas pixel')
-    expect(() => target.glyph(glyph, 0, 0)).not.toThrow()
-    expect(() => target.glyph({ ...glyph, text: 'A' }, 0, 0)).toThrow('Canvas pixel')
-    expect(() => {
-      target.strokeStyle = brush
-    }).not.toThrow()
-    expect(() => target.strokeRect(1, 1, 4, 4)).toThrow('Canvas pixel')
-    expect(() => target.strokeRect(1, 1, 4, 4)).toThrow('Canvas pixel')
-  }
-  target.fillStyle = 'rgb(1, 2, 3)'
-  target.fillRect(0, 0, 1, 1)
-  expect(target.frame.getImage().data.slice(0, 4)).toEqual(new Uint8ClampedArray([1, 2, 3, 255]))
-})
-
 it('keeps packed glyph variants distinct and clears font-scoped stamps across memory growth', async () => {
   const canvas = document.createElement('canvas')
   canvas.width = 240
   canvas.height = 40
   const kernel = await ComposeKernel.create()
-  const target = new StampTarget(kernel, canvas.getContext('2d')!)
+  const target = new PixelDrawTarget(kernel, canvas.getContext('2d')!)
   cleanups.push(() => target.dispose())
   target.resize(canvas.width, canvas.height, 20)
   target.setFont(fittedFont())
-  target.fillStyle = 'rgb(220, 220, 220)'
+  const colors = new CanvasColorCache(1)
+  target.beginRowClip(0, 0, canvas.width, 20)
   const common = {
     cellSpan: 1,
     foreground: { r: 220, g: 220, b: 220 },
@@ -493,13 +488,16 @@ it('keeps packed glyph variants distinct and clears font-scoped stamps across me
     { ...common, text: 'é' },
     { ...common, text: '["W",1]' },
   ]
-  for (const input of variants) target.glyph(input, 0, 0)
+  const drawGlyph = (input: (typeof variants)[number], x: number) => {
+    const style = Number(input.weight === 'bold') + Number(input.italic) * 2
+    target.drawGlyph(input.text, x, 0, input.cellSpan, style, colors.paint(input.foreground), 1)
+  }
+  for (const input of variants) drawGlyph(input, 0)
   const cold = { ...target.cache.metrics }
   expect(cold.rasterCalls).toBe(variants.length)
   expect(cold.residentEntries).toBe(variants.length)
   // Grayscale stamps reuse the resident alpha mask across distinct foreground colors.
-  target.fillStyle = 'rgb(19, 70, 200)'
-  target.glyph({ ...common, foreground: { r: 19, g: 70, b: 200 } }, 20, 0)
+  drawGlyph({ ...common, foreground: { r: 19, g: 70, b: 200 } }, 20)
   expect(target.cache.metrics.rasterCalls).toBe(cold.rasterCalls)
   expect(target.cache.metrics.residentEntries).toBe(cold.residentEntries)
   expect(target.cache.metrics.hits).toBe(cold.hits + 1)
@@ -510,7 +508,7 @@ it('keeps packed glyph variants distinct and clears font-scoped stamps across me
   kernel.memory.grow(1)
   expect(memory.byteLength).toBe(0)
   expect(owned.some((channel) => channel !== 0)).toBe(true)
-  for (const input of variants) target.glyph(input, 0, 0)
+  for (const input of variants) drawGlyph(input, 0)
   expect(target.cache.metrics.rasterCalls).toBe(cold.rasterCalls)
   expect(target.cache.metrics.stampCopies).toBe(cold.stampCopies)
   expect(target.cache.metrics.hits - afterTinted.hits).toBe(variants.length)
@@ -518,7 +516,7 @@ it('keeps packed glyph variants distinct and clears font-scoped stamps across me
   const nextFont = { ...fittedFont(), settings: { ...fittedFont().settings, size: 18 } }
   target.setFont(nextFont)
   expect(target.cache.metrics.residentEntries).toBe(0)
-  for (const input of variants) target.glyph(input, 0, 0)
+  for (const input of variants) drawGlyph(input, 0)
   expect(target.cache.metrics.rasterCalls - cold.rasterCalls).toBe(variants.length)
   expect(target.cache.metrics.residentEntries).toBe(variants.length)
 })

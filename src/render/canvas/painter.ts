@@ -1,10 +1,14 @@
-import { contrastAdjustedColor } from '../shared/contrast.js'
-import type { PaintTarget } from './paint-target.js'
+import { fillSteppedUnderline, type RowDrawTarget } from './row-draw-target.js'
 import type { RenderCell, RenderRow } from '../../core/types.js'
 import { emptyRenderCell } from '../../core/packed-cells.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import type { CanonicalRendererTheme, CursorState } from '../shared/instances/types.js'
-import { CanvasColorCache, resolveCanvasCellColors, type CanvasCellColors } from './colors.js'
+import {
+  CanvasColorCache,
+  resolveCanvasCellColors,
+  type CanvasCellColors,
+  type CanvasPaintColor,
+} from './colors.js'
 import type { LigatureFinder } from '../shared/ligatures/finder.js'
 import { ligatureRuns } from '../shared/ligatures/runs.js'
 
@@ -51,9 +55,8 @@ const sharedGlyphMetricsByDocument = new WeakMap<Document, Map<string, GlyphMetr
 const fontFaceIds = new WeakMap<FontFace, number>()
 let nextFontFaceId = 1
 
-function shareableMeasureDocument(context: PaintTarget): Document | undefined {
-  if (Object.prototype.hasOwnProperty.call(context, 'measureText')) return undefined
-  if (context.measureDocument) return context.measureDocument
+function shareableMeasureDocument(context: Canvas2dContext | undefined): Document | undefined {
+  if (!context || Object.prototype.hasOwnProperty.call(context, 'measureText')) return undefined
   if (
     typeof CanvasRenderingContext2D === 'undefined' ||
     !(context instanceof CanvasRenderingContext2D)
@@ -138,22 +141,20 @@ function hasNoInk(metrics: TextMetrics): boolean {
 }
 
 export class CanvasRowPainter {
-  private backgroundColor?: string
+  private backgroundColor?: CanvasPaintColor
   private backgroundStart = 0
   private backgroundEnd = 0
   private readonly cellColors: CanvasCellColors[] = []
   private readonly cells: RenderCell[] = []
   private colors: CanvasColorCache
   private textVisible = true
-  private currentAlpha = 1
-  private currentFill?: string
   private currentFont?: string
   private fonts: readonly string[] = []
   private readonly plainRows = new Map<number, PlainRowImage>()
   private glyphMetrics?: GlyphMetrics
 
   constructor(
-    private readonly context: PaintTarget,
+    private readonly target: RowDrawTarget,
     private font: TerminalFittedFont,
     private theme: CanonicalRendererTheme,
     private readonly ligatures?: LigatureFinder,
@@ -170,18 +171,19 @@ export class CanvasRowPainter {
       fontString(font, false, true),
       fontString(font, true, true),
     ]
-    // WebKit keeps a resolved face when the same font string is assigned after a font load.
-    if (fontResourcesChanged) this.context.font = '10px sans-serif'
-    this.context.font = this.fonts[0]!
-    this.context.textAlign = 'center'
-    this.context.textBaseline = 'alphabetic'
     this.invalidate()
-    const measureDocument = shareableMeasureDocument(this.context)
+    const context = this.target.context
+    if (!context) return
+    // WebKit keeps a resolved face when the same font string is assigned after a font load.
+    if (fontResourcesChanged) context.font = '10px sans-serif'
+    context.font = this.fonts[0]!
+    context.textAlign = 'center'
+    context.textBaseline = 'alphabetic'
+    const measureDocument = shareableMeasureDocument(context)
     if (fontResourcesChanged) {
       this.glyphMetrics = undefined
       if (measureDocument) sharedGlyphMetricsByDocument.delete(measureDocument)
     }
-    if (!this.context.measureText) return
     const key = `${this.fonts[0]}\0${this.fonts[1]}\0${font.deviceCellWidth}\0${font.charLeft}\0${font.deviceCharWidth}`
     if (key === this.glyphMetrics?.key) return
     const sharedKey = measureDocument ? `${key}\0${fontSetSignature(measureDocument)}` : undefined
@@ -197,7 +199,7 @@ export class CanvasRowPainter {
     let overhangRight = 0
     let blankSpaces = 0
     for (let code = 32; code <= 126; code += 1) {
-      const ink = this.context.measureText(String.fromCharCode(code))
+      const ink = context.measureText(String.fromCharCode(code))
       if (code === 32 && hasNoInk(ink)) blankSpaces = 1
       overhangLeft = Math.max(overhangLeft, Math.ceil(ink.actualBoundingBoxLeft - center))
       overhangRight = Math.max(
@@ -250,7 +252,7 @@ export class CanvasRowPainter {
       ? this.plainDamage(row, cursor, width, capturedPlainText)
       : undefined
     const text =
-      this.ligatures || this.context.glyph ? undefined : (damage?.text ?? capturedPlainText)
+      this.ligatures || this.target.stampedGlyphs ? undefined : (damage?.text ?? capturedPlainText)
     const plain = typeof text === 'string'
     if (!allowCellDamage) this.plainRows.delete(row.y)
     if (damage && damage.width === 0) return
@@ -271,31 +273,53 @@ export class CanvasRowPainter {
       row = { y: row.y, dirty: row.dirty, cells, logicalColumns: row.logicalColumns }
     }
     const y = row.y * this.font.deviceCellHeight
-    this.currentFill = undefined
     this.currentFont = this.fonts[0]
-    this.currentAlpha = 1
-    this.context.save()
     try {
-      this.context.beginPath()
-      this.context.rect(x, y, paintWidth, this.font.deviceCellHeight)
-      this.context.clip()
-      if (clearRow) this.context.clearRect(x, y, paintWidth, this.font.deviceCellHeight)
-      if (plain) {
-        this.paintPlain(text, cursor, row.y, damage?.first ?? 0, damage?.end ?? text.length)
-        return
-      }
-      this.paintBackgrounds(row, cursor, y)
-      if (this.ligatures) {
-        this.paintJoinedGlyphs(row, joinCursor, this.ligatures)
-        return
-      }
-      for (let index = 0; index < row.cells.length;) index += this.paintGlyph(row, index)
+      this.target.beginRowClip(x, y, paintWidth, this.font.deviceCellHeight)
+      this.paintClippedRow(row, cursor, x, y, paintWidth, clearRow, text, damage, joinCursor)
     } catch (cause) {
       this.invalidate()
       throw cause
-    } finally {
-      this.context.restore()
     }
+  }
+
+  private paintClippedRow(
+    row: RenderRow,
+    cursor: CursorState | undefined,
+    x: number,
+    y: number,
+    width: number,
+    clearRow: boolean,
+    text: string | null | undefined,
+    damage: { first: number; end: number } | undefined,
+    joinCursor: CursorState | undefined,
+  ): void {
+    let painted = false
+    try {
+      if (clearRow) this.target.clearRect(x, y, width, this.font.deviceCellHeight)
+      if (typeof text === 'string') {
+        this.paintPlain(text, cursor, row.y, damage?.first ?? 0, damage?.end ?? text.length)
+      } else {
+        this.paintStyledRow(row, cursor, y, joinCursor)
+      }
+      painted = true
+    } finally {
+      this.target.endRowClip(painted)
+    }
+  }
+
+  private paintStyledRow(
+    row: RenderRow,
+    cursor: CursorState | undefined,
+    y: number,
+    joinCursor: CursorState | undefined,
+  ): void {
+    this.paintBackgrounds(row, cursor, y)
+    if (this.ligatures) {
+      this.paintJoinedGlyphs(row, joinCursor, this.ligatures)
+      return
+    }
+    for (let index = 0; index < row.cells.length;) index += this.paintGlyph(row, index)
   }
 
   private plainDamage(
@@ -362,17 +386,26 @@ export class CanvasRowPainter {
       this.paintCursor(activeCursor, cursorColors, x, y)
     }
     this.flushBackground(y)
-    const foreground = this.colors.foreground(colors)
-    const cursorForeground = this.colors.foreground(cursorColors)
-    const deviceSpacing = this.font.deviceCellWidth - this.font.deviceCharWidth
-    const characterWidth = this.font.deviceCellWidth - deviceSpacing
+    const foreground = this.colors.paintForeground(colors)
+    const cursorForeground = this.colors.paintForeground(cursorColors)
+    const { deviceCellWidth, deviceCharWidth } = this.font
+    const characterWidth = deviceCellWidth - (deviceCellWidth - deviceCharWidth)
     const skipSpace = ((this.glyphMetrics?.blankSpaces ?? 0) & 1) !== 0
     for (let column = first; column < end; column += 1) {
       const glyph = text[column]!
       if (glyph === '\u0000' || (skipSpace && glyph === ' ')) continue
-      this.setFill(column === activeCursor?.x ? cursorForeground : foreground)
-      const x = column * this.font.deviceCellWidth + this.font.charLeft + characterWidth / 2
-      this.fillCellText(glyph, x, y + this.font.deviceBaseline, column, row, 1)
+      const color = column === activeCursor?.x ? cursorForeground : foreground
+      this.target.drawGlyph(
+        glyph,
+        column * deviceCellWidth,
+        y,
+        1,
+        0,
+        color,
+        1,
+        this.font,
+        characterWidth,
+      )
     }
   }
 
@@ -401,8 +434,8 @@ export class CanvasRowPainter {
       this.flushBackground(y)
       return
     }
-    const color = this.colors.css(colors.background)
-    if (this.backgroundColor !== color || this.backgroundEnd !== x) {
+    const color = this.colors.paint(colors.background)
+    if (this.backgroundColor?.css !== color.css || this.backgroundEnd !== x) {
       this.flushBackground(y)
       this.backgroundColor = color
       this.backgroundStart = x
@@ -412,12 +445,12 @@ export class CanvasRowPainter {
 
   private flushBackground(y: number): void {
     if (this.backgroundColor === undefined) return
-    this.setFill(this.backgroundColor)
-    this.context.fillRect(
+    this.target.fillRect(
       this.backgroundStart,
       y,
       this.backgroundEnd - this.backgroundStart,
       this.font.deviceCellHeight,
+      this.backgroundColor,
     )
     this.backgroundColor = undefined
   }
@@ -427,13 +460,13 @@ export class CanvasRowPainter {
     if (!this.textVisible && style?.blink) return
     if (!style || (!style.overline && !style.strikethrough && style.underline <= 0)) return
     this.flushBackground(y)
-    this.setFill(this.colors.foreground(colors))
-    if (style.overline) this.context.fillRect(x, y + 1, this.font.deviceCellWidth, 1)
+    const color = this.colors.paintForeground(colors)
+    if (style.overline) this.target.fillRect(x, y + 1, this.font.deviceCellWidth, 1, color)
     if (style.strikethrough) {
       const offset = Math.floor(this.font.deviceCellHeight * 0.52)
-      this.context.fillRect(x, y + offset, this.font.deviceCellWidth, 1)
+      this.target.fillRect(x, y + offset, this.font.deviceCellWidth, 1, color)
     }
-    drawUnderline(this.context, style.underline, x, y, this.font, this.pixelDecorations)
+    this.paintUnderline(style.underline, x, y, color)
   }
 
   private paintCursor(
@@ -444,19 +477,29 @@ export class CanvasRowPainter {
   ): void {
     if (!cursor || cursor.style === 'block') return
     this.flushBackground(y)
-    this.setFill(this.colors.foreground(colors))
+    const color = this.colors.paintForeground(colors)
     if (cursor.style === 'bar') {
       const width = Math.max(1, Math.floor(this.font.deviceCellWidth * 0.15))
-      this.context.fillRect(x, y, width, this.font.deviceCellHeight)
+      this.target.fillRect(x, y, width, this.font.deviceCellHeight, color)
       return
     }
     if (cursor.style === 'underline') {
       const height = Math.max(1, Math.floor(this.font.deviceCellHeight * 0.16))
       const lower = y + this.font.deviceCellHeight - height
-      this.context.fillRect(x, lower, this.font.deviceCellWidth, height)
+      this.target.fillRect(x, lower, this.font.deviceCellWidth, height, color)
       return
     }
-    drawOutlineCursor(this.context, x, y, this.font)
+    const { deviceCellWidth, deviceCellHeight } = this.font
+    const thickness = Math.max(1, Math.floor(Math.min(deviceCellWidth, deviceCellHeight) * 0.08))
+    const inset = thickness / 2
+    this.target.strokeRect(
+      x + inset,
+      y + inset,
+      deviceCellWidth - thickness,
+      deviceCellHeight - thickness,
+      thickness,
+      color,
+    )
   }
 
   private paintJoinedGlyphs(
@@ -497,178 +540,60 @@ export class CanvasRowPainter {
     if (joined === undefined && span === 1 && cell.text === ' ' && this.spaceIsBlank(style))
       return span
     const text = joined ?? cell.text
-    const deviceSpacing = this.font.deviceCellWidth - this.font.deviceCharWidth
-    const characterWidth = this.font.deviceCellWidth * span - deviceSpacing
-    const x = cell.x * this.font.deviceCellWidth + this.font.charLeft + characterWidth / 2
-    const y = row.y * this.font.deviceCellHeight + this.font.deviceBaseline
-    this.setFont(this.fonts[style]!)
-    this.setFill(this.colors.foreground(this.cellColors[index]!))
-    this.setAlpha(cell.style?.faint ? 0.5 : 1)
-    if (this.context.glyph) {
-      const colors = this.cellColors[index]!
-      const foreground =
-        this.theme.minimumContrast > 1
-          ? contrastAdjustedColor(colors.foreground, colors.background, this.theme.minimumContrast)
-          : colors.foreground
-      this.context.glyph(
-        {
-          cellSpan: span,
-          foreground,
-          italic: cell.style?.italic ?? false,
-          text,
-          weight: cell.style?.bold ? 'bold' : 'normal',
-        },
-        cell.x * this.font.deviceCellWidth,
-        row.y * this.font.deviceCellHeight,
-      )
-    } else {
-      this.fillCellText(text, x, y, cell.x, row.y, span)
-    }
+    if (!this.target.stampedGlyphs) this.setFont(this.fonts[style]!)
+    const { deviceCellWidth, deviceCharWidth } = this.font
+    const characterWidth = deviceCellWidth * span - (deviceCellWidth - deviceCharWidth)
+    this.target.drawGlyph(
+      text,
+      cell.x * this.font.deviceCellWidth,
+      row.y * this.font.deviceCellHeight,
+      span,
+      style,
+      this.colors.paintForeground(this.cellColors[index]!),
+      cell.style?.faint ? 0.5 : 1,
+      this.font,
+      characterWidth,
+    )
     return span
   }
 
   private spaceIsBlank(style: number): boolean {
     const metrics = this.glyphMetrics
-    if (!metrics || !this.context.measureText) return false
+    const context = this.target.context
+    if (!metrics || !context) return false
     const mask = 1 << style
     if ((metrics.measuredSpaces & mask) === 0) {
       this.setFont(this.fonts[style]!)
-      if (hasNoInk(this.context.measureText(' '))) metrics.blankSpaces |= mask
+      if (hasNoInk(context.measureText(' '))) metrics.blankSpaces |= mask
       metrics.measuredSpaces |= mask
     }
     return (metrics.blankSpaces & mask) !== 0
   }
 
-  private fillCellText(
-    text: string,
-    x: number,
-    y: number,
-    column: number,
-    row: number,
-    span: number,
-  ): void {
-    if (this.font.settings.lineHeight >= 1) {
-      this.context.fillText(text, x, y)
-      return
-    }
-    this.context.save()
-    try {
-      this.context.beginPath()
-      this.context.rect(
-        column * this.font.deviceCellWidth,
-        row * this.font.deviceCellHeight,
-        span * this.font.deviceCellWidth,
-        this.font.deviceCellHeight,
-      )
-      this.context.clip()
-      this.context.fillText(text, x, y)
-    } finally {
-      this.context.restore()
-    }
-  }
-
-  private setAlpha(value: number): void {
-    if (this.currentAlpha === value) return
-    this.context.globalAlpha = value
-    this.currentAlpha = value
-  }
-
-  private setFill(value: string): void {
-    if (this.currentFill === value) return
-    this.context.fillStyle = value
-    this.currentFill = value
-  }
-
   private setFont(value: string): void {
-    if (this.currentFont === value) return
-    this.context.font = value
+    const context = this.target.context
+    if (!context || this.currentFont === value) return
+    context.font = value
     this.currentFont = value
   }
-}
 
-function drawUnderline(
-  context: PaintTarget,
-  style: number,
-  x: number,
-  y: number,
-  font: TerminalFittedFont,
-  pixelDecorations: boolean,
-): void {
-  if (style <= 0) return
-  const lower = y + font.deviceCellHeight - 2
-  if (style === 1) {
-    context.fillRect(x, lower, font.deviceCellWidth, 1)
-    return
-  }
-  if (style === 2) {
-    context.fillRect(x, lower, font.deviceCellWidth, 1)
-    context.fillRect(x, lower - 3, font.deviceCellWidth, 1)
-    return
-  }
-  if (style === 3 && pixelDecorations) {
-    const width = font.deviceCellWidth
-    for (let offset = 0; offset < width; offset += 2) {
-      context.fillRect(x + offset, lower - 1 - ((offset / 2) % 2), Math.min(2, width - offset), 1)
+  private paintUnderline(style: number, x: number, y: number, color: CanvasPaintColor): void {
+    if (style <= 0) return
+    const width = this.font.deviceCellWidth
+    const lower = y + this.font.deviceCellHeight - 2
+    if (style <= 2) {
+      this.target.fillRect(x, lower, width, 1, color)
+      if (style === 2) this.target.fillRect(x, lower - 3, width, 1, color)
+      return
     }
-    return
+    if (style === 3 && this.pixelDecorations) {
+      fillSteppedUnderline(this.target, x, lower, width, color)
+      return
+    }
+    if (style === 3) {
+      this.target.strokeUnderline('wavy', x, lower, width, color)
+      return
+    }
+    this.target.strokeUnderline(style === 4 ? 'dotted' : 'dashed', x, lower, width, color)
   }
-  if (style === 3) {
-    drawWavyUnderline(context, x, lower, font.deviceCellWidth)
-    return
-  }
-  drawPatternUnderline(context, x, lower, font.deviceCellWidth, style === 4)
-}
-
-function drawWavyUnderline(context: PaintTarget, x: number, y: number, width: number): void {
-  context.beginPath()
-  for (let offset = 0; offset < width; offset += 1) {
-    const targetY = y - 1 + Math.sin(offset * (Math.PI / 2))
-    if (offset === 0) context.moveTo(x, targetY)
-    if (offset > 0) context.lineTo(x + offset, targetY)
-  }
-  context.lineWidth = 1
-  context.strokeStyle = context.fillStyle
-  context.stroke()
-}
-
-function drawPatternUnderline(
-  context: PaintTarget,
-  x: number,
-  y: number,
-  width: number,
-  dotted: boolean,
-): void {
-  context.save()
-  try {
-    context.beginPath()
-    context.setLineDash(dotted ? [2, 2] : [5, 3])
-    context.moveTo(x, y + 0.5)
-    context.lineTo(x + width, y + 0.5)
-    context.lineWidth = 1
-    context.strokeStyle = context.fillStyle
-    context.stroke()
-  } finally {
-    context.restore()
-  }
-}
-
-function drawOutlineCursor(
-  context: PaintTarget,
-  x: number,
-  y: number,
-  font: TerminalFittedFont,
-): void {
-  const thickness = Math.max(
-    1,
-    Math.floor(Math.min(font.deviceCellWidth, font.deviceCellHeight) * 0.08),
-  )
-  context.strokeStyle = context.fillStyle
-  context.lineWidth = thickness
-  const inset = thickness / 2
-  context.strokeRect(
-    x + inset,
-    y + inset,
-    font.deviceCellWidth - thickness,
-    font.deviceCellHeight - thickness,
-  )
 }

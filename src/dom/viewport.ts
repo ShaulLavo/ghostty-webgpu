@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from '../render/canvas/canvas2d-draw-target.js'
 import type { RenderCell, RenderRow, TerminalScrollbar } from '../core/types.js'
 import { CanvasRowPainter } from '../render/canvas/painter.js'
 import { canonicalRendererTheme } from '../render/shared/config.js'
@@ -108,7 +109,11 @@ export function paintTerminalViewport(
   // WebKit resolves generic fonts against the document only for a connected canvas.
   host.append(canvas)
   try {
-    const painter = new CanvasRowPainter(context, saved.font, canonicalRendererTheme(saved.theme))
+    const painter = new CanvasRowPainter(
+      new Canvas2dDrawTarget(context),
+      saved.font,
+      canonicalRendererTheme(saved.theme),
+    )
     painter.resetContext(saved.font)
     const cursor = renderCursorState(saved.cursor, true)
     const rows = saved.rows.map((row, y) => unpackRow(row, y, saved.columns))
