@@ -10,9 +10,3 @@
 The workflow uses the repository's GitHub token. Publishing to npm requires separate credentials and is optional. No package is published by a pull request.
 
 `bun run pack:release` packs existing build output without rebuilding it. `bun run test:package:built` validates the manifest and checks the same three tarballs without repacking. To repeat the production npm configuration check, run `NODE_ENV=production npm_config_omit=dev bun run test:package:built`.
-
-## Native config resolver
-
-The checked-in native resolver is classified by `bun run verify:config-resolver-state --state either`. In `bootstrap` state, the browser terminal is ready to distribute and native resolver helpers still need assembly. The existing config-resolver artifact workflow builds all four native targets and checks a release candidate before host distribution. In `assembled` state, CI checks the host entry from the same tarball.
-
-Preserve the pinned Ghostty source and native proof contracts. A source-only tarball supports the browser terminal, worker, and wasm exports. See [config resolver](config-resolver.md) for the host API and artifact requirements.

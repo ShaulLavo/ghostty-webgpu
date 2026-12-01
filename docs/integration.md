@@ -126,6 +126,6 @@ A program in the terminal can ask to write the clipboard with OSC 52. The termin
 
 ## Verification
 
-`bun run build` builds the browser distribution without native resolver assembly.
+`bun run build` builds the browser distribution.
 `bun run test:package` checks a clean packed install, including browser imports, types, bundling,
 WASM, and displayed Canvas2D output. `bun run verify` runs the browser verification path.

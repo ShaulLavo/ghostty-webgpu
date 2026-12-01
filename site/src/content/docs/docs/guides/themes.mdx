@@ -1,6 +1,6 @@
 ---
-title: Themes & Ghostty config
-description: Apply RGB terminal themes, enforce minimum contrast, control background opacity, and resolve host Ghostty configs.
+title: Themes
+description: Apply RGB terminal themes, enforce minimum contrast, and control background opacity.
 ---
 
 import { Aside, Code } from '@astrojs/starlight/components'
@@ -17,10 +17,6 @@ import sample from '../../../../examples/theme.ts?raw'
     <li>How to batch theme, font, cursor, and opacity changes into one atomic repaint</li>
     <li>
       How <code>backgroundOpacity</code> interacts with explicit SGR cell backgrounds
-    </li>
-    <li>
-      How to load a user's local Ghostty configuration file on the server with{' '}
-      <code>ghostty-webgpu/config-resolver</code>
     </li>
   </ul>
 </div>
@@ -51,21 +47,6 @@ The root `.ghostty-webgpu` element paints the default theme background across th
 - Set `backgroundOpacity: 0` if your page paints its own surface behind the terminal.
 - Cells with an explicit SGR background color stay opaque so TUI panels and status bars remain readable.
 
-## Resolve a host Ghostty config
-
-`ghostty-webgpu/config-resolver` runs in Node or Bun and invokes a native helper binary on macOS (`darwin-arm64`, `darwin-x64`) and Linux (`linux-arm64`, `linux-x64`) to parse a user's Ghostty config file into a structured appearance object (including `surface.backgroundOpacity` and light/dark profiles).
-
-Keep `ghostty-webgpu/config-resolver` strictly on the server and send only the resolved appearance JSON to the browser client.
-
-<details class="deep-dive">
-  <summary>Native helper packaging and bootstrap checkouts</summary>
-  <div class="deep-dive__body">
-
-Source checkouts carry only the bootstrap manifest until the platform helper binaries are assembled. The browser terminal does not depend on `ghostty-webgpu/config-resolver` and runs independently without it. See the [config resolver guide](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/config-resolver.md) and [Config resolver API](https://ghostty.shaulavo.dev/docs/reference/config-api/) for setup and manifest verification.
-
-  </div>
-</details>
-
 <div class='recap-card'>
   <p class='recap-card__title'>Recap</p>
   <ul>
@@ -76,10 +57,6 @@ Source checkouts carry only the bootstrap manifest until the platform helper bin
     <li>
       Use <code>setAppearance()</code> to apply theme, font, cursor, and{' '}
       <code>backgroundOpacity</code> changes in a single repaint.
-    </li>
-    <li>
-      Run <code>ghostty-webgpu/config-resolver</code> on the server only and forward the resolved
-      JSON to the browser.
     </li>
   </ul>
 </div>

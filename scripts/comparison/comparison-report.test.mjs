@@ -5,7 +5,7 @@ import { ComparisonTracing } from '../../bench/comparison-tracing.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import {
   droppedFrames,
   markdown,
@@ -29,33 +29,6 @@ import {
   qualifyScreen,
   synchronousWrite,
 } from '../../bench/comparison-protocol.ts'
-
-test('native resolver provenance excludes package metadata and matches its build source', () => {
-  const buildBytes = readFileSync(new URL('../config-resolver-native/build.zig', import.meta.url))
-  const inputBytes = readFileSync(
-    new URL('../config-resolver-native/native-inputs.json', import.meta.url),
-  )
-  const inputs = JSON.parse(inputBytes)
-  const nativeRoot = new URL('../../native/config-resolver/', import.meta.url)
-  const markerName = existsSync(new URL('bootstrap.json', nativeRoot))
-    ? 'bootstrap.json'
-    : 'manifest.json'
-  const marker = JSON.parse(readFileSync(new URL(markerName, nativeRoot)))
-  assert.equal(
-    inputs.ownedFiles.some((file) => file.path === 'package.json'),
-    false,
-  )
-  assert.deepEqual(
-    inputs.ownedFiles.find((file) => file.path === 'scripts/config-resolver-native/build.zig'),
-    {
-      path: 'scripts/config-resolver-native/build.zig',
-      mode: '100644',
-      bytes: buildBytes.length,
-      sha256: createHash('sha256').update(buildBytes).digest('hex'),
-    },
-  )
-  assert.equal(marker.nativeInputsTreeSha256, createHash('sha256').update(inputBytes).digest('hex'))
-})
 
 test('median averages the middle pair and p95 uses nearest rank', () => {
   assert.equal(quantile([4, 1, 3, 2], 0.5), 2.5)

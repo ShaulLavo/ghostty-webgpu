@@ -42,7 +42,7 @@ For array construction: combine arrays with `concat` and use fresh array results
 
 - `README.md` ships in the npm package. Use absolute HTTPS links and image URLs in it.
 - Never hand-edit `docs/benchmarks.md` or the overview table between `## Performance` and `### Correctness`. Change `docs/benchmarks/mac-m1-2026-10-10/scores.json` or `report.mjs`, run `node docs/benchmarks/mac-m1-2026-10-10/report.mjs`, then `bun run format:check`.
-- Keep the paths in `docs/benchmarks/mac-m1-2026-10-*/`, `docs/correctness-results.json`, and `docs/config-resolver-feasibility.*`. Tests and CI read them.
+- Keep the paths in `docs/benchmarks/mac-m1-2026-10-*/` and `docs/correctness-results.json`. Tests and CI read them.
 - Put tutorial code in `site/src/examples/`. The docs checker rejects handwritten `ts` fences in `site/src/content/docs/`.
 - After a docs change, run `bun run --cwd site docs:check`, `bun run format:check`.
 

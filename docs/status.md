@@ -13,7 +13,6 @@ ghostty-webgpu is pre-1.0 and experimental. The facts below are true at package 
 - `ghostty-webgpu` runs in the browser and exports `Terminal`, `TerminalSession`, `GhosttyTerminal`, and `GhosttyRuntime`.
 - `ghostty-webgpu/core` exports only the headless runtime, terminal, and session classes. Its runtime module graph contains no DOM or renderer modules.
 - `ghostty-webgpu/worker` runs in the browser and puts the emulator and GPU renderer in a dedicated worker.
-- `ghostty-webgpu/config-resolver` runs in Node and Bun only. It reads the user's Ghostty config, so keep it out of client bundles.
 
 `GhosttyRuntime` and `GhosttyTerminal` use no DOM globals. The core tests run under plain Node (`bun run test:unit`). `package.json` declares `engines.node` as `>=20`, and the Node-run scripts (`node --test` and the benchmark verifier) use that range.
 
@@ -36,7 +35,6 @@ WebGPU needs a secure context and a hardware adapter. Without one, the terminal 
 - Search and image protocols: not built.
 - Ligatures: opt-in `ligatures` option; see [optional ligatures](api.md#optional-ligatures).
 - VT conformance: 167 of 169 selected cases pass. Full conformance is not claimed. See [correctness](correctness.md).
-- Config resolver: the source checkout holds only `native/config-resolver/bootstrap.json`. Native binaries exist only in assembled host distributions. See [config resolver](config-resolver.md).
 
 ## Evidence limits
 
