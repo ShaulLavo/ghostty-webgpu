@@ -23,7 +23,7 @@ const stages = [
     'canvas-theme-cache',
     'canvas/theme-cache',
     1,
-    '6b84137d0b0c083257806bf61c94b0aae0de816e3877f1313615e8822b711163',
+    'cc59833014180a8ce93e8d8e17cba4bbe22b01b782dd8d5554f547311ad2725f',
   ],
   [
     'canvas-zwj',
@@ -35,7 +35,7 @@ const stages = [
     'pixels',
     'pixels/pixels',
     17,
-    'bd9d33a50d360fe1f7e37e6d24fe7c6898c72354774d17f7ae44319c434f7be7',
+    '34f73c9b67475fe96f966175c764f7b1802f26a040e6b80bd539f9edf4693950',
   ],
   [
     'glyph-constraints',
