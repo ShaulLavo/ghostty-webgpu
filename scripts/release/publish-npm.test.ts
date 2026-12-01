@@ -1,8 +1,13 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { publishReleasePackages, type PublishedPackageInfo } from './publish-npm'
+import {
+  publishReleasePackages,
+  resolveLocalTagCommit,
+  type PublishedPackageInfo,
+} from './publish-npm'
 
 const headCommit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const olderCommit = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
@@ -35,6 +40,19 @@ function parseChangesetsActionMarkers(
   return matched
 }
 
+type Event =
+  | {
+      readonly kind: 'run'
+      readonly command: string
+      readonly args: string[]
+      readonly cwd: string
+    }
+  | { readonly kind: 'log'; readonly line: string }
+
+function normalizeTarballArg(arg: string): string {
+  return arg.replace(/ghostty-npm-pack-[^/]+/, 'ghostty-npm-pack-TMP')
+}
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'ghostty-publish-test-'))
   for (const entry of fixturePackages) {
@@ -50,8 +68,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-test('publishes root and workspace packages with exact args, cwds, and Changesets-safe markers', async () => {
-  const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = []
+test('publishes root and workspace packages with exact args, cwds, and ordered markers', async () => {
+  const events: Event[] = []
   const logs: string[] = []
   const workspacePackages = new Set([
     '@ghostty-webgpu/line-editor',
@@ -66,71 +84,124 @@ test('publishes root and workspace packages with exact args, cwds, and Changeset
       spec === '@ghostty-webgpu/line-editor@0.0.4' ? { commit: olderCommit } : null,
     tagCommit: () => null,
     remoteTagCommit: () => null,
+    hasGithubRelease: async () => false,
     run: (command, args, cwd) => {
-      calls.push({ command, args: Array.from(args), cwd })
+      events.push({ kind: 'run', command, args: Array.from(args, normalizeTarballArg), cwd })
     },
-    log: (line) => logs.push(line),
+    log: (line) => {
+      logs.push(line)
+      events.push({ kind: 'log', line })
+    },
   })
 
-  expect(calls.slice(0, 4)).toEqual([
-    { command: 'bun', args: ['run', 'build'], cwd: root },
-    { command: 'bun', args: ['run', 'build'], cwd: join(root, 'packages/line-editor') },
-    { command: 'bun', args: ['run', 'build'], cwd: join(root, 'packages/shader-abi') },
-    { command: 'bun', args: ['run', 'build'], cwd: join(root, 'packages/shaders') },
+  const packTmp = join(tmpdir(), 'ghostty-npm-pack-TMP')
+  expect(events).toEqual([
+    { kind: 'run', command: 'bun', args: ['run', 'build'], cwd: root },
+    {
+      kind: 'run',
+      command: 'bun',
+      args: ['run', 'build'],
+      cwd: join(root, 'packages/line-editor'),
+    },
+    { kind: 'run', command: 'bun', args: ['run', 'build'], cwd: join(root, 'packages/shader-abi') },
+    { kind: 'run', command: 'bun', args: ['run', 'build'], cwd: join(root, 'packages/shaders') },
+    {
+      kind: 'run',
+      command: 'bun',
+      args: ['pm', 'pack', '--ignore-scripts', '--filename', join(packTmp, 'ghostty-webgpu.tgz')],
+      cwd: root,
+    },
+    {
+      kind: 'run',
+      command: 'npm',
+      args: ['publish', join(packTmp, 'ghostty-webgpu.tgz'), '--access', 'public', '--provenance'],
+      cwd: root,
+    },
+    { kind: 'run', command: 'git', args: ['tag', 'ghostty-webgpu@0.3.37'], cwd: root },
+    {
+      kind: 'run',
+      command: 'git',
+      args: ['push', 'origin', 'refs/tags/ghostty-webgpu@0.3.37'],
+      cwd: root,
+    },
+    { kind: 'log', line: 'Published root release: ghostty-webgpu@0.3.37' },
+    {
+      kind: 'log',
+      line: '@ghostty-webgpu/line-editor@0.0.4 is already published on npm; skipping.',
+    },
+    {
+      kind: 'run',
+      command: 'bun',
+      args: [
+        'pm',
+        'pack',
+        '--ignore-scripts',
+        '--filename',
+        join(packTmp, 'ghostty-webgpu-shader-abi.tgz'),
+      ],
+      cwd: join(root, 'packages/shader-abi'),
+    },
+    {
+      kind: 'run',
+      command: 'npm',
+      args: [
+        'publish',
+        join(packTmp, 'ghostty-webgpu-shader-abi.tgz'),
+        '--access',
+        'public',
+        '--provenance',
+      ],
+      cwd: root,
+    },
+    { kind: 'run', command: 'git', args: ['tag', '@ghostty-webgpu/shader-abi@0.0.1'], cwd: root },
+    { kind: 'log', line: 'New tag: @ghostty-webgpu/shader-abi@0.0.1' },
+    {
+      kind: 'run',
+      command: 'bun',
+      args: [
+        'pm',
+        'pack',
+        '--ignore-scripts',
+        '--filename',
+        join(packTmp, 'ghostty-webgpu-shaders.tgz'),
+      ],
+      cwd: join(root, 'packages/shaders'),
+    },
+    {
+      kind: 'run',
+      command: 'npm',
+      args: [
+        'publish',
+        join(packTmp, 'ghostty-webgpu-shaders.tgz'),
+        '--access',
+        'public',
+        '--provenance',
+      ],
+      cwd: root,
+    },
+    { kind: 'run', command: 'git', args: ['tag', '@ghostty-webgpu/shaders@0.0.4'], cwd: root },
+    { kind: 'log', line: 'New tag: @ghostty-webgpu/shaders@0.0.4' },
   ])
 
-  const publishCalls = calls.slice(4)
-  expect(publishCalls.map(({ command, args, cwd }) => ({ command, head: args[0], cwd }))).toEqual([
-    { command: 'bun', head: 'pm', cwd: root },
-    { command: 'npm', head: 'publish', cwd: root },
-    { command: 'git', head: 'tag', cwd: root },
-    { command: 'git', head: 'push', cwd: root },
-    { command: 'bun', head: 'pm', cwd: join(root, 'packages/shader-abi') },
-    { command: 'npm', head: 'publish', cwd: root },
-    { command: 'git', head: 'tag', cwd: root },
-    { command: 'bun', head: 'pm', cwd: join(root, 'packages/shaders') },
-    { command: 'npm', head: 'publish', cwd: root },
-    { command: 'git', head: 'tag', cwd: root },
-  ])
-  expect(publishCalls[0]?.args.slice(0, 4)).toEqual([
-    'pm',
-    'pack',
-    '--ignore-scripts',
-    '--filename',
-  ])
-  expect(publishCalls[0]?.args[4]).toMatch(/ghostty-webgpu\.tgz$/)
-  expect(publishCalls[1]?.args).toEqual([
-    'publish',
-    publishCalls[0]?.args[4],
-    '--access',
-    'public',
-    '--provenance',
-  ])
-  expect(publishCalls[2]?.args).toEqual(['tag', 'ghostty-webgpu@0.3.37'])
-  expect(publishCalls[3]?.args).toEqual(['push', 'origin', 'refs/tags/ghostty-webgpu@0.3.37'])
-  expect(publishCalls[6]?.args).toEqual(['tag', '@ghostty-webgpu/shader-abi@0.0.1'])
-  expect(publishCalls[9]?.args).toEqual(['tag', '@ghostty-webgpu/shaders@0.0.4'])
-
-  expect(logs).toEqual([
-    'Published root release: ghostty-webgpu@0.3.37',
-    '@ghostty-webgpu/line-editor@0.0.4 is already published on npm; skipping.',
-    'New tag: @ghostty-webgpu/shader-abi@0.0.1',
-    'New tag: @ghostty-webgpu/shaders@0.0.4',
-  ])
   expect(parseChangesetsActionMarkers(logs, workspacePackages)).toEqual([
     '@ghostty-webgpu/shader-abi@0.0.1',
     '@ghostty-webgpu/shaders@0.0.4',
   ])
 })
 
-test('recovers tag and marker on rerun when tagging fails after npm accepts a package', async () => {
+test('recovers tag and missing GitHub Release on rerun after npm accepts a package', async () => {
+  await writeFile(
+    join(root, 'packages/shaders/CHANGELOG.md'),
+    '# @ghostty-webgpu/shaders\n\n## 0.0.4\n',
+  )
   const published = new Map<string, PublishedPackageInfo>([
     ['ghostty-webgpu@0.3.37', { commit: olderCommit }],
     ['@ghostty-webgpu/line-editor@0.0.4', { commit: olderCommit }],
-    ['@ghostty-webgpu/shaders@0.0.4', { commit: olderCommit }],
+    ['@ghostty-webgpu/shader-abi@0.0.1', { commit: olderCommit }],
   ])
   const localTags = new Map<string, string>()
   const remoteTags = new Map<string, string>()
+  const githubReleases = new Set<string>()
   let failTagOnce = true
 
   await expect(
@@ -140,9 +211,10 @@ test('recovers tag and marker on rerun when tagging fails after npm accepts a pa
       lookupPublished: async (spec) => published.get(spec) ?? null,
       tagCommit: (tag) => localTags.get(tag) ?? null,
       remoteTagCommit: (tag) => remoteTags.get(tag) ?? null,
+      hasGithubRelease: async (tag) => githubReleases.has(tag),
       run: (command, args) => {
         if (command === 'npm' && args[0] === 'publish') {
-          published.set('@ghostty-webgpu/shader-abi@0.0.1', { commit: headCommit })
+          published.set('@ghostty-webgpu/shaders@0.0.4', { commit: headCommit })
         }
         if (command === 'git' && args[0] === 'tag' && failTagOnce) {
           failTagOnce = false
@@ -153,45 +225,63 @@ test('recovers tag and marker on rerun when tagging fails after npm accepts a pa
     }),
   ).rejects.toThrow('git tag lock failed')
 
-  const retryCommands: string[] = []
-  const retryLogs: string[] = []
+  // First rerun: remote tag is missing -> creates local tag and emits New tag marker without republishing.
+  const tagRecoveryCommands: string[] = []
+  const tagRecoveryLogs: string[] = []
   await publishReleasePackages({
     root,
     headCommit: () => headCommit,
     lookupPublished: async (spec) => published.get(spec) ?? null,
     tagCommit: (tag) => localTags.get(tag) ?? null,
     remoteTagCommit: (tag) => remoteTags.get(tag) ?? null,
+    hasGithubRelease: async (tag) => githubReleases.has(tag),
     run: (command, args) => {
-      retryCommands.push(`${command} ${args.join(' ')}`)
+      tagRecoveryCommands.push(`${command} ${args.join(' ')}`)
       if (command === 'git' && args[0] === 'tag' && args[1]) {
         localTags.set(args[1], headCommit)
       }
     },
-    log: (line) => retryLogs.push(line),
+    log: (line) => tagRecoveryLogs.push(line),
   })
+  expect(tagRecoveryCommands.some((entry) => entry.startsWith('npm publish'))).toBe(false)
+  expect(tagRecoveryCommands).toContain('git tag @ghostty-webgpu/shaders@0.0.4')
+  expect(tagRecoveryLogs).toContain('New tag: @ghostty-webgpu/shaders@0.0.4')
 
-  expect(retryCommands.some((entry) => entry.startsWith('npm publish'))).toBe(false)
-  expect(retryCommands).toContain('git tag @ghostty-webgpu/shader-abi@0.0.1')
-  expect(retryLogs).toContain('New tag: @ghostty-webgpu/shader-abi@0.0.1')
-
-  remoteTags.set('@ghostty-webgpu/shader-abi@0.0.1', headCommit)
-  const thirdLogs: string[] = []
+  // Second rerun: remote tag exists at headCommit, but GitHub Release creation failed -> still re-emits marker.
+  remoteTags.set('@ghostty-webgpu/shaders@0.0.4', headCommit)
+  const releaseRecoveryLogs: string[] = []
   await publishReleasePackages({
     root,
     headCommit: () => headCommit,
     lookupPublished: async (spec) => published.get(spec) ?? null,
     tagCommit: (tag) => localTags.get(tag) ?? null,
     remoteTagCommit: (tag) => remoteTags.get(tag) ?? null,
+    hasGithubRelease: async (tag) => githubReleases.has(tag),
     run: () => {},
-    log: (line) => thirdLogs.push(line),
+    log: (line) => releaseRecoveryLogs.push(line),
   })
-  expect(thirdLogs).toContain(
-    `@ghostty-webgpu/shader-abi@0.0.1 is already published and tagged at ${headCommit}; skipping.`,
+  expect(releaseRecoveryLogs).toContain('New tag: @ghostty-webgpu/shaders@0.0.4')
+
+  // Third rerun: GitHub Release also exists -> skips cleanly.
+  githubReleases.add('@ghostty-webgpu/shaders@0.0.4')
+  const finalLogs: string[] = []
+  await publishReleasePackages({
+    root,
+    headCommit: () => headCommit,
+    lookupPublished: async (spec) => published.get(spec) ?? null,
+    tagCommit: (tag) => localTags.get(tag) ?? null,
+    remoteTagCommit: (tag) => remoteTags.get(tag) ?? null,
+    hasGithubRelease: async (tag) => githubReleases.has(tag),
+    run: () => {},
+    log: (line) => finalLogs.push(line),
+  })
+  expect(finalLogs).toContain(
+    `@ghostty-webgpu/shaders@0.0.4 is already published and tagged at ${headCommit}; skipping.`,
   )
-  expect(thirdLogs).not.toContain('New tag: @ghostty-webgpu/shader-abi@0.0.1')
+  expect(finalLogs).not.toContain('New tag: @ghostty-webgpu/shaders@0.0.4')
 })
 
-test('fails before publishing when an existing tag points to another commit and reuses a matching tag', async () => {
+test('fails before publishing on tag commit mismatch or non-commit tag collision, and reuses matching tag', async () => {
   const mismatchCalls: string[] = []
   await expect(
     publishReleasePackages({
@@ -221,6 +311,38 @@ test('fails before publishing when an existing tag points to another commit and 
     }),
   ).rejects.toThrow(`Existing remote tag @ghostty-webgpu/shader-abi@0.0.1 points to ${olderCommit}`)
   expect(remoteMismatchCalls.some((entry) => entry.startsWith('npm publish'))).toBe(false)
+
+  // Real git repo test: a local tag pointing to a blob must fail before npm publish instead of returning null.
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  execFileSync('git', ['add', 'package.json', 'packages'], { cwd: root })
+  execFileSync(
+    'git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'init'],
+    { cwd: root },
+  )
+  const blobSha = execFileSync('git', ['hash-object', '-w', 'package.json'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).trim()
+  execFileSync('git', ['update-ref', 'refs/tags/@ghostty-webgpu/shader-abi@0.0.1', blobSha], {
+    cwd: root,
+  })
+  expect(resolveLocalTagCommit('@ghostty-webgpu/shaders@0.0.4', root)).toBeNull()
+
+  const blobCalls: string[] = []
+  await expect(
+    publishReleasePackages({
+      root,
+      lookupPublished: async (spec) =>
+        spec === '@ghostty-webgpu/shader-abi@0.0.1' ? null : { commit: olderCommit },
+      remoteTagCommit: () => null,
+      run: (command, args) => blobCalls.push(`${command} ${args[0]}`),
+      log: () => {},
+    }),
+  ).rejects.toThrow(
+    'Existing local tag @ghostty-webgpu/shader-abi@0.0.1 does not point to a commit',
+  )
+  expect(blobCalls.some((entry) => entry.startsWith('npm publish'))).toBe(false)
 
   const matchingCalls: string[] = []
   const matchingLogs: string[] = []

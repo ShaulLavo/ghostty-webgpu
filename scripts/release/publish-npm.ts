@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +16,7 @@ export interface PublishDependencies {
   readonly lookupPublished?: (spec: string) => Promise<PublishedPackageInfo | null>
   readonly tagCommit?: (tag: string, cwd: string) => string | null
   readonly remoteTagCommit?: (tag: string, cwd: string) => string | null
+  readonly hasGithubRelease?: (tag: string) => Promise<boolean>
   readonly log?: (line: string) => void
 }
 
@@ -106,21 +107,32 @@ async function defaultLookupPublished(spec: string): Promise<PublishedPackageInf
   return { commit: null }
 }
 
-function defaultTagCommit(tag: string, cwd: string): string | null {
+function localRefExists(ref: string, cwd: string): boolean {
   try {
-    const sha = execFileSync(
-      'git',
-      ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`],
-      {
-        cwd,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      },
-    ).trim()
-    return commitShaPattern.test(sha) ? sha : null
+    execFileSync('git', ['show-ref', '--verify', '--quiet', ref], {
+      cwd,
+      stdio: 'ignore',
+    })
+    return true
   } catch {
-    return null
+    return false
   }
+}
+
+export function resolveLocalTagCommit(tag: string, cwd: string): string | null {
+  const ref = `refs/tags/${tag}`
+  if (!localRefExists(ref, cwd)) return null
+  try {
+    const sha = execFileSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    if (commitShaPattern.test(sha)) return sha
+  } catch {
+    // Fall through to report the non-commit ref collision before publishing.
+  }
+  throw new Error(`Existing local tag ${tag} does not point to a commit`)
 }
 
 function defaultRemoteTagCommit(tag: string, cwd: string): string | null {
@@ -142,6 +154,41 @@ function defaultRemoteTagCommit(tag: string, cwd: string): string | null {
     if (ref === `refs/tags/${tag}`) direct = sha
   }
   return direct
+}
+
+function parseGithubRepository(root: string): string | null {
+  const envRepo = process.env.GITHUB_REPOSITORY?.trim()
+  if (envRepo && /^[^/\s]+\/[^/\s]+$/.test(envRepo)) return envRepo
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    const match = /github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?$/.exec(url)
+    return match?.[1] ?? null
+  } catch {
+    return null
+  }
+}
+
+async function defaultHasGithubRelease(tag: string, root: string): Promise<boolean> {
+  const repository = parseGithubRepository(root)
+  if (!repository) {
+    throw new Error(`Cannot determine GitHub repository to check release for ${tag}`)
+  }
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'ghostty-webgpu-release',
+  }
+  if (process.env.GITHUB_TOKEN) {
+    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+  }
+  const url = `https://api.github.com/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`
+  const response = await fetch(url, { headers })
+  if (response.status === 404) return false
+  if (response.ok) return true
+  throw new Error(`Failed to check GitHub Release for ${tag} (${response.status})`)
 }
 
 function assertTagMatchesCommit(
@@ -185,8 +232,10 @@ export async function publishReleasePackages(
   const resolveHeadCommit = dependencies.headCommit ?? sourceCommit
   const run = dependencies.run ?? defaultRun
   const lookupPublished = dependencies.lookupPublished ?? defaultLookupPublished
-  const resolveLocalTag = dependencies.tagCommit ?? defaultTagCommit
+  const resolveLocalTag = dependencies.tagCommit ?? resolveLocalTagCommit
   const resolveRemoteTag = dependencies.remoteTagCommit ?? defaultRemoteTagCommit
+  const hasGithubRelease =
+    dependencies.hasGithubRelease ?? ((tag: string) => defaultHasGithubRelease(tag, root))
   const log = dependencies.log ?? ((line: string) => console.log(line))
 
   const headCommit = resolveHeadCommit(root)
@@ -209,30 +258,23 @@ export async function publishReleasePackages(
     assertTagMatchesCommit(spec, localTagCommit, headCommit, 'local')
     assertTagMatchesCommit(spec, remoteTagCommit, headCommit, 'remote')
 
-    if (published !== null) {
-      if (remoteTagCommit === headCommit) {
+    if (published !== null && remoteTagCommit === headCommit) {
+      const expectsRelease = !isRoot && existsSync(join(directory, 'CHANGELOG.md'))
+      if (!expectsRelease || (await hasGithubRelease(spec))) {
         log(`${spec} is already published and tagged at ${headCommit}; skipping.`)
         continue
       }
-      finalizeReleaseMetadata({
-        spec,
-        isRoot,
-        root,
-        localTagCommit,
-        remoteTagCommit,
-        run,
-        log,
-      })
-      continue
     }
 
-    const scratch = mkdtempSync(join(tmpdir(), 'ghostty-npm-pack-'))
-    try {
-      const tarball = join(scratch, filename)
-      run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', tarball], directory)
-      run('npm', ['publish', tarball, '--access', 'public', '--provenance'], root)
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
+    if (published === null) {
+      const scratch = mkdtempSync(join(tmpdir(), 'ghostty-npm-pack-'))
+      try {
+        const tarball = join(scratch, filename)
+        run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', tarball], directory)
+        run('npm', ['publish', tarball, '--access', 'public', '--provenance'], root)
+      } finally {
+        rmSync(scratch, { recursive: true, force: true })
+      }
     }
     finalizeReleaseMetadata({
       spec,
