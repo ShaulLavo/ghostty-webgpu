@@ -1,0 +1,11 @@
+{
+  "semi": false,
+  "singleQuote": true,
+  "jsxSingleQuote": true,
+  "trailingComma": "all",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "sortPackageJson": true,
+  "ignorePatterns": ["node_modules", "dist", ".native", "native/fixtures", "*.tsbuildinfo"]
+}

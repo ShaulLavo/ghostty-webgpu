@@ -58,6 +58,18 @@
         "vitest": "5.0.2",
       },
     },
+    "packages/config-resolver": {
+      "name": "@ghostty-webgpu/config-resolver",
+      "version": "0.0.1",
+      "devDependencies": {
+        "@types/node": "26.6.3",
+        "oxfmt": "0.70.0",
+        "oxlint": "1.85.0",
+        "typescript": "7.0.2",
+        "unknot": "0.1.2",
+        "vitest": "5.0.2",
+      },
+    },
     "packages/line-editor": {
       "name": "@ghostty-webgpu/line-editor",
       "version": "0.0.4",
@@ -320,6 +332,8 @@
     "@fontsource/jetbrains-mono": ["@fontsource/jetbrains-mono@5.3.0", "", {}, "sha512-fqDfB5I9f1p1TV486aUgB9t8zP84P0O1FtQR5Ol9vjwPy+S+EIGlVYm1cvj2W5shcZMTg2nZFdVMoH5wFu8a1A=="],
 
     "@gerrit0/mini-shiki": ["@gerrit0/mini-shiki@3.23.0", "", { "dependencies": { "@shikijs/engine-oniguruma": "^3.23.0", "@shikijs/langs": "^3.23.0", "@shikijs/themes": "^3.23.0", "@shikijs/types": "^3.23.0", "@shikijs/vscode-textmate": "^10.0.2" } }, "sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg=="],
+
+    "@ghostty-webgpu/config-resolver": ["@ghostty-webgpu/config-resolver@workspace:packages/config-resolver"],
 
     "@ghostty-webgpu/line-editor": ["@ghostty-webgpu/line-editor@workspace:packages/line-editor"],
 

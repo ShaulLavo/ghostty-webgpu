@@ -1,0 +1,17 @@
+{
+  "rules": {
+    "max-depth": ["error", 3],
+    "no-else-return": "error",
+    "no-nested-ternary": "error",
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_",
+        "ignoreRestSiblings": true,
+        "varsIgnorePattern": "^_"
+      }
+    ]
+  }
+}

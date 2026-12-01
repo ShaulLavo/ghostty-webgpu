@@ -51,6 +51,7 @@ jobs:
               - '!README.md'
               - '!AGENTS.md'
               - '!LICENSE'
+              - '!packages/config-resolver/**'
       - name: Install Bun archive extractor
         shell: bash
         run: |

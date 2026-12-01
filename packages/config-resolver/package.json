@@ -1,0 +1,51 @@
+{
+  "name": "@ghostty-webgpu/config-resolver",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Host-side Ghostty configuration appearance resolver for Node and Bun",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ShaulLavo/ghostty-webgpu.git",
+    "directory": "packages/config-resolver"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "node": "./dist/index.js",
+      "bun": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { force: true, recursive: true })\" && tsc -p tsconfig.build.json",
+    "build:native": "bun scripts/build-native.ts",
+    "format": "oxfmt -c .oxfmtrc.json --write .",
+    "format:check": "oxfmt -c .oxfmtrc.json --check .",
+    "lint": "oxlint -c .oxlintrc.json src scripts && unknot .",
+    "test": "vitest run",
+    "test:package": "node scripts/package-smoke.mjs",
+    "typecheck": "tsc --noEmit",
+    "verify": "bun run build && bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:package",
+    "verify:native": "bun scripts/verify-native.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "oxfmt": "0.70.0",
+    "oxlint": "1.85.0",
+    "typescript": "7.0.2",
+    "unknot": "0.1.2",
+    "vitest": "5.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "bun@1.4.4"
+}
