@@ -6,6 +6,7 @@ import {
   releasePackages,
   sourceCommit,
   validateReleaseArtifacts,
+  withPackDirectory,
   writeReleaseManifest,
 } from './release-artifacts'
 
@@ -18,33 +19,13 @@ async function run(command: string[], cwd = root): Promise<void> {
   if (status !== 0) throw new ReleaseError(`Release command exited with status ${status}`)
 }
 
-async function packRoot(destination: string): Promise<void> {
-  const scratch = await mkdtemp(join(tmpdir(), 'ghostty-root-pack-'))
-  try {
-    // npm pack inspects only declared "files" entries instead of walking sibling packages/.
-    const child = Bun.spawn(
-      ['npm', 'pack', '--ignore-scripts', '--pack-destination', scratch, '--quiet'],
-      { cwd: root, stdout: 'pipe', stderr: 'inherit' },
-    )
-    const [status, stdout] = await Promise.all([child.exited, new Response(child.stdout).text()])
-    if (status !== 0) throw new ReleaseError(`Release command exited with status ${status}`)
-    const packed = stdout.trim().split('\n').at(-1)?.trim()
-    if (!packed) throw new ReleaseError('npm pack did not report a tarball filename')
-    await copyFile(join(scratch, packed), destination)
-  } finally {
-    await rm(scratch, { recursive: true, force: true })
-  }
-}
-
 async function pack(): Promise<void> {
   await mkdir(artifacts, { recursive: true })
   for (const entry of await releasePackages(root)) {
     const destination = join(artifacts, entry.filename)
-    if (resolve(entry.directory) === resolve(root)) {
-      await packRoot(destination)
-      continue
-    }
-    await run(['bun', 'pm', 'pack', '--ignore-scripts', '--filename', destination], entry.directory)
+    await withPackDirectory(root, entry.directory, (cwd) =>
+      run(['bun', 'pm', 'pack', '--ignore-scripts', '--filename', destination], cwd),
+    )
   }
   await writeReleaseManifest(root, artifacts)
 }

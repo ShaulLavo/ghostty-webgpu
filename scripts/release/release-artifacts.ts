@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, posix, resolve } from 'node:path'
 
 const packages = [
   { directory: '.', name: 'ghostty-webgpu' },
@@ -47,6 +48,55 @@ export async function releasePackages(root: string) {
 
 export function sourceCommit(root: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD^{commit}'], { cwd: root, encoding: 'utf8' }).trim()
+}
+
+function normalizedRootPackPath(entry: unknown): string {
+  if (typeof entry !== 'string') {
+    throw new ReleaseError('Root package.json files entries must be strings')
+  }
+  const clean = entry.replace(/\/+$/, '')
+  if (
+    !clean ||
+    clean === '.' ||
+    isAbsolute(clean) ||
+    clean.includes('\\') ||
+    /[*?[\]{}!]/.test(clean) ||
+    posix.normalize(clean) !== clean ||
+    clean === '..' ||
+    clean.startsWith('../')
+  ) {
+    throw new ReleaseError(`Unsupported root files entry for isolated packing: ${entry}`)
+  }
+  return clean
+}
+
+// Stage only the root package's declared files so packing never walks sibling packages/.
+export async function withPackDirectory<T>(
+  root: string,
+  directory: string,
+  action: (packCwd: string) => Promise<T> | T,
+): Promise<T> {
+  if (resolve(directory) !== resolve(root)) {
+    return action(directory)
+  }
+  const manifest: unknown = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  if (!isObject(manifest)) throw new ReleaseError('Root package.json must be an object')
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+    throw new ReleaseError('Root package.json must declare a non-empty files array')
+  }
+  const declared = manifest.files.map(normalizedRootPackPath)
+  const stage = await mkdtemp(join(tmpdir(), 'ghostty-root-stage-'))
+  try {
+    await cp(join(root, 'package.json'), join(stage, 'package.json'))
+    for (const entry of new Set(declared)) {
+      const destination = join(stage, ...entry.split('/'))
+      await mkdir(dirname(destination), { recursive: true })
+      await cp(join(root, ...entry.split('/')), destination, { recursive: true })
+    }
+    return await action(stage)
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
 }
 
 async function artifactIdentity(

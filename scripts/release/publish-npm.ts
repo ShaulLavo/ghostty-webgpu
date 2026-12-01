@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { releasePackages, sourceCommit } from './release-artifacts'
+import { releasePackages, sourceCommit, withPackDirectory } from './release-artifacts'
 
 export interface PublishedPackageInfo {
   readonly commit: string | null
@@ -270,7 +270,9 @@ export async function publishReleasePackages(
       const scratch = mkdtempSync(join(tmpdir(), 'ghostty-npm-pack-'))
       try {
         const tarball = join(scratch, filename)
-        run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', tarball], directory)
+        await withPackDirectory(root, directory, (packCwd) => {
+          run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', tarball], packCwd)
+        })
         run('npm', ['publish', tarball, '--access', 'public', '--provenance'], root)
       } finally {
         rmSync(scratch, { recursive: true, force: true })
