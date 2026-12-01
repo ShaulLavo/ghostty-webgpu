@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from '../canvas2d-draw-target.js'
 import type { RenderRow } from '../../../core/types.js'
 import type { TerminalFittedFont } from '../../../term/types.js'
 import type { CanonicalRendererTheme, CursorState } from '../../shared/instances/types.js'
@@ -19,7 +20,7 @@ export function paintFullReference(
 ): void {
   const context = context2d(canvas)
   if (!pixels) {
-    const painter = new CanvasRowPainter(context, font, theme)
+    const painter = new CanvasRowPainter(new Canvas2dDrawTarget(context), font, theme)
     painter.resetContext(font)
     for (const row of rows) painter.paint(row, cursor, canvas.width)
     return
@@ -32,7 +33,7 @@ export function paintFullReference(
   const raster = context2d(scratch)
   scratch.width = canvas.width
   scratch.height = font.deviceCellHeight
-  const painter = new CanvasRowPainter(raster, font, theme, undefined, true)
+  const painter = new CanvasRowPainter(new Canvas2dDrawTarget(raster), font, theme, undefined, true)
   painter.resetContext(font)
   try {
     for (const row of rows) {

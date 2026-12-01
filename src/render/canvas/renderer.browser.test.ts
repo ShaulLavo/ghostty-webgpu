@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from './canvas2d-draw-target.js'
 import { requireWebGpu } from '../tests/webgpu-capability.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { testFontUrl } from '../../tests/fonts.js'
@@ -195,7 +196,7 @@ function expectFullRepaint(
   control.width = canvas.width
   control.height = canvas.height
   const context = control.getContext('2d', { alpha: true, willReadFrequently: false })!
-  const painter = new CanvasRowPainter(context, font, theme)
+  const painter = new CanvasRowPainter(new Canvas2dDrawTarget(context), font, theme)
   painter.resetContext(font)
   const cursor = renderCursorState(source.readCursor(), true)
   for (const row of source.readRows())
@@ -640,7 +641,7 @@ describe('CanvasTerminalRenderer', () => {
     canvas.height = 40
     const context = canvas.getContext('2d', { alpha: true, willReadFrequently: false })!
     const painter = new CanvasRowPainter(
-      context,
+      new Canvas2dDrawTarget(context),
       fittedFont(),
       canonicalRendererTheme(mergeRendererTheme({})),
     )
@@ -933,7 +934,7 @@ describe('CanvasTerminalRenderer', () => {
     const context = canvas.getContext('2d')!
     const font = fittedFont()
     const theme = canonicalRendererTheme(mergeRendererTheme({}))
-    const painter = new CanvasRowPainter(context, font, theme)
+    const painter = new CanvasRowPainter(new Canvas2dDrawTarget(context), font, theme)
     const fillText = vi.spyOn(context, 'fillText')
     const measureText = vi.spyOn(context, 'measureText')
     const cells = [
@@ -1645,18 +1646,30 @@ describe('Canvas pixel storage and failed presentation', () => {
       const targetB2 = adoptCanvasInto(docB)
 
       // Both iframes start with identical empty font sets, isolating ownerDocument cache scoping.
-      const painterA = new CanvasRowPainter(targetA.context, baseFont, theme)
+      const painterA = new CanvasRowPainter(
+        new Canvas2dDrawTarget(targetA.context),
+        baseFont,
+        theme,
+      )
       painterA.resetContext(baseFont)
       expect(measureSpy.contexts).toContain(targetA.context)
 
       measureSpy.contexts.length = 0
-      const painterB1 = new CanvasRowPainter(targetB1.context, baseFont, theme)
+      const painterB1 = new CanvasRowPainter(
+        new Canvas2dDrawTarget(targetB1.context),
+        baseFont,
+        theme,
+      )
       painterB1.resetContext(baseFont)
       expect(measureSpy.contexts).toContain(targetB1.context)
 
       // A second distinct canvas/context in the same iframe reuses that document's cache entry.
       measureSpy.contexts.length = 0
-      const painterB2 = new CanvasRowPainter(targetB2.context, baseFont, theme)
+      const painterB2 = new CanvasRowPainter(
+        new Canvas2dDrawTarget(targetB2.context),
+        baseFont,
+        theme,
+      )
       painterB2.resetContext(baseFont)
       expect(measureSpy.contexts).toEqual([])
 

@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from '../render/canvas/canvas2d-draw-target.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import mixed from '../../bench/fixtures/correctness/bidi-hebrew-mixed.vt?raw'
@@ -257,7 +258,7 @@ async function assertPaint(backend: string, fixture: PaintFixture): Promise<void
   document.body.append(reference)
   cleanups.push(() => reference.remove())
   const painter = new CanvasRowPainter(
-    reference.getContext('2d')!,
+    new Canvas2dDrawTarget(reference.getContext('2d')!),
     f.font,
     canonicalRendererTheme(mergeRendererTheme(undefined)),
   )

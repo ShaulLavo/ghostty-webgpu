@@ -4,13 +4,14 @@ import { createGhosttyWebGpuTerminalFromSession } from '../../dom/terminal.js'
 import type { Terminal } from '../../dom/terminal.js'
 import { TerminalSession } from '../../term/session.js'
 import { CanvasTerminalRenderer } from './renderer.js'
-import { StampTarget } from '../pixels/stamp-target.js'
+import { PixelDrawTarget } from '../pixels/pixel-draw-target.js'
 
-function targetFor(renderer: CanvasTerminalRenderer): StampTarget {
+function targetFor(renderer: CanvasTerminalRenderer): PixelDrawTarget {
   const surface: unknown = Reflect.get(renderer, 'canvasSurface')
   if (typeof surface !== 'object' || surface === null) throw new TypeError('Missing Canvas surface')
   const target: unknown = Reflect.get(surface, 'pixelTarget')
-  if (!(target instanceof StampTarget)) throw new TypeError('Missing actual packed Canvas target')
+  if (!(target instanceof PixelDrawTarget))
+    throw new TypeError('Missing actual packed Canvas target')
   return target
 }
 

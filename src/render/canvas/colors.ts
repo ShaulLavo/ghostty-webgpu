@@ -8,6 +8,17 @@ export interface CanvasCellColors {
   foreground: RgbColor
 }
 
+export interface CanvasPaintColor extends Readonly<RgbColor> {
+  readonly css: string
+  readonly rgba: number
+}
+
+function paintColor(color: RgbColor, css: string): CanvasPaintColor {
+  const { r, g, b } = color
+  const rgba = (Math.round(r) | (Math.round(g) << 8) | (Math.round(b) << 16) | (255 << 24)) >>> 0
+  return { r, g, b, css, rgba }
+}
+
 function cssRgb(color: RgbColor): string {
   return `rgb(${color.r}, ${color.g}, ${color.b})`
 }
@@ -30,36 +41,45 @@ function copyRgb(target: RgbColor, color: RgbColor): void {
 }
 
 export class CanvasColorCache {
-  private readonly foregrounds = new Map<number | string, string>()
-  private readonly colors = new Map<number | string, string>()
+  private readonly foregrounds = new Map<number | string, CanvasPaintColor>()
+  private readonly colors = new Map<number | string, CanvasPaintColor>()
   // Packed rows can reuse RGB objects for different values.
   private readonly lastColor: RgbColor = { r: 0, g: 0, b: 0 }
   private readonly lastForeground: RgbColor = { r: 0, g: 0, b: 0 }
   private readonly lastBackground: RgbColor = { r: 0, g: 0, b: 0 }
-  private lastCss?: string
-  private lastAdjusted?: string
+  private lastColorPaint?: CanvasPaintColor
+  private lastAdjusted?: CanvasPaintColor
 
   constructor(private readonly minimumContrast: number) {}
 
   css(color: RgbColor): string {
-    if (this.lastCss !== undefined && sameRgb(color, this.lastColor)) return this.lastCss
-    copyRgb(this.lastColor, color)
-    this.lastCss = this.lookupCss(color)
-    return this.lastCss
+    return this.paint(color).css
   }
 
-  private lookupCss(color: RgbColor): string {
+  paint(color: RgbColor): CanvasPaintColor {
+    if (this.lastColorPaint !== undefined && sameRgb(color, this.lastColor))
+      return this.lastColorPaint
+    copyRgb(this.lastColor, color)
+    this.lastColorPaint = this.lookupColor(color)
+    return this.lastColorPaint
+  }
+
+  private lookupColor(color: RgbColor): CanvasPaintColor {
     const key = rgbKey(color)
     const cached = this.colors.get(key)
     if (cached !== undefined) return cached
-    const value = typeof key === 'string' ? key : cssRgb(color)
+    const value = paintColor(color, typeof key === 'string' ? key : cssRgb(color))
     if (this.colors.size >= 1_024) this.colors.clear()
     this.colors.set(key, value)
     return value
   }
 
   foreground(colors: CanvasCellColors): string {
-    if (this.minimumContrast <= 1) return this.css(colors.foreground)
+    return this.paintForeground(colors).css
+  }
+
+  paintForeground(colors: CanvasCellColors): CanvasPaintColor {
+    if (this.minimumContrast <= 1) return this.paint(colors.foreground)
     if (
       this.lastAdjusted !== undefined &&
       sameRgb(colors.foreground, this.lastForeground) &&
@@ -72,7 +92,7 @@ export class CanvasColorCache {
     return this.lastAdjusted
   }
 
-  private lookupForeground(colors: CanvasCellColors): string {
+  private lookupForeground(colors: CanvasCellColors): CanvasPaintColor {
     const foreground = rgbKey(colors.foreground)
     const background = rgbKey(colors.background)
     const key =
@@ -86,7 +106,7 @@ export class CanvasColorCache {
       colors.background,
       this.minimumContrast,
     )
-    const value = this.css(adjusted)
+    const value = this.paint(adjusted)
     if (this.foregrounds.size >= 1_024) this.foregrounds.clear()
     this.foregrounds.set(key, value)
     return value

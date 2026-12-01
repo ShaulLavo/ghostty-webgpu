@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from '../canvas2d-draw-target.js'
 import { createGhosttyError } from '../../../core/error.js'
 import type { Canvas2dContext } from '../painter.js'
 
@@ -10,8 +11,31 @@ function scratchCanvas(
   return new OffscreenCanvas(1, 1)
 }
 
+class ScratchRowDrawTarget extends Canvas2dDrawTarget {
+  private rowTop = 0
+
+  constructor(
+    context: Canvas2dContext,
+    private readonly complete: (rowTop: number) => void,
+  ) {
+    super(context)
+  }
+
+  override beginRowClip(x: number, y: number, width: number, height: number): void {
+    this.rowTop = y
+    this.context.setTransform(1, 0, 0, 1, 0, -y)
+    super.beginRowClip(x, y, width, height)
+  }
+
+  override endRowClip(painted: boolean): void {
+    super.endRowClip(painted)
+    if (painted) this.complete(this.rowTop)
+  }
+}
+
 export class ReferenceTarget implements PixelTarget {
   readonly context: Canvas2dContext
+  readonly target: Canvas2dDrawTarget
   metrics: PixelMetrics = {
     bufferMoves: 0,
     movedRows: 0,
@@ -37,6 +61,9 @@ export class ReferenceTarget implements PixelTarget {
     if (!context)
       throw createGhosttyError('canvas.pixels', 'Canvas pixel rasterization is unavailable')
     this.context = context
+    this.target = new ScratchRowDrawTarget(context, (rowTop) =>
+      this.finishRow(rowTop / this.rowHeight),
+    )
   }
 
   resize(width: number, height: number, rowHeight: number): void {

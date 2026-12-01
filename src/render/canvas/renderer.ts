@@ -1,3 +1,4 @@
+import { Canvas2dDrawTarget } from './canvas2d-draw-target.js'
 import { captureDisplayedRows, type DisplayedFrameSource } from '../shared/displayed-frame.js'
 import type { RowBidiMapper } from '../../bidi/row.js'
 import { loadBidiMapper } from '../../bidi/loader.js'
@@ -107,7 +108,7 @@ class CanvasSurface implements RowRendererSurface {
       this.context.getContextAttributes().desynchronized === true
     this.pixelTarget = targetFactory?.(canvas, this.context)
     this.painter = new CanvasRowPainter(
-      this.pixelTarget?.context ?? this.context,
+      this.pixelTarget?.target ?? new Canvas2dDrawTarget(this.context),
       options.font,
       canonicalRendererTheme(mergeRendererTheme(options.theme)),
       options.ligatures,
@@ -200,7 +201,6 @@ class CanvasSurface implements RowRendererSurface {
     try {
       if (!this.plan) this.prepare(cursor)
       if (blinking || !this.canReuse(row.y, cursor)) {
-        this.pixelTarget?.beginRow(row.y)
         const key = this.pending.get(row.y)
         const text = key?.startsWith('plain:') ? key.slice(6) : null
         this.painter.paint(
@@ -215,7 +215,6 @@ class CanvasSurface implements RowRendererSurface {
           textVisible,
           joinCursor,
         )
-        this.pixelTarget?.finishRow(row.y)
         this.reuseMetrics.repaintedRows += 1
       }
       this.remaining -= 1
@@ -397,14 +396,14 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     const bidi = options.bidi ? await loadBidiMapper() : undefined
     if (options.rendererMode !== 'canvas2d-pixels')
       return new CanvasTerminalRenderer(options, undefined, bidi)
-    const [{ ComposeKernel }, { StampTarget }] = await Promise.all([
+    const [{ ComposeKernel }, { PixelDrawTarget }] = await Promise.all([
       import('../pixels/kernel.js'),
-      import('../pixels/stamp-target.js'),
+      import('../pixels/pixel-draw-target.js'),
     ])
     const kernel = await ComposeKernel.create(options.compositorAsset)
     return new CanvasTerminalRenderer(
       options,
-      (_canvas, output) => new StampTarget(kernel, output),
+      (_canvas, output) => new PixelDrawTarget(kernel, output),
       bidi,
     )
   }
