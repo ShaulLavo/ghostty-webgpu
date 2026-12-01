@@ -145,3 +145,26 @@ test('uploads every package tarball and the release manifest for tag verificatio
     .concat('.artifacts/release.json')
   expect(String(record(upload?.with).path).trim().split('\n')).toEqual(expected)
 })
+
+test('release workflow invokes changesets version and publish through single package scripts', () => {
+  const releaseSource = readFileSync(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+    'utf8',
+  )
+  const releaseJobs = record(record(Bun.YAML.parse(releaseSource)).jobs)
+  const action = step(record(releaseJobs.release), 'Create Release Pull Request or Publish to npm')
+  const inputs = record(action.with)
+  const manifest = record(
+    JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')),
+  )
+  const scripts = record(manifest.scripts)
+  for (const key of ['version', 'publish'] as const) {
+    const command = String(inputs[key])
+    expect(command).not.toMatch(/[;&|]/)
+    const match = /^bun run ([a-z0-9:_-]+)$/.exec(command)
+    expect(match).not.toBeNull()
+    const scriptName = match?.[1]
+    expect(scriptName).toBeDefined()
+    expect(typeof (scriptName ? scripts[scriptName] : undefined)).toBe('string')
+  }
+})
