@@ -1,6 +1,5 @@
 import type { TerminalFittedFont } from '../../term/types.js'
-import type { RowDrawTarget } from '../canvas/row-draw-target.js'
-import type { Canvas2dContext } from '../canvas/painter.js'
+import type { Canvas2dContext, RowDrawTarget } from '../shared/row-draw-target.js'
 
 export interface PixelMetrics {
   bufferMoves: number

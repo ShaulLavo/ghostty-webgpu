@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runtimeWasmAssets } from '../../core/assets.js'
-import { canvasWasmAssets, ComposeKernel, type ComposeExports } from './kernel.js'
+import { canvasWasmAssets } from '../shared/compose-assets.js'
+import { ComposeKernel, type ComposeExports } from './kernel.js'
 
 const root = resolve(import.meta.dirname, '../../..')
 const compilerAvailable = spawnSync('zig', ['version']).status === 0

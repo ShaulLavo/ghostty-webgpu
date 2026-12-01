@@ -1,18 +1,16 @@
-import { fillSteppedUnderline, type RowDrawTarget } from './row-draw-target.js'
+import {
+  fillSteppedUnderline,
+  type RowDrawTarget,
+  type CanvasPaintColor,
+  type Canvas2dContext,
+} from '../shared/row-draw-target.js'
 import type { RenderCell, RenderRow } from '../../core/types.js'
 import { emptyRenderCell } from '../../core/packed-cells.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import type { CanonicalRendererTheme, CursorState } from '../shared/instances/types.js'
-import {
-  CanvasColorCache,
-  resolveCanvasCellColors,
-  type CanvasCellColors,
-  type CanvasPaintColor,
-} from './colors.js'
+import { CanvasColorCache, resolveCanvasCellColors, type CanvasCellColors } from './colors.js'
 import type { LigatureFinder } from '../shared/ligatures/finder.js'
 import { ligatureRuns } from '../shared/ligatures/runs.js'
-
-export type Canvas2dContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
 function fontString(font: TerminalFittedFont, bold: boolean, italic: boolean): string {
   const prefix = italic ? 'italic ' : ''

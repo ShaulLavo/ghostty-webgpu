@@ -1,7 +1,11 @@
 import type { TerminalFittedFont } from '../../term/types.js'
-import type { CanvasPaintColor } from './colors.js'
-import type { Canvas2dContext } from './painter.js'
-import { underlineDash, type PatternUnderline, type RowDrawTarget } from './row-draw-target.js'
+import {
+  underlineDash,
+  type Canvas2dContext,
+  type CanvasPaintColor,
+  type PatternUnderline,
+  type RowDrawTarget,
+} from '../shared/row-draw-target.js'
 
 export class Canvas2dDrawTarget implements RowDrawTarget {
   readonly stampedGlyphs = false

@@ -1,4 +1,5 @@
 import type { RenderCell, RgbColor } from '../../core/types.js'
+import type { CanvasPaintColor } from '../shared/row-draw-target.js'
 import { contrastAdjustedColor } from '../shared/contrast.js'
 import type { CanonicalRendererTheme } from '../shared/instances/types.js'
 
@@ -6,11 +7,6 @@ export interface CanvasCellColors {
   background: RgbColor
   drawBackground: boolean
   foreground: RgbColor
-}
-
-export interface CanvasPaintColor extends Readonly<RgbColor> {
-  readonly css: string
-  readonly rgba: number
 }
 
 function paintColor(color: RgbColor, css: string): CanvasPaintColor {

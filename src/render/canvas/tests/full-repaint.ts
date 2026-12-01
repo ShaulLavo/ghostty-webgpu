@@ -1,8 +1,9 @@
+import type { Canvas2dContext } from '../../shared/row-draw-target.js'
 import { Canvas2dDrawTarget } from '../canvas2d-draw-target.js'
 import type { RenderRow } from '../../../core/types.js'
 import type { TerminalFittedFont } from '../../../term/types.js'
 import type { CanonicalRendererTheme, CursorState } from '../../shared/instances/types.js'
-import { CanvasRowPainter, type Canvas2dContext } from '../painter.js'
+import { CanvasRowPainter } from '../painter.js'
 
 function context2d(canvas: HTMLCanvasElement | OffscreenCanvas): Canvas2dContext {
   const context = canvas.getContext('2d', { alpha: true, willReadFrequently: false })

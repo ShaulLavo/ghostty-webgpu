@@ -1,6 +1,6 @@
+import type { Canvas2dContext } from '../../shared/row-draw-target.js'
 import { Canvas2dDrawTarget } from '../canvas2d-draw-target.js'
 import { createGhosttyError } from '../../../core/error.js'
-import type { Canvas2dContext } from '../painter.js'
 
 import type { PixelMetrics, PixelTarget } from '../../pixels/pixel-target.js'
 

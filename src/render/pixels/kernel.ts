@@ -1,9 +1,7 @@
 import { createGhosttyError } from '../../core/error.js'
 import type { StampStorage } from './stamp-cache.js'
 
-import { canvasWasmAssets, loadComposeKernelBytes } from './kernel-source.js'
-
-export { canvasWasmAssets } from './kernel-source.js'
+import { canvasWasmAssets, loadComposeKernelBytes } from '../shared/compose-assets.js'
 
 export interface ComposeExports {
   readonly memory: WebAssembly.Memory
