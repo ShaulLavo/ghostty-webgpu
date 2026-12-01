@@ -8,7 +8,7 @@ import type { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { prefetchComposeKernel } from './compose-assets.js'
 import { WebGlUnavailableError } from './webgl-unavailable.js'
 import { startupCanvas, type DisplayedFrameOptions } from './displayed-frame.js'
-import { StartupTerminalRenderer } from './startup.js'
+import type { StartupTerminalRenderer } from './startup.js'
 
 export type CompatibleTerminalRenderer =
   | DomTerminalRenderer
@@ -41,6 +41,9 @@ export function prewarmCompatibleRenderer(
       prefetchComposeKernel(options.compositorAsset)
       void import('../pixels/pixel-draw-target.js').catch(ignoreFailure)
     }
+    if (!canvasMode(options.rendererMode)) {
+      void import('./startup.js').catch(ignoreFailure)
+    }
     void import('../canvas/renderer.js').catch(ignoreFailure)
   }
   if (canvasMode(options.rendererMode)) return
@@ -63,7 +66,8 @@ export async function createStartupTerminalRenderer(
     return createCompatibleTerminalRenderer(options, signal)
   if (canvasMode(options.rendererMode) || !canvas.isConnected)
     return createCompatibleTerminalRenderer(options, signal)
-  const renderer = await StartupTerminalRenderer.create({
+  const StartupRenderer = await loadStartupRenderer(signal)
+  const renderer = await StartupRenderer?.create({
     canvas,
     createGpu: (target) => createGpuRenderer(target, signal),
     host,
@@ -71,6 +75,23 @@ export async function createStartupTerminalRenderer(
     signal,
   })
   return renderer ?? createCompatibleTerminalRenderer(options, signal)
+}
+
+async function loadStartupRenderer(
+  signal: AbortSignal,
+): Promise<typeof StartupTerminalRenderer | undefined> {
+  try {
+    // Fetch the Canvas chunk alongside the startup wrapper when not already prewarmed.
+    const [{ StartupTerminalRenderer }] = await Promise.all([
+      import('./startup.js'),
+      import('../canvas/renderer.js'),
+    ])
+    signal.throwIfAborted()
+    return StartupTerminalRenderer
+  } catch {
+    signal.throwIfAborted()
+    return undefined
+  }
 }
 
 export async function createCompatibleTerminalRenderer(

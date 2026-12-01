@@ -8,6 +8,7 @@ import { restoreRendererNavigator, stubRendererNavigator } from '../../render/te
 const linux = rendererPlatforms.find((platform) => platform.name === 'Linux client hints')!
 const defaultRendererModules = [
   '/render/shared/fallback.js',
+  '/render/shared/startup.js',
   '/render/webgl/renderer.js',
   '/render/canvas/renderer.js',
 ]
@@ -86,7 +87,11 @@ it('downloads the selected renderer while the core wasm is still held', async ()
   expect(requests).toEqual(['ghostty-vt.wasm', 'bridge.wasm', 'canvas-compose.wasm'])
   await expect
     .poll(() =>
-      requestedRendererModules().some((path) => path.endsWith('/render/webgl/renderer.js')),
+      [
+        '/render/shared/startup.js',
+        '/render/canvas/renderer.js',
+        '/render/webgl/renderer.js',
+      ].every((module) => requestedRendererModules().some((path) => path.endsWith(module))),
     )
     .toBe(true)
   expect(await events(scenario)).not.toContain('sent:ghostty-vt.wasm')
