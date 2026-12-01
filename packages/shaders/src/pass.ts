@@ -1,6 +1,9 @@
+import {
+  FULLSCREEN_VERTEX_GLSL,
+  FULLSCREEN_VERTEX_WGSL,
+  SHADER_UNIFORM_BYTE_LENGTH,
+} from '@ghostty-webgpu/shader-abi'
 import { ShaderAddonError, type CompiledShader } from './types.js'
-import { FULLSCREEN_VERTEX_GLSL, FULLSCREEN_VERTEX_WGSL } from './vertices.js'
-import { SHADER_UNIFORM_BYTE_LENGTH } from './uniforms.js'
 
 type ShaderPassErrorHandler = (cause: unknown) => void
 

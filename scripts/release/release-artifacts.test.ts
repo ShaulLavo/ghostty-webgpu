@@ -9,40 +9,39 @@ let root: string
 let artifacts: string
 let commit: string
 let tag: string
-const names = ['ghostty-webgpu', '@ghostty-webgpu/line-editor', '@ghostty-webgpu/shaders']
+const packages = [
+  { directory: '.', name: 'ghostty-webgpu' },
+  { directory: 'packages/line-editor', name: '@ghostty-webgpu/line-editor' },
+  { directory: 'packages/shader-abi', name: '@ghostty-webgpu/shader-abi' },
+  { directory: 'packages/shaders', name: '@ghostty-webgpu/shaders' },
+]
 
 function git(...args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
 }
 
-async function packFixture(index: number, version = '0.0.1'): Promise<void> {
+function fixtureTarball(name: string): string {
+  return join(artifacts, `${name.replace(/^@/, '').replaceAll('/', '-')}.tgz`)
+}
+
+async function packFixture(name: string, version = '0.0.1'): Promise<void> {
   const packageRoot = join(root, 'fixture/package')
   await mkdir(packageRoot, { recursive: true })
-  await writeFile(
-    join(packageRoot, 'package.json'),
-    JSON.stringify({ name: names[index], version }),
-  )
-  execFileSync('tar', [
-    '-czf',
-    join(artifacts, `${names[index]!.replace(/^@/, '').replaceAll('/', '-')}.tgz`),
-    '-C',
-    join(root, 'fixture'),
-    'package',
-  ])
+  await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name, version }))
+  execFileSync('tar', ['-czf', fixtureTarball(name), '-C', join(root, 'fixture'), 'package'])
 }
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'ghostty-release-test-'))
   artifacts = join(root, '.artifacts')
   await mkdir(artifacts)
-  const directories = ['.', 'packages/line-editor', 'packages/shaders']
-  for (const [index, directory] of directories.entries()) {
+  for (const { directory, name } of packages) {
     await mkdir(join(root, directory), { recursive: true })
     await writeFile(
       join(root, directory, 'package.json'),
-      JSON.stringify({ name: names[index], version: '0.0.1' }),
+      JSON.stringify({ name, version: '0.0.1' }),
     )
-    await packFixture(index)
+    await packFixture(name)
   }
   git('init', '-q')
   git('add', 'package.json', 'packages')
@@ -82,27 +81,28 @@ test('accepts the same package set, checksums, versions, and annotated or lightw
   await validateReleaseArtifacts({ root, artifacts, commit, tag })
 })
 
-test.each([0, 1, 2])('rejects a changed checksum for package %i', async (index) => {
+test.each(packages)('rejects a changed checksum for $name', async ({ name }) => {
   await writeFile(join(root, 'fixture/package/extra'), 'changed payload')
-  await packFixture(index)
+  await packFixture(name)
   await expect(validateReleaseArtifacts({ root, artifacts, commit, tag })).rejects.toThrow(
     'checksum differs',
   )
 })
 
 test('rejects a packed version that differs from source', async () => {
-  await packFixture(1, '0.0.2')
+  await packFixture('@ghostty-webgpu/shader-abi', '0.0.2')
   await expect(validateReleaseArtifacts({ root, artifacts, commit, tag })).rejects.toThrow(
     'Packed identity differs',
   )
 })
 
 test('rejects a missing or extra tarball', async () => {
-  await rm(join(artifacts, `${names[1]!.replace(/^@/, '').replaceAll('/', '-')}.tgz`))
+  const name = '@ghostty-webgpu/shader-abi'
+  await rm(fixtureTarball(name))
   await expect(validateReleaseArtifacts({ root, artifacts, commit, tag })).rejects.toThrow(
     'tarball set differs',
   )
-  await packFixture(1)
+  await packFixture(name)
   await writeFile(join(artifacts, 'unexpected.tgz'), '')
   await expect(validateReleaseArtifacts({ root, artifacts, commit, tag })).rejects.toThrow(
     'tarball set differs',

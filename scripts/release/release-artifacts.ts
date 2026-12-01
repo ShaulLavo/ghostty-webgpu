@@ -6,6 +6,7 @@ import { join } from 'node:path'
 const packages = [
   { directory: '.', name: 'ghostty-webgpu' },
   { directory: 'packages/line-editor', name: '@ghostty-webgpu/line-editor' },
+  { directory: 'packages/shader-abi', name: '@ghostty-webgpu/shader-abi' },
   { directory: 'packages/shaders', name: '@ghostty-webgpu/shaders' },
 ]
 
@@ -72,7 +73,7 @@ async function artifactIdentities(root: string, artifacts: string) {
   const filenames = (await readdir(artifacts)).filter((name) => name.endsWith('.tgz')).sort()
   const expected = entries.map((entry) => entry.filename).sort()
   if (JSON.stringify(filenames) !== JSON.stringify(expected)) {
-    throw new ReleaseError('Release tarball set differs from the three source packages')
+    throw new ReleaseError('Release tarball set differs from the source package inventory')
   }
   return Promise.all(entries.map((entry) => artifactIdentity(artifacts, entry)))
 }

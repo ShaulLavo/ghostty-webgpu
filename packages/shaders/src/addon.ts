@@ -1,8 +1,8 @@
+import { packShaderUniforms, SHADER_UNIFORM_BYTE_LENGTH } from '@ghostty-webgpu/shader-abi'
 import type { ExtensionScope, TerminalApi } from 'ghostty-webgpu'
 import { resolveStartupBackend, subscribeCanvasImage } from './canvas-image.js'
 import { FrameSchedule, type ShaderFrame } from './frame-schedule.js'
 import { WebGlShaderPass, WebGpuShaderPass, type ShaderPass } from './pass.js'
-import { packShaderUniforms, SHADER_UNIFORM_BYTE_LENGTH } from './uniforms.js'
 import { frameUniforms, UniformState } from './terminal-uniforms.js'
 import {
   ShaderAddonError,

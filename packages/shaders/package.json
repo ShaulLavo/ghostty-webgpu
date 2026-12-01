@@ -37,6 +37,9 @@
     "test:package": "node scripts/package-smoke.mjs",
     "verify": "bun run build && bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:package"
   },
+  "dependencies": {
+    "@ghostty-webgpu/shader-abi": "workspace:*"
+  },
   "devDependencies": {
     "@webgpu/types": "0.1.74",
     "oxfmt": "0.70.0",

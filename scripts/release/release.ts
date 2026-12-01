@@ -54,6 +54,10 @@ async function checkAddons(): Promise<void> {
       join(consumer, 'line-editor.mjs'),
     )
     await copyFile(
+      join(root, 'packages/shader-abi/scripts/package-smoke.mjs'),
+      join(consumer, 'shader-abi.mjs'),
+    )
+    await copyFile(
       join(root, 'packages/shaders/scripts/package-smoke.mjs'),
       join(consumer, 'shaders.mjs'),
     )
@@ -80,6 +84,7 @@ async function checkAddons(): Promise<void> {
       consumer,
     )
     await run(['node', 'line-editor.mjs'], consumer)
+    await run(['node', 'shader-abi.mjs', '--installed'], consumer)
     await run(['node', 'shaders.mjs', '--installed'], consumer)
   } finally {
     await rm(consumer, { recursive: true, force: true })

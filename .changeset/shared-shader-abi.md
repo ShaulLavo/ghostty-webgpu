@@ -1,0 +1,5 @@
+---
+'@ghostty-webgpu/shaders': patch
+---
+
+Use the shared `@ghostty-webgpu/shader-abi` package for uniform packing, shader types, and fullscreen vertex shaders. The shader addon continues to export the ABI for terminal integrations.
