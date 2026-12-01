@@ -1,6 +1,6 @@
 # Integration guarantees
 
-This audit covers applications that embed ghostty-webgpu, especially applications that create many terminals or own layout and transport. It records the current contract, its tests, and the remaining gaps. The guarantees for renderer replacement apply to the built-in renderers. A custom `rendererFactory` must provide its own cancellation and disposal behavior.
+This audit covers applications that embed ghostty-webgpu, especially applications that create many terminals or own layout and transport. It records the current contract and the tests that cover it. The guarantees for renderer replacement apply to the built-in renderers. A custom `rendererFactory` must provide its own cancellation and disposal behavior.
 
 The application evidence comes from the [terminal application study](https://github.com/ShaulLavo/ghostty-webgpu/blob/6a9d3077d8c75cb9e37845222e3931f703c11455/.internal/reference-study-2026-10/lanes/04-rio-and-apps.md) and [companion project study](https://github.com/ShaulLavo/ghostty-webgpu/blob/6a9d3077d8c75cb9e37845222e3931f703c11455/.internal/reference-study-2026-10/lanes/06-companions-workloads.md). Terax needed explicit memory reclamation, shared modules, scrollback budgets, and generation-checked fallback. Go-booba reached into renderer geometry and tracked write depth to distinguish terminal replies from user input.
 
