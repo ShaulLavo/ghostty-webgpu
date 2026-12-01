@@ -3,11 +3,7 @@
 ## Ghostty
 
 `ghostty-webgpu` builds `ghostty-vt.wasm` without patches from the Ghostty revision recorded in
-[`ghostty-vt.provenance.json`](./ghostty-vt.provenance.json). It builds the host-native config
-resolver executables without patches from `c8554f28e0efe2f5595f32020371c34b25ec628f`.
-
-The resolver revision pins its separate immutable runtime-theme archive. The
-executables and resources are present only for the package's supported macOS and Linux hosts.
+[`ghostty-vt.provenance.json`](./ghostty-vt.provenance.json).
 
 - Source: <https://github.com/ghostty-org/ghostty>
 - License: MIT

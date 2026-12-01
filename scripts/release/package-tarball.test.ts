@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
@@ -13,6 +13,22 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
+
+function packFixture(workspace: string, source: string) {
+  const script = `import { createTarball } from ${JSON.stringify(helper)}; console.log(await createTarball(${JSON.stringify(workspace)},${JSON.stringify(source)}));`
+  return spawnSync('bun', ['--eval', script], {
+    cwd: source,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      npm_config_omit: 'dev',
+      NPM_CONFIG_OMIT: 'dev',
+      npm_config_cache: join(root, 'npm-cache'),
+      NPM_CONFIG_CACHE: join(root, 'npm-cache'),
+    },
+  })
+}
 
 test('default packing runs prepack once and resolves only family catalog ranges in an isolated production stage', async () => {
   const source = join(root, 'family')
@@ -28,7 +44,7 @@ test('default packing runs prepack once and resolves only family catalog ranges 
     version: '0.0.1',
     type: 'module',
     repository: { type: 'git', url: 'https://example.invalid/source.git' },
-    files: ['dist', 'LICENSE', 'native/tool', 'native/absent'],
+    files: ['dist', 'LICENSE'],
     exports: { '.': './dist/index.js' },
     workspaces: {
       packages: [],
@@ -40,9 +56,6 @@ test('default packing runs prepack once and resolves only family catalog ranges 
   const original = JSON.stringify(manifest, null, 2) + '\n'
   await writeFile(join(source, 'package.json'), original)
   await writeFile(join(source, 'LICENSE'), 'fixture license')
-  await mkdir(join(source, 'native'))
-  await writeFile(join(source, 'native/tool'), 'fixture executable')
-  await chmod(join(source, 'native/tool'), 0o755)
   await writeFile(join(source, 'private-workload'), 'excluded')
   await writeFile(
     join(source, 'prepack.ts'),
@@ -50,19 +63,7 @@ test('default packing runs prepack once and resolves only family catalog ranges 
 const count=existsSync('prepack-count')?Number(readFileSync('prepack-count','utf8')):0;
 writeFileSync('prepack-count',String(count+1));mkdirSync('dist',{recursive:true});writeFileSync('dist/index.js','export const answer=42');`,
   )
-  const script = `import { createTarball } from ${JSON.stringify(helper)}; console.log(await createTarball(${JSON.stringify(workspace)},${JSON.stringify(source)}));`
-  const result = spawnSync('bun', ['--eval', script], {
-    cwd: source,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      NODE_ENV: 'production',
-      npm_config_omit: 'dev',
-      NPM_CONFIG_OMIT: 'dev',
-      npm_config_cache: join(root, 'npm-cache'),
-      NPM_CONFIG_CACHE: join(root, 'npm-cache'),
-    },
-  })
+  const result = packFixture(workspace, source)
   expect(result.status, result.stderr).toBe(0)
   expect(await readFile(join(source, 'prepack-count'), 'utf8')).toBe('1')
   expect(await readFile(join(source, 'package.json'), 'utf8')).toBe(original)
@@ -82,8 +83,29 @@ writeFileSync('prepack-count',String(count+1));mkdirSync('dist',{recursive:true}
   expect(await readFile(join(unpacked, 'package/dist/index.js'), 'utf8')).toBe(
     'export const answer=42',
   )
-  expect((await stat(join(unpacked, 'package/native/tool'))).mode & 0o777).toBe(0o755)
   expect(spawnSync('tar', ['-tzf', tarball], { encoding: 'utf8' }).stdout).not.toContain(
     'private-workload',
   )
 }, 20_000)
+
+test('fails to pack when a declared release file is missing', async () => {
+  const source = join(root, 'source')
+  const workspace = join(root, 'work')
+  await mkdir(source)
+  await mkdir(workspace)
+  await writeFile(
+    join(source, 'package.json'),
+    JSON.stringify({
+      name: 'ghostty-pack-fixture',
+      version: '0.0.1',
+      files: ['missing.md'],
+      scripts: { prepack: 'bun prepack.ts' },
+    }),
+  )
+  await writeFile(join(source, 'prepack.ts'), 'export {}\n')
+
+  const result = packFixture(workspace, source)
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('packed package is missing')
+  expect(result.stderr).toContain('missing.md')
+})

@@ -1,20 +1,21 @@
 import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  openSync,
-  readSync,
-  type BigIntStats,
-} from 'node:fs'
-import { access, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+  access,
+  cp,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { installedBytes, transferBytes } from './package-measurements'
 
 const projectRoot = join(import.meta.dirname, '../..')
-const maximumTarballBytes = 22 * 1024 * 1024
 
 class PackageSmokeError extends Error {
   constructor(message: string) {
@@ -27,20 +28,9 @@ interface RunOptions {
   readonly env?: NodeJS.ProcessEnv
 }
 
-interface FileState {
-  readonly ctimeNs: bigint
-  readonly dev: bigint
-  readonly ino: bigint
-  readonly mode: bigint
-  readonly mtimeNs: bigint
-  readonly size: bigint
-}
-
-interface OpenFileSnapshot {
-  readonly descriptor: number
-  readonly path: string
+interface TarballMeasurement {
+  readonly bytes: number
   readonly sha256: string
-  readonly state: FileState
 }
 
 async function run(
@@ -107,102 +97,14 @@ async function rejectPath(path: string): Promise<void> {
   throw new PackageSmokeError(`packed package contains stale output ${path}`)
 }
 
-function openFileSnapshot(path: string, maximumBytes: number): OpenFileSnapshot {
-  let descriptor: number
-  try {
-    descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
-  } catch {
-    throw new PackageSmokeError('tarball must name a readable regular file')
+async function measureTarball(path: string): Promise<TarballMeasurement> {
+  const file = await lstat(path)
+  if (!file.isFile() || file.size === 0) {
+    throw new PackageSmokeError('tarball must name a nonempty regular file')
   }
-  try {
-    const before = fstatSync(descriptor, { bigint: true })
-    validateSnapshotFile(before, maximumBytes)
-    const bytes = readDescriptor(descriptor, Number(before.size))
-    const after = fstatSync(descriptor, { bigint: true })
-    if (!sameStats(before, after) || BigInt(bytes.length) !== after.size) {
-      throw new PackageSmokeError('tarball changed while its identity was recorded')
-    }
-    return {
-      descriptor,
-      path,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-      state: fileState(after),
-    }
-  } catch (error) {
-    closeSync(descriptor)
-    throw error
-  }
-}
-
-function assertOpenFileUnchanged(snapshot: OpenFileSnapshot, maximumBytes: number): void {
-  const heldBefore = fstatSync(snapshot.descriptor, { bigint: true })
-  validateSnapshotFile(heldBefore, maximumBytes)
-  const heldBytes = readDescriptor(snapshot.descriptor, Number(heldBefore.size))
-  const heldAfter = fstatSync(snapshot.descriptor, { bigint: true })
-  const heldHash = createHash('sha256').update(heldBytes).digest('hex')
-  if (!sameStats(heldBefore, heldAfter) || !sameState(snapshot.state, fileState(heldAfter))) {
-    throw new PackageSmokeError('supplied tarball metadata changed during verification')
-  }
-  if (heldHash !== snapshot.sha256) {
-    throw new PackageSmokeError('supplied tarball bytes changed during verification')
-  }
-
-  const current = openFileSnapshot(snapshot.path, maximumBytes)
-  try {
-    if (!sameState(snapshot.state, current.state) || snapshot.sha256 !== current.sha256) {
-      throw new PackageSmokeError('supplied tarball path changed during verification')
-    }
-  } finally {
-    closeSync(current.descriptor)
-  }
-}
-
-function readDescriptor(descriptor: number, bytes: number): Buffer {
-  const result = Buffer.alloc(bytes)
-  let offset = 0
-  while (offset < bytes) {
-    const count = readSync(descriptor, result, offset, bytes - offset, offset)
-    if (count === 0) throw new PackageSmokeError('tarball was truncated while it was read')
-    offset += count
-  }
-  const overflow = Buffer.alloc(1)
-  if (readSync(descriptor, overflow, 0, 1, bytes) !== 0) {
-    throw new PackageSmokeError('tarball grew while it was read')
-  }
-  return result
-}
-
-function validateSnapshotFile(stats: BigIntStats, maximumBytes: number): void {
-  if (!stats.isFile()) throw new PackageSmokeError('tarball is not a regular file')
-  if (stats.size < 1n || stats.size > BigInt(maximumBytes)) {
-    throw new PackageSmokeError('tarball exceeds its byte bound')
-  }
-}
-
-function fileState(stats: BigIntStats): FileState {
-  return {
-    ctimeNs: stats.ctimeNs,
-    dev: stats.dev,
-    ino: stats.ino,
-    mode: stats.mode,
-    mtimeNs: stats.mtimeNs,
-    size: stats.size,
-  }
-}
-
-function sameStats(left: BigIntStats, right: BigIntStats): boolean {
-  return sameState(fileState(left), fileState(right))
-}
-
-function sameState(left: FileState, right: FileState): boolean {
-  return (
-    left.ctimeNs === right.ctimeNs &&
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.mode === right.mode &&
-    left.mtimeNs === right.mtimeNs &&
-    left.size === right.size
-  )
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk)
+  return { bytes: file.size, sha256: hash.digest('hex') }
 }
 
 async function writeConsumerFiles(root: string): Promise<void> {
@@ -332,6 +234,10 @@ async function verifyBrowserFiles(packageRoot: string): Promise<void> {
     'types/legacy/core.d.ts',
     'types/legacy/hotkeys.d.ts',
     'types/legacy/index.d.ts',
+    'README.md',
+    'LICENSE',
+    'THIRD_PARTY_NOTICES.md',
+    'ghostty-vt.provenance.json',
     'ghostty-vt.wasm',
     'bridge.wasm',
     'canvas-compose.wasm',
@@ -490,7 +396,7 @@ async function verifyRelocatedInstall(packageRoot: string): Promise<void> {
   }
 }
 
-async function verifyInstalledPackage(root: string, tarball: string): Promise<void> {
+async function verifyInstalledPackage(root: string, tarball: TarballMeasurement): Promise<void> {
   const packageRoot = join(root, 'node_modules/ghostty-webgpu')
   await verifyBrowserFiles(packageRoot)
   await verifyRelocatedInstall(packageRoot)
@@ -519,7 +425,7 @@ async function verifyInstalledPackage(root: string, tarball: string): Promise<vo
 async function recordBrowserMeasurements(
   root: string,
   packageRoot: string,
-  tarball: string,
+  tarball: TarballMeasurement,
   javascript: ReturnType<typeof transferBytes>,
 ): Promise<void> {
   const wasm = []
@@ -535,12 +441,7 @@ async function recordBrowserMeasurements(
     })
   }
   const evidence = {
-    tarball: {
-      bytes: Bun.file(tarball).size,
-      sha256: createHash('sha256')
-        .update(new Uint8Array(await Bun.file(tarball).arrayBuffer()))
-        .digest('hex'),
-    },
+    tarball,
     installed: {
       packageBytes: await installedBytes(packageRoot),
       includingDependenciesBytes: await installedBytes(join(root, 'node_modules')),
@@ -558,7 +459,7 @@ async function recordBrowserMeasurements(
   console.log(`Package measurements: ${output}`)
 }
 
-async function suppliedTarball(argv: readonly string[]): Promise<string | undefined> {
+function suppliedTarball(argv: readonly string[]): string | undefined {
   if (argv.length === 0) return undefined
   if (argv.length !== 2 || argv[0] !== '--tarball' || !argv[1]) {
     throw new PackageSmokeError(
@@ -626,7 +527,7 @@ export async function createTarball(workspace: string, sourceRoot: string): Prom
       throw new PackageSmokeError('published file must name a path inside the package')
     }
     const source = join(sourceRoot, file)
-    if (!existsSync(source)) continue
+    await requirePath(source)
     await cp(source, join(stage, file), { recursive: true, preserveTimestamps: true })
   }
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
@@ -646,17 +547,14 @@ export async function createTarball(workspace: string, sourceRoot: string): Prom
 }
 
 async function main(): Promise<void> {
-  const input = await suppliedTarball(process.argv.slice(2))
-  const snapshot = input ? openFileSnapshot(input, maximumTarballBytes) : undefined
-  let workspace: string | undefined
-  let failure: unknown
-  let verified = ''
+  const input = suppliedTarball(process.argv.slice(2))
+  const workspace = await mkdtemp(join(tmpdir(), 'ghostty-webgpu-package-'))
   try {
-    workspace = await mkdtemp(join(tmpdir(), 'ghostty-webgpu-package-'))
     const consumerRoot = join(workspace, 'consumer')
     await mkdir(consumerRoot)
     await writeConsumerFiles(consumerRoot)
     const tarball = input ?? (await createTarball(workspace, projectRoot))
+    const measurement = await measureTarball(tarball)
     await run(
       [
         'npm',
@@ -670,24 +568,14 @@ async function main(): Promise<void> {
       ],
       consumerRoot,
     )
-    await verifyInstalledPackage(consumerRoot, tarball)
-    verified = input ? snapshot!.sha256 : (tarball.split('/').at(-1) ?? '')
-  } catch (error) {
-    failure = error
-  } finally {
-    if (snapshot) {
-      try {
-        assertOpenFileUnchanged(snapshot, maximumTarballBytes)
-      } catch (error) {
-        failure = error
-      } finally {
-        closeSync(snapshot.descriptor)
-      }
+    await verifyInstalledPackage(consumerRoot, measurement)
+    if (input && (await measureTarball(input)).sha256 !== measurement.sha256) {
+      throw new PackageSmokeError('supplied tarball changed during verification')
     }
-    if (workspace) await rm(workspace, { force: true, recursive: true })
+    console.log(`Verified packed consumer ${measurement.sha256}`)
+  } finally {
+    await rm(workspace, { force: true, recursive: true })
   }
-  if (failure) throw failure
-  console.log(`Verified packed consumer ${verified}`)
 }
 
 if (import.meta.main) await main()
