@@ -1053,7 +1053,6 @@
 
     "ghostty-web": ["ghostty-web@0.4.0", "", {}, "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg=="],
 
-    "ghostty-webgpu": ["ghostty-webgpu@0.3.36", "", { "dependencies": { "@webgpu/types": "0.1.74" }, "peerDependencies": { "@shaulavo/hotkeys": "^0.0.5" }, "optionalPeers": ["@shaulavo/hotkeys"] }, "sha512-S5aVTMRuoeMj1UQTq0G2QbdTQj7XtwGwrxG6IOjUt3+IVqfufd2xhEFqF2m2tpego2LZBoLhXgDatJtHuUCsHA=="],
 
     "ghostty-webgpu-demo": ["ghostty-webgpu-demo@workspace:demo"],
 
