@@ -3,7 +3,7 @@
 ## Product Direction
 
 - The product is Ghostty for the web with its own native API; Platform is one consumer, not the scope boundary.
-- Keep working notes and measurement receipts in `.internal/`.
+- Keep working notes and measurement receipts in the local, gitignored `.internal/` directory.
 
 ## Organization
 
@@ -48,7 +48,7 @@ For array construction: combine arrays with `concat` and use fresh array results
 
 ## Build And Tests
 
-- Autonomous performance research follows [.internal/program.md](.internal/program.md), using the current local research checkpoint and existing benchmark qualification.
+- Autonomous performance research follows [docs/performance-program.md](docs/performance-program.md), using the current local research checkpoint and existing benchmark qualification.
 - Consumers execute `dist`; run `bun run build` after source changes.
 - Core tests run in plain Vitest under Node and must not require DOM globals.
 - Renderer GPU tests use the separate `vitest.browser.config.ts` project and real Chromium. Do not

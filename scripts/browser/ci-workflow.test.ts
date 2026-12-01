@@ -39,7 +39,7 @@ test('CI runs every required check in one verify job with no error suppression',
   const run = step(verify, 'Browser tests')
   expect(run.if).toBe(codeChanged)
   expect(run.run).toBe('bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3')
-  expect(step(verify, 'Verify both docs sites, examples and search').run).toBe(
+  expect(step(verify, 'Verify the docs, examples and search').run).toBe(
     'bun run sites:verify "$PWD/.artifacts/docs-browser" 4327',
   )
   expect(steps(verify).every((entry) => entry['continue-on-error'] === undefined)).toBe(true)
@@ -80,13 +80,13 @@ test('browser runner covers every engine and propagates failures across all slic
   expect(executed.size).toBe(slices.length * BROWSER_ENGINES.length)
 })
 
-test('verify builds once, keeps site TypeDoc builds serial, and runs workflow self-checks', () => {
+test('verify builds packages before the site and runs workflow self-checks', () => {
   const entries = steps(verify)
   const build = entries.indexOf(step(verify, 'Build and check all packages'))
   const sitesBuild = entries.indexOf(
-    step(verify, 'Build both sites and dry-run the Worker from the verified packages'),
+    step(verify, 'Build the site and dry-run the Worker from the verified packages'),
   )
-  const sitesVerify = entries.indexOf(step(verify, 'Verify both docs sites, examples and search'))
+  const sitesVerify = entries.indexOf(step(verify, 'Verify the docs, examples and search'))
   const browserRun = entries.indexOf(step(verify, 'Browser tests'))
   expect(build).toBeGreaterThanOrEqual(0)
   expect(sitesBuild).toBeGreaterThan(build)
@@ -95,7 +95,9 @@ test('verify builds once, keeps site TypeDoc builds serial, and runs workflow se
   const sitesBuildScript = String(entries[sitesBuild]?.run)
   expect(entries[sitesBuild]?.shell).toBe('bash')
   expect(sitesBuildScript).toContain('set -euo pipefail')
-  expect(sitesBuildScript).not.toContain('&')
+  expect(sitesBuildScript).toContain('bunx astro build --base /')
+  expect(sitesBuildScript).toContain('bun run site:worker:dry-run')
+  expect(sitesBuildScript.match(/astro build/g)).toHaveLength(1)
   expect(step(verify, 'Check browser CI coverage and required gates').run).toBe(
     'bun test scripts/browser/ci-workflow.test.ts',
   )

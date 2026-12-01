@@ -17,7 +17,6 @@ export GHOSTTY_SITES_RUN_ID
 declare -a child_pids=()
 declare -a tracked_pids=()
 cleaned=0
-started_pid=''
 
 signal_child() {
   local pid=$1
@@ -136,75 +135,38 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
-start_preview() {
-  local site=$1
-  local site_port=$2
-  local base=$3
-  mkdir -p "$evidence/$site"
-  if [[ "$has_setsid" == 1 ]]; then
-    (cd "$root/$site" && exec setsid bun node_modules/.bin/astro preview --ignore-lock --base "$base" --host 127.0.0.1 --port "$site_port" >"$evidence/$site/preview.log" 2>&1) &
-  else
-    (cd "$root/$site" && exec bun node_modules/.bin/astro preview --ignore-lock --base "$base" --host 127.0.0.1 --port "$site_port" >"$evidence/$site/preview.log" 2>&1) &
-  fi
-  started_pid=$!
-  child_pids+=("$started_pid")
-}
+site_url="http://127.0.0.1:$port"
+site_evidence="$evidence/site"
+preview_log="$site_evidence/preview.log"
+mkdir -p "$site_evidence"
+
+if [[ "$has_setsid" == 1 ]]; then
+  prefix=(setsid)
+else
+  prefix=()
+fi
+
+(cd "$root/site" && exec "${prefix[@]}" bun node_modules/.bin/astro preview --ignore-lock --base / --host 127.0.0.1 --port "$port" >"$preview_log" 2>&1) &
+preview_pid=$!
+child_pids+=("$preview_pid")
 
 wait_for_preview() {
-  local site=$1
-  local site_port=$2
-  local base=$3
-  local pid=$4
-  local log="$evidence/$site/preview.log"
-  local expected="http://127.0.0.1:$site_port$base"
-  local ready=0
-  for _attempt in $(seq 1 60); do
-    if ! kill -0 "$pid" 2>/dev/null; then
-      cat "$log"
-      exit 1
-    fi
-    if grep -Fq "$expected" "$log" && curl --fail --silent "http://127.0.0.1:$site_port${base}docs/" >/dev/null; then
-      ready=1
+  local attempt
+  for attempt in $(seq 1 60); do
+    if ! kill -0 "$preview_pid" 2>/dev/null; then
       break
+    fi
+    if grep -Fq "$site_url/" "$preview_log" && curl --fail --silent "$site_url/docs/" >/dev/null; then
+      return
     fi
     sleep 1
   done
-  if [[ "$ready" != 1 ]]; then
-    cat "$log"
-    exit 1
-  fi
+  cat "$preview_log"
+  return 1
 }
 
-site_port=$port
-classic_port=$((port + 1))
-
-start_preview site "$site_port" /
-site_preview=$started_pid
-
-start_preview site-classic "$classic_port" /ghostty-webgpu/
-classic_preview=$started_pid
-
-wait_for_preview site "$site_port" / "$site_preview"
-wait_for_preview site-classic "$classic_port" /ghostty-webgpu/ "$classic_preview"
-
-if [[ "$has_setsid" == 1 ]]; then
-  (cd "$root/site" && exec setsid bun scripts/verify-docs.ts "http://127.0.0.1:$site_port/docs/" "$evidence/site") &
-else
-  (cd "$root/site" && exec bun scripts/verify-docs.ts "http://127.0.0.1:$site_port/docs/" "$evidence/site") &
-fi
-site_verify=$!
-child_pids+=("$site_verify")
-
-if [[ "$has_setsid" == 1 ]]; then
-  (cd "$root/site-classic" && exec setsid bun scripts/verify-docs.ts "http://127.0.0.1:$classic_port/ghostty-webgpu/docs/" "$evidence/site-classic") &
-else
-  (cd "$root/site-classic" && exec bun scripts/verify-docs.ts "http://127.0.0.1:$classic_port/ghostty-webgpu/docs/" "$evidence/site-classic") &
-fi
-classic_verify=$!
-child_pids+=("$classic_verify")
-
-status=0
-wait "$site_verify" || status=$?
-wait "$classic_verify" || status=$?
-cleanup
-exit "$status"
+wait_for_preview
+(cd "$root/site" && exec "${prefix[@]}" bun scripts/verify-docs.ts "$site_url/docs/" "$site_evidence") &
+verify_pid=$!
+child_pids+=("$verify_pid")
+wait "$verify_pid"

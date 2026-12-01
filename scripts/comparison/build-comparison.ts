@@ -34,7 +34,6 @@ await mkdir(output, { recursive: true })
 const benchmarkPatterns = [
   'bench',
   'scripts/comparison/comparison*',
-  'scripts/study',
   'scripts/comparison/build-comparison.ts',
 ]
 const benchmark = await sourceInventory(root, checkoutFiles(root, benchmarkPatterns))
