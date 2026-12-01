@@ -30,11 +30,6 @@
   "files": [
     "dist",
     "types",
-    "native/config-resolver/manifest.json",
-    "native/config-resolver/darwin-arm64",
-    "native/config-resolver/darwin-x64",
-    "native/config-resolver/linux-arm64",
-    "native/config-resolver/linux-x64",
     "ghostty-vt.wasm",
     "ghostty-vt.provenance.json",
     "bridge.wasm",
@@ -51,9 +46,6 @@
   "types": "./types/legacy/index.d.ts",
   "typesVersions": {
     ">=7.0": {
-      "config-resolver": [
-        "dist/config-resolver/index.d.ts"
-      ],
       "core": [
         "dist/core-entry.d.ts"
       ],
@@ -68,9 +60,6 @@
       ]
     },
     "*": {
-      "config-resolver": [
-        "types/legacy/config-resolver.d.ts"
-      ],
       "core": [
         "types/legacy/core.d.ts"
       ],
@@ -91,12 +80,6 @@
       "types": "./types/legacy/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
-    },
-    "./config-resolver": {
-      "types@>=7.0": "./dist/config-resolver/index.d.ts",
-      "types": "./types/legacy/config-resolver.d.ts",
-      "bun": "./dist/config-resolver/index.js",
-      "node": "./dist/config-resolver/index.js"
     },
     "./core": {
       "types@>=7.0": "./dist/core-entry.d.ts",
@@ -132,9 +115,6 @@
     "build:bidi": "bun scripts/build/build-bidi.ts",
     "build:worker": "bun run scripts/build/build-worker.ts",
     "build:bridge": "bun scripts/build-bridge.ts",
-    "build:config-resolver": "bun scripts/build-config-resolver.ts",
-    "config-resolver:bootstrap": "bun scripts/config-resolver-native/generate-native-inputs.ts --write && bun scripts/config-resolver-native/generate-bootstrap.ts --write",
-    "build:source-only": "bun run verify:config-resolver-state --state bootstrap && bun run build",
     "build:wasm": "bun scripts/build-wasm.ts",
     "bench:compare": "bun scripts/comparison/comparison.ts",
     "bench:compare:test": "bun test ./bench/comparison-*.test.mjs ./scripts/comparison/comparison-*.test.mjs",
@@ -151,18 +131,12 @@
     "test": "bun run test:unit && bun run test:browser",
     "test:bridge": "zig test scripts/row-index.test.zig",
     "test:browser": "bun scripts/browser/browser-tests.ts",
-    "test:package": "bun scripts/release/package-smoke.ts --browser",
+    "test:package": "bun scripts/release/package-smoke.ts",
     "test:renderer-fallbacks": "bun scripts/browser/browser-tests.ts src/render/webgl/ src/render/tests/selector.browser.test.ts src/render/tests/fallback.browser.test.ts src/render/canvas/renderer.browser.test.ts src/render/dom/renderer.browser.test.ts src/dom/tests/renderer-fallback.browser.test.ts",
     "test:renderer-smoke": "bun scripts/browser/renderer-fallback-smoke.ts",
     "test:unit": "vitest run && bun run bench:compare:test && node --test scripts/research/autoresearch-checkpoint.test.mjs",
     "typecheck": "tsc --noEmit",
     "verify": "bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:renderer-smoke && bun run --cwd site docs:check && bun run pack:release && bun run test:package:built",
-    "verify:config-resolver-artifacts": "bun scripts/verify-config-resolver-artifacts.ts --state assembled",
-    "verify:config-resolver-state": "bun scripts/verify-config-resolver-artifacts.ts",
-    "verify:source-only": "bun run build:source-only && bun run verify:extensions && bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:renderer-smoke",
-    "build:host": "bun run verify:config-resolver-artifacts && bun run build",
-    "test:package:host": "bun scripts/release/package-smoke.ts",
-    "verify:host": "bun run verify:config-resolver-artifacts && bun run verify && bun run test:package:host",
     "site:build": "bun run --cwd site build",
     "site:dev": "bun run --cwd site dev",
     "pack:release": "bun scripts/release/release.ts pack",

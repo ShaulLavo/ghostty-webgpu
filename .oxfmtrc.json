@@ -8,19 +8,6 @@
   "tabWidth": 2,
   "useTabs": false,
   "sortPackageJson": true,
-  "ignorePatterns": [
-    "node_modules",
-    "dist",
-    "coverage",
-    "bun.lock",
-    "docs/config-resolver-feasibility.json",
-    "docs/config-resolver-feasibility.md",
-    "native/config-resolver/**/*.json",
-    "scripts/config-resolver-native/build-recipe.json",
-    "scripts/config-resolver-native/fixtures/native-protocol/canonical-ready.json",
-    "scripts/config-resolver-native/native-inputs.json",
-    "scripts/config-resolver-proof/proof-recipe.json",
-    "*.tsbuildinfo"
-  ],
+  "ignorePatterns": ["node_modules", "dist", "coverage", "bun.lock", "*.tsbuildinfo"],
   "sortTailwindcss": true
 }

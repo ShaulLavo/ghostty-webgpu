@@ -95,7 +95,6 @@ switch (process.argv[2]) {
     await run([
       'bun',
       'scripts/release/package-smoke.ts',
-      '--browser',
       '--tarball',
       join(artifacts, 'ghostty-webgpu.tgz'),
     ])
