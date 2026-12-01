@@ -144,7 +144,7 @@ fn writeProfile(writer: *std.Io.Writer, config: *const Config) !void {
     try writer.writeAll(",\"surface\":{\"backgroundBlur\":");
     try writeBackgroundBlur(writer, config.@"background-blur");
     try writer.writeAll(",\"backgroundOpacity\":");
-    try writeCanonicalBoundedFloat(writer, config.@"background-opacity");
+    try writeCanonicalClampedUnitFloat(writer, config.@"background-opacity");
     try writer.writeAll(",\"backgroundOpacityCells\":");
     try writer.writeAll(if (config.@"background-opacity-cells") "true" else "false");
     try writer.writeAll("},\"windowColorspace\":\"");
@@ -153,6 +153,12 @@ fn writeProfile(writer: *std.Io.Writer, config: *const Config) !void {
         .@"display-p3" => "display-p3",
     });
     try writer.writeAll("\"}");
+}
+
+fn writeCanonicalClampedUnitFloat(writer: *std.Io.Writer, value: f64) !void {
+    if (!std.math.isFinite(value)) return error.NonFiniteProtocolNumber;
+    // Match Ghostty's renderer clamp of background-opacity to [0, 1].
+    try writeCanonicalBoundedFloat(writer, std.math.clamp(value, 0.0, 1.0));
 }
 
 fn writeCanonicalBoundedFloat(writer: *std.Io.Writer, value: f64) !void {

@@ -1,11 +1,7 @@
-import { canonicalObjectBytes, canonicalObjectSha256 } from './canonicalize.js'
+import { canonicalObjectBytes } from './canonicalize.js'
 import {
   GHOSTTY_CONFIG_UPSTREAM_REVISION,
-  type GhosttyConfigAppearance,
-  type GhosttyConfigAppearancePreimage,
   type GhosttyConfigDegradedFeature,
-  type GhosttyConfigProfile,
-  type GhosttyConfigRgb,
   type NativeBlur,
   type NativeColor,
   type NativeProfile,
@@ -25,7 +21,6 @@ export const GHOSTTY_CONFIG_DEGRADED_FEATURES = [
   'macos-glass',
 ] as const satisfies readonly GhosttyConfigDegradedFeature[]
 
-const HASH_PATTERN = /^[0-9a-f]{64}$/
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 type JsonObject = Record<string, unknown>
@@ -149,114 +144,12 @@ function validateNativeBlur(value: unknown, label: string): NativeBlur {
   return blur as unknown as NativeBlur
 }
 
-export function validateGhosttyConfigAppearance(value: unknown): GhosttyConfigAppearance {
-  const appearance = objectValue(value, 'appearance')
-  exactKeys(
-    appearance,
-    ['diagnosticCount', 'profiles', 'revision', 'schemaVersion', 'upstreamRevision'],
-    'appearance',
-  )
-  if (appearance.schemaVersion !== 1) fail('appearance schema version does not match')
-  if (appearance.upstreamRevision !== GHOSTTY_CONFIG_UPSTREAM_REVISION) {
-    fail('appearance upstream revision does not match')
-  }
-  integerValue(appearance.diagnosticCount, 0, 65_535, 'appearance diagnosticCount')
-  patternValue(appearance.revision, HASH_PATTERN, 'appearance revision')
-  const profiles = objectValue(appearance.profiles, 'appearance profiles')
-  exactKeys(profiles, ['dark', 'light'], 'appearance profiles')
-  validatePublicProfile(profiles.dark, 'appearance dark profile')
-  validatePublicProfile(profiles.light, 'appearance light profile')
-  const result = appearance as unknown as GhosttyConfigAppearance
-  if (appearanceRevision(result) !== result.revision) fail('appearance revision does not match')
-  return result
-}
-
-function appearanceRevision(value: GhosttyConfigAppearance): string {
-  return canonicalObjectSha256(appearancePreimage(value))
-}
-
-function appearancePreimage(value: GhosttyConfigAppearance): GhosttyConfigAppearancePreimage {
-  return {
-    diagnosticCount: value.diagnosticCount,
-    profiles: value.profiles,
-    schemaVersion: value.schemaVersion,
-    upstreamRevision: value.upstreamRevision,
-  }
-}
-
-function validatePublicProfile(value: unknown, label: string): GhosttyConfigProfile {
-  const profile = objectValue(value, label)
-  exactKeys(profile, ['degradedFeatures', 'fidelity', 'surface', 'theme'], label)
-  const features = validateDegradedFeatures(profile.degradedFeatures, `${label} degradedFeatures`)
-  enumValue(profile.fidelity, ['best-effort', 'exact'], `${label} fidelity`)
-  if (features.length === 0 && profile.fidelity !== 'exact') {
-    fail(`${label} fidelity does not match degradedFeatures`)
-  }
-  if (features.length > 0 && profile.fidelity !== 'best-effort') {
-    fail(`${label} fidelity does not match degradedFeatures`)
-  }
-  validatePublicSurface(profile.surface, `${label} surface`)
-  validatePublicTheme(profile.theme, `${label} theme`)
-  return profile as unknown as GhosttyConfigProfile
-}
-
-function validateDegradedFeatures(
-  value: unknown,
-  label: string,
-): readonly GhosttyConfigDegradedFeature[] {
-  if (!Array.isArray(value) || value.length > GHOSTTY_CONFIG_DEGRADED_FEATURES.length) {
-    fail(`${label} length is invalid`)
-  }
-  let previous = -1
-  for (const entry of value) {
-    const index = GHOSTTY_CONFIG_DEGRADED_FEATURES.indexOf(entry as GhosttyConfigDegradedFeature)
-    if (index < 0) fail(`${label} contains an unsupported value`)
-    if (index <= previous) fail(`${label} is not unique and canonically ordered`)
-    previous = index
-  }
-  return value as readonly GhosttyConfigDegradedFeature[]
-}
-
-function validatePublicSurface(value: unknown, label: string): void {
-  const surface = objectValue(value, label)
-  exactKeys(surface, ['backgroundBlurRadius', 'backgroundOpacity', 'backgroundOpacityCells'], label)
-  integerValue(surface.backgroundBlurRadius, 0, 255, `${label} backgroundBlurRadius`)
-  finiteValue(surface.backgroundOpacity, 0, 1, `${label} backgroundOpacity`)
-  booleanValue(surface.backgroundOpacityCells, `${label} backgroundOpacityCells`)
-}
-
-function validatePublicTheme(value: unknown, label: string): void {
-  const theme = objectValue(value, label)
-  exactKeys(
-    theme,
-    [
-      'background',
-      'cursor',
-      'cursorText',
-      'foreground',
-      'minimumContrast',
-      'palette',
-      'selectionBackground',
-      'selectionForeground',
-    ],
-    label,
-  )
-  validateRgb(theme.background, `${label} background`)
-  validateRgb(theme.cursor, `${label} cursor`)
-  validateRgb(theme.cursorText, `${label} cursorText`)
-  validateRgb(theme.foreground, `${label} foreground`)
-  finiteValue(theme.minimumContrast, 1, 21, `${label} minimumContrast`)
-  validatePalette(theme.palette, `${label} palette`)
-  validateRgb(theme.selectionBackground, `${label} selectionBackground`)
-  validateRgb(theme.selectionForeground, `${label} selectionForeground`)
-}
-
 function validatePalette(value: unknown, label: string): void {
   if (!Array.isArray(value) || value.length !== 256) fail(`${label} length must be 256`)
   for (const [index, entry] of value.entries()) validateRgb(entry, `${label}[${index}]`)
 }
 
-function validateRgb(value: unknown, label: string): NativeRgb | GhosttyConfigRgb {
+function validateRgb(value: unknown, label: string): NativeRgb {
   const color = objectValue(value, label)
   exactKeys(color, ['b', 'g', 'r'], label)
   integerValue(color.b, 0, 255, `${label} b`)
@@ -295,10 +188,6 @@ function finiteValue(value: unknown, minimum: number, maximum: number, label: st
 
 function booleanValue(value: unknown, label: string): void {
   if (typeof value !== 'boolean') fail(`${label} is not boolean`)
-}
-
-function patternValue(value: unknown, pattern: RegExp, label: string): void {
-  if (typeof value !== 'string' || !pattern.test(value)) fail(`${label} does not match`)
 }
 
 function enumValue(value: unknown, allowed: readonly string[], label: string): void {

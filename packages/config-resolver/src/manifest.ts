@@ -23,6 +23,7 @@ export const APPROVED_TARGET_CEILINGS = {
 
 export const NATIVE_EXECUTABLE_PATH = 'bin/ghostty-config-resolver' as const
 export const NATIVE_RESOURCES_ROOT = 'resources' as const
+export const PINNED_THEME_FILE_COUNT = 602 as const
 
 const MANIFEST_FILENAME = 'manifest.json'
 const MAXIMUM_MANIFEST_BYTES = 2 * 1024 * 1024
@@ -208,11 +209,16 @@ function validateTargetFileRoles(
     fail(`${target} executable record does not match`)
   }
   const themesPrefix = `${NATIVE_RESOURCES_ROOT}/themes/`
+  let resourceCount = 0
   for (const file of files) {
     if (file.role !== 'resource') continue
+    resourceCount += 1
     if (!file.path.startsWith(themesPrefix)) fail(`${target} resource escapes themes root`)
     const leaf = file.path.slice(themesPrefix.length)
     if (!leaf || leaf.includes('/')) fail(`${target} resource must sit directly under themes`)
+  }
+  if (resourceCount !== PINNED_THEME_FILE_COUNT) {
+    fail(`${target} resource count does not match pinned theme inventory`)
   }
 }
 
@@ -331,7 +337,8 @@ function assertStableStats(before: Stats, after: Stats, bytes: number): void {
 }
 
 function octalMode(stats: Stats): string {
-  return (stats.mode & 0o777).toString(8).padStart(4, '0')
+  // Include setuid/setgid/sticky bits so elevated modes like 04755 are rejected.
+  return (stats.mode & 0o7777).toString(8).padStart(4, '0')
 }
 
 function relativePathValue(value: unknown, label: string): void {

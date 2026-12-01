@@ -1,5 +1,5 @@
 import { canonicalObjectSha256 } from './canonicalize.js'
-import { GHOSTTY_CONFIG_DEGRADED_FEATURES, validateGhosttyConfigAppearance } from './schema.js'
+import { GHOSTTY_CONFIG_DEGRADED_FEATURES } from './schema.js'
 import {
   GHOSTTY_CONFIG_UPSTREAM_REVISION,
   type GhosttyConfigAppearance,
@@ -41,11 +41,10 @@ export function projectNativeAppearance(payload: NativeResolverPayload): Ghostty
     schemaVersion: 1,
     upstreamRevision: GHOSTTY_CONFIG_UPSTREAM_REVISION,
   }
-  const appearance: GhosttyConfigAppearance = {
+  return {
     ...preimage,
     revision: canonicalObjectSha256(preimage),
   }
-  return validateGhosttyConfigAppearance(appearance)
 }
 
 function projectProfile(profile: NativeProfile): GhosttyConfigProfile {

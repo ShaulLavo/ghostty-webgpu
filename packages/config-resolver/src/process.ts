@@ -123,6 +123,7 @@ class ResolverProcessController {
   private escalation: TimerToken | null = null
   private exited = false
   private settled = false
+  private terminationSettling = false
 
   constructor(
     private readonly child: ResolverChildProcess,
@@ -176,6 +177,8 @@ class ResolverProcessController {
       this.discardOutput()
     }
     this.clearDeadline()
+    // Keep the post-SIGKILL settle deadline intact so a late exit cannot extend it.
+    if (this.terminationSettling) return
     this.scheduleCloseFallback(code, signal)
   }
 
@@ -235,6 +238,7 @@ class ResolverProcessController {
   private escalateTermination(): void {
     if (this.closed || this.settled) return
     this.kill('SIGKILL')
+    this.terminationSettling = true
     this.escalation = this.dependencies.setTimer(
       () => this.finish(unavailable(this.cause ?? 'resolver-failed')),
       RESOLVER_TERMINATION_GRACE_MS,

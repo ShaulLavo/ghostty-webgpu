@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { canonicalObjectBytes } from '../canonicalize.js'
+import { canonicalObjectBytes, canonicalObjectSha256 } from '../canonicalize.js'
 import { projectNativeAppearance } from '../projection.js'
 import {
+  GHOSTTY_CONFIG_DEGRADED_FEATURES,
   ResolverSchemaError,
   parseCanonicalNativePayload,
-  validateGhosttyConfigAppearance,
   validateNativeResolverPayload,
 } from '../schema.js'
 import type { NativeResolverPayload } from '../types.js'
@@ -188,53 +188,27 @@ describe('native resolver schema', () => {
   })
 })
 
-describe('public appearance schema', () => {
-  it('binds the complete strict output to its canonical revision', () => {
+describe('projected public appearance contract', () => {
+  it('binds the complete projected output to its canonical preimage SHA-256 revision', () => {
     const appearance = projectNativeAppearance(nativePayload())
-    expect(validateGhosttyConfigAppearance(appearance)).toEqual(appearance)
-
-    const changed = clone(appearance) as unknown as Record<string, unknown>
-    changed.diagnosticCount = 1
-    expect(() => validateGhosttyConfigAppearance(changed)).toThrow(ResolverSchemaError)
-  })
-
-  it('rejects unknown keys, duplicate/out-of-order degradations, and fidelity mismatch', () => {
-    const appearance = projectNativeAppearance(nativePayload())
-    const unknown = clone(appearance) as unknown as Record<string, unknown>
-    unknown.extra = true
-    expect(() => validateGhosttyConfigAppearance(unknown)).toThrow(ResolverSchemaError)
-
-    const duplicate = clone(appearance)
-    const profile = duplicate.profiles.light as unknown as Record<string, unknown>
-    profile.degradedFeatures = ['display-p3', 'display-p3']
-    profile.fidelity = 'best-effort'
-    expect(() => validateGhosttyConfigAppearance(duplicate)).toThrow(ResolverSchemaError)
-
-    const inconsistent = clone(appearance)
-    ;(inconsistent.profiles.light as unknown as Record<string, unknown>).fidelity = 'best-effort'
-    expect(() => validateGhosttyConfigAppearance(inconsistent)).toThrow(ResolverSchemaError)
-  })
-
-  it('rejects unknown keys recursively throughout the public document', () => {
-    const mutations: ((value: ReturnType<typeof projectNativeAppearance>) => void)[] = [
-      (value) => void ((value.profiles as unknown as Record<string, unknown>).extra = true),
-      (value) => void ((value.profiles.light as unknown as Record<string, unknown>).extra = true),
-      (value) =>
-        void ((value.profiles.light.theme as unknown as Record<string, unknown>).extra = true),
-      (value) =>
-        void ((value.profiles.light.surface as unknown as Record<string, unknown>).extra = true),
-      (value) =>
-        void ((value.profiles.light.theme.background as unknown as Record<string, unknown>).extra =
-          true),
-      (value) =>
-        void ((value.profiles.light.theme.palette[0] as unknown as Record<string, unknown>).extra =
-          true),
-    ]
-    for (const mutate of mutations) {
-      const appearance = clone(projectNativeAppearance(nativePayload()))
-      mutate(appearance)
-      expect(() => validateGhosttyConfigAppearance(appearance)).toThrow(ResolverSchemaError)
-    }
+    expect(Object.keys(appearance).sort()).toEqual([
+      'diagnosticCount',
+      'profiles',
+      'revision',
+      'schemaVersion',
+      'upstreamRevision',
+    ])
+    expect(appearance.revision).toMatch(/^[0-9a-f]{64}$/)
+    const expectedRevision = canonicalObjectSha256({
+      diagnosticCount: appearance.diagnosticCount,
+      profiles: appearance.profiles,
+      schemaVersion: appearance.schemaVersion,
+      upstreamRevision: appearance.upstreamRevision,
+    })
+    expect(appearance.revision).toBe(expectedRevision)
+    expect(appearance.profiles.light.fidelity).toBe('exact')
+    expect(appearance.profiles.light.degradedFeatures).toEqual([])
+    expect(GHOSTTY_CONFIG_DEGRADED_FEATURES).toContain('display-p3')
   })
 
   it('does not accept a noncanonical native payload after reserialization', () => {

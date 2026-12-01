@@ -12,6 +12,7 @@ import {
   APPROVED_TARGET_CEILINGS,
   NATIVE_EXECUTABLE_PATH,
   NATIVE_RESOURCES_ROOT,
+  PINNED_THEME_FILE_COUNT,
   ResolverManifestError,
   loadVerifiedResolverBundle,
   validateNativeTargetManifest,
@@ -21,6 +22,8 @@ import {
 import { GHOSTTY_CONFIG_UPSTREAM_REVISION } from '../types.js'
 
 const roots: string[] = []
+const THEME_BYTES = Buffer.from('background = #212121\n')
+const THEME_SHA256 = createHash('sha256').update(THEME_BYTES).digest('hex')
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })))
@@ -46,6 +49,20 @@ function identity(
     role,
     sha256: createHash('sha256').update(bytes).digest('hex'),
   }
+}
+
+function themeName(index: number): string {
+  return `Theme-${String(index).padStart(3, '0')}`
+}
+
+function pinnedThemeRecords(count: number = PINNED_THEME_FILE_COUNT): NativeArtifactFile[] {
+  return Array.from({ length: count }, (_, index) => ({
+    bytes: THEME_BYTES.length,
+    mode: '0644' as const,
+    path: `${NATIVE_RESOURCES_ROOT}/themes/${themeName(index)}`,
+    role: 'resource' as const,
+    sha256: THEME_SHA256,
+  }))
 }
 
 function targetManifest(
@@ -74,17 +91,20 @@ async function createValidBundle(target: NativeResolverTarget = 'linux-x64'): Pr
   roots.push(root)
   const targetRoot = join(root, '.native', target)
   const executable = Buffer.from('verified executable')
-  const theme = Buffer.from('background = #212121\n')
+  const themesDir = join(targetRoot, 'resources', 'themes')
   await mkdir(join(targetRoot, 'bin'), { recursive: true })
-  await mkdir(join(targetRoot, 'resources', 'themes'), { recursive: true })
+  await mkdir(themesDir, { recursive: true })
   await writeFile(join(targetRoot, NATIVE_EXECUTABLE_PATH), executable)
   await chmod(join(targetRoot, NATIVE_EXECUTABLE_PATH), 0o755)
-  await writeFile(join(targetRoot, 'resources/themes/Afterglow'), theme)
-  await chmod(join(targetRoot, 'resources/themes/Afterglow'), 0o644)
-  const files = [
-    identity(NATIVE_EXECUTABLE_PATH, executable, '0755', 'executable'),
-    identity('resources/themes/Afterglow', theme, '0644', 'resource'),
-  ]
+  const themes = pinnedThemeRecords()
+  await Promise.all(
+    themes.map(async (entry) => {
+      const fullPath = join(targetRoot, ...entry.path.split('/'))
+      await writeFile(fullPath, THEME_BYTES)
+      await chmod(fullPath, 0o644)
+    }),
+  )
+  const files = [identity(NATIVE_EXECUTABLE_PATH, executable, '0755', 'executable')].concat(themes)
   const manifestPath = join(targetRoot, 'manifest.json')
   await writeFile(manifestPath, canonicalObjectBytes(targetManifest(target, files)))
   await chmod(manifestPath, 0o644)
@@ -96,39 +116,47 @@ async function createValidBundle(target: NativeResolverTarget = 'linux-x64'): Pr
 }
 
 describe('per-target native manifest schema', () => {
-  it('accepts a valid per-target manifest with resourcesRoot parent and direct theme files', () => {
-    const files = [
-      identity(NATIVE_EXECUTABLE_PATH, Buffer.from('bin'), '0755', 'executable'),
-      identity('resources/themes/Afterglow', Buffer.from('theme'), '0644', 'resource'),
-    ]
+  it('accepts a valid per-target manifest with resourcesRoot parent and full pinned theme inventory', () => {
+    const bin = identity(NATIVE_EXECUTABLE_PATH, Buffer.from('bin'), '0755', 'executable')
+    const files = [bin].concat(pinnedThemeRecords())
     const parsed = validateNativeTargetManifest(targetManifest('linux-x64', files), 'linux-x64')
     expect(parsed.resourcesRoot).toBe('resources')
     expect(parsed.target).toBe('linux-x64')
   })
 
-  it('rejects manifest.json listed inside files, nested ghostty/ themes, and bad resourcesRoot', () => {
+  it('rejects missing or incomplete theme inventories, manifest.json in files, nested ghostty/ themes, and bad resourcesRoot', () => {
     const bin = identity(NATIVE_EXECUTABLE_PATH, Buffer.from('bin'), '0755', 'executable')
-    const theme = identity('resources/themes/Afterglow', Buffer.from('theme'), '0644', 'resource')
+    const fullThemes = pinnedThemeRecords()
 
-    const withManifest = targetManifest('linux-x64', [
-      bin,
-      identity('manifest.json', Buffer.from('{}'), '0644', 'resource'),
-      theme,
-    ])
+    expect(() =>
+      validateNativeTargetManifest(targetManifest('linux-x64', [bin]), 'linux-x64'),
+    ).toThrow(ResolverManifestError)
+
+    const shortThemes = [bin].concat(pinnedThemeRecords(PINNED_THEME_FILE_COUNT - 1))
+    expect(() =>
+      validateNativeTargetManifest(targetManifest('linux-x64', shortThemes), 'linux-x64'),
+    ).toThrow(ResolverManifestError)
+
+    const withManifest = targetManifest(
+      'linux-x64',
+      [bin, identity('manifest.json', Buffer.from('{}'), '0644', 'resource')].concat(fullThemes),
+    )
     expect(() => validateNativeTargetManifest(withManifest, 'linux-x64')).toThrow(
       ResolverManifestError,
     )
 
-    const nestedGhostty = targetManifest('linux-x64', [
-      bin,
-      identity('resources/themes/ghostty/Afterglow', Buffer.from('theme'), '0644', 'resource'),
-    ])
+    const nestedGhostty = targetManifest(
+      'linux-x64',
+      [bin]
+        .concat(fullThemes.slice(0, PINNED_THEME_FILE_COUNT - 1))
+        .concat([identity('resources/themes/ghostty/Afterglow', THEME_BYTES, '0644', 'resource')]),
+    )
     expect(() => validateNativeTargetManifest(nestedGhostty, 'linux-x64')).toThrow(
       ResolverManifestError,
     )
 
     const wrongRoot = {
-      ...targetManifest('linux-x64', [bin, theme]),
+      ...targetManifest('linux-x64', [bin].concat(fullThemes)),
       resourcesRoot: 'resources/themes',
     }
     expect(() => validateNativeTargetManifest(wrongRoot, 'linux-x64')).toThrow(
@@ -145,13 +173,18 @@ describe('per-target native manifest schema', () => {
       sha256: 'a'.repeat(64),
     }
     expect(() =>
-      validateNativeTargetManifest(targetManifest('darwin-arm64', [overCeiling]), 'darwin-arm64'),
+      validateNativeTargetManifest(
+        targetManifest('darwin-arm64', [overCeiling].concat(pinnedThemeRecords())),
+        'darwin-arm64',
+      ),
     ).toThrow(ResolverManifestError)
 
-    const unsorted = targetManifest('linux-x64', [
-      identity('resources/themes/Afterglow', Buffer.from('t'), '0644', 'resource'),
-      identity(NATIVE_EXECUTABLE_PATH, Buffer.from('b'), '0755', 'executable'),
-    ])
+    const unsorted = targetManifest(
+      'linux-x64',
+      pinnedThemeRecords().concat([
+        identity(NATIVE_EXECUTABLE_PATH, Buffer.from('b'), '0755', 'executable'),
+      ]),
+    )
     expect(() => validateNativeTargetManifest(unsorted, 'linux-x64')).toThrow(ResolverManifestError)
   })
 })
@@ -167,13 +200,13 @@ describe('native bundle loading', () => {
       target: 'linux-x64',
     })
 
-    await writeFile(join(bundle.targetRoot, 'resources/themes/Afterglow'), 'tampered')
+    await writeFile(join(bundle.targetRoot, 'resources/themes/Theme-000'), 'tampered')
     await expect(loadVerifiedResolverBundle('linux-x64', bundle.moduleUrl)).rejects.toThrow(
       ResolverManifestError,
     )
   })
 
-  it('rejects extra files, wrong manifest.json mode, and symlinks inside the bundle', async () => {
+  it('rejects extra files, wrong modes including setuid bits, and symlinks inside the bundle', async () => {
     const extra = await createValidBundle('linux-x64')
     await writeFile(join(extra.targetRoot, 'resources/themes/Unexpected'), 'extra')
     await chmod(join(extra.targetRoot, 'resources/themes/Unexpected'), 0o644)
@@ -187,8 +220,14 @@ describe('native bundle loading', () => {
       ResolverManifestError,
     )
 
+    const setuidExec = await createValidBundle('linux-x64')
+    await chmod(join(setuidExec.targetRoot, NATIVE_EXECUTABLE_PATH), 0o4755)
+    await expect(loadVerifiedResolverBundle('linux-x64', setuidExec.moduleUrl)).rejects.toThrow(
+      ResolverManifestError,
+    )
+
     const withSymlink = await createValidBundle('linux-x64')
-    await symlink('Afterglow', join(withSymlink.targetRoot, 'resources/themes/Alias'))
+    await symlink('Theme-000', join(withSymlink.targetRoot, 'resources/themes/Alias'))
     await expect(loadVerifiedResolverBundle('linux-x64', withSymlink.moduleUrl)).rejects.toThrow(
       ResolverManifestError,
     )

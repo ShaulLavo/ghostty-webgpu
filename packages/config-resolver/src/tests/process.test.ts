@@ -182,6 +182,30 @@ describe('runResolverProcess', () => {
     await expect(pending).resolves.toEqual({ kind: 'unavailable', reason: 'timeout' })
   })
 
+  it('does not extend the 2,500 ms settle deadline when exit arrives just before it without close', async () => {
+    vi.useFakeTimers()
+    const state = harness()
+    let settled = false
+    const pending = runResolverProcess(invocation(), state.dependencies).then((outcome) => {
+      settled = true
+      return outcome
+    })
+
+    await vi.advanceTimersByTimeAsync(RESOLVER_DEADLINE_MS)
+    expect(state.child.signals).toEqual(['SIGTERM'])
+    await vi.advanceTimersByTimeAsync(RESOLVER_TERMINATION_GRACE_MS)
+    expect(state.child.signals).toEqual(['SIGTERM', 'SIGKILL'])
+
+    await vi.advanceTimersByTimeAsync(RESOLVER_TERMINATION_GRACE_MS - 1)
+    state.child.signalCode = 'SIGKILL'
+    state.child.emit('exit', null, 'SIGKILL')
+    expect(settled).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBe(true)
+    await expect(pending).resolves.toEqual({ kind: 'unavailable', reason: 'timeout' })
+  })
+
   it('terminates a spawned child whose stdout pipe is unexpectedly absent', async () => {
     vi.useFakeTimers()
     const signals: NodeJS.Signals[] = []
