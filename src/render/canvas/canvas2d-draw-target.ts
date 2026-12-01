@@ -1,11 +1,5 @@
 import type { TerminalFittedFont } from '../../term/types.js'
-import {
-  underlineDash,
-  type Canvas2dContext,
-  type CanvasPaintColor,
-  type PatternUnderline,
-  type RowDrawTarget,
-} from '../shared/row-draw-target.js'
+import type { Canvas2dContext, CanvasPaintColor, RowDrawTarget } from '../shared/row-draw-target.js'
 
 export class Canvas2dDrawTarget implements RowDrawTarget {
   readonly stampedGlyphs = false
@@ -61,19 +55,18 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
   }
 
   strokeUnderline(
-    style: PatternUnderline,
     x: number,
     y: number,
     width: number,
     color: CanvasPaintColor,
+    dash?: number[],
   ): void {
     const context = this.context
-    const dashed = style !== 'wavy'
-    if (dashed) context.save()
+    if (dash) context.save()
     try {
       context.beginPath()
-      if (dashed) {
-        context.setLineDash(underlineDash(style))
+      if (dash) {
+        context.setLineDash(dash)
         context.moveTo(x, y + 0.5)
         context.lineTo(x + width, y + 0.5)
       } else {
@@ -83,8 +76,12 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
       context.strokeStyle = color.css
       context.stroke()
     } finally {
-      if (dashed) context.restore()
+      if (dash) context.restore()
     }
+  }
+
+  strokeWavyUnderline(x: number, y: number, width: number, color: CanvasPaintColor): void {
+    this.strokeUnderline(x, y, width, color)
   }
 
   drawGlyph(
