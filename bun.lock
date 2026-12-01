@@ -11,7 +11,7 @@
         "@changesets/cli": "^3.0.3",
         "@discoveryjs/json-ext": "1.1.0",
         "@fontsource/jetbrains-mono": "5.3.0",
-        "@shaulavo/hotkeys": "^0.0.5",
+        "@shaulavo/hotkeys": "^0.1.0",
         "@types/bun": "1.4.2",
         "@types/node": "26.6.3",
         "@vitest/browser": "5.0.2",
@@ -40,7 +40,7 @@
         "ws": "8.22.0",
       },
       "peerDependencies": {
-        "@shaulavo/hotkeys": "^0.0.5",
+        "@shaulavo/hotkeys": "^0.1.0",
       },
       "optionalPeers": [
         "@shaulavo/hotkeys",
@@ -595,7 +595,7 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.0.1", "", {}, "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw=="],
 
-    "@shaulavo/hotkeys": ["@shaulavo/hotkeys@0.0.5", "", { "dependencies": { "@tanstack/store": "^0.11.1" }, "peerDependencies": { "@tanstack/react-store": "^0.11.1", "react": ">=19.2.0", "react-dom": ">=19.2.0" }, "optionalPeers": ["@tanstack/react-store", "react", "react-dom"] }, "sha512-lnIX8H0vJWaD7A0mnJREow2cAc4O7Ya1MoRJuNuOVJJmoii+hoFUVOFsA2mTPu/6TvFxageKlpsD38IBiP8DDg=="],
+    "@shaulavo/hotkeys": ["@shaulavo/hotkeys@0.1.0", "", { "peerDependencies": { "react": ">=19.2.0", "react-dom": ">=19.2.0" }, "optionalPeers": ["react", "react-dom"] }, "sha512-sBIjy/8bSsz+bIloaYr6bMHBzynt3hf3MKdyf9qObEmCEHOu8bftccBJfi2yEq9i9PC4UHdutYVgaYCe0R9NAw=="],
 
     "@shikijs/core": ["@shikijs/core@4.5.0", "", { "dependencies": { "@shikijs/primitive": "4.5.0", "@shikijs/types": "4.5.0", "@shikijs/vscode-textmate": "^10.0.2", "@types/hast": "^3.0.5", "hast-util-to-html": "^9.0.5" } }, "sha512-6CIgwq+bt2JZ3OSjb/nBkkwEf/CfpHcbam+Mg5Pllco7HAGRQ2/EFhZrrJtbyNTgKwknfVS+llsXGygiDGwJWw=="],
 
@@ -616,8 +616,6 @@
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
 
     "@speed-highlight/core": ["@speed-highlight/core@1.2.24", "", {}, "sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw=="],
-
-    "@tanstack/store": ["@tanstack/store@0.11.2", "", {}, "sha512-sJ4mjol8uQsHV0gOJzzjwXfh2Fwm+Sz0+8deqiTm4jGbMdjzNSW+xZCFm0kUa870uhd8yi+DpKnZb5Kc4apa0Q=="],
 
     "@tootallnate/quickjs-emscripten": ["@tootallnate/quickjs-emscripten@0.23.0", "", {}, "sha512-C5Mc6rdnsaJDjO3UpGW/CQTHtCKaYlScZTly4JIu97Jxo/odCiH0ITnDXSJPTOrEKk/ycSZ0AOgTmkDtkOsvIA=="],
 
