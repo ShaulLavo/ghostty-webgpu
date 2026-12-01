@@ -3,64 +3,229 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { releasePackages } from './release-artifacts'
+import { releasePackages, sourceCommit } from './release-artifacts'
+
+export interface PublishedPackageInfo {
+  readonly commit: string | null
+}
 
 export interface PublishDependencies {
   readonly root?: string
+  readonly headCommit?: (root: string) => string
   readonly run?: (command: string, args: readonly string[], cwd: string) => void
-  readonly isPublished?: (spec: string) => boolean
-  readonly hasTag?: (tag: string, cwd: string) => boolean
+  readonly lookupPublished?: (spec: string) => Promise<PublishedPackageInfo | null>
+  readonly tagCommit?: (tag: string, cwd: string) => string | null
+  readonly remoteTagCommit?: (tag: string, cwd: string) => string | null
   readonly log?: (line: string) => void
 }
 
 const defaultRoot = join(import.meta.dirname, '../..')
+const commitShaPattern = /^[0-9a-f]{40}$/
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 function defaultRun(command: string, args: readonly string[], cwd: string): void {
   execFileSync(command, args, { cwd, stdio: 'inherit' })
 }
 
-function defaultIsPublished(spec: string): boolean {
+function parseJson(raw: string): unknown {
   try {
-    execFileSync('npm', ['view', spec, 'version'], { stdio: 'ignore' })
-    return true
+    return JSON.parse(raw)
   } catch {
-    return false
+    return null
   }
 }
 
-function defaultHasTag(tag: string, cwd: string): boolean {
-  try {
-    execFileSync('git', ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}`], {
-      cwd,
-      stdio: 'ignore',
-    })
+function isNotFoundError(error: unknown): boolean {
+  if (!isObject(error)) return false
+  const stdout = typeof error.stdout === 'string' ? error.stdout : ''
+  const stderr = typeof error.stderr === 'string' ? error.stderr : ''
+  const parsed = parseJson(stdout)
+  if (isObject(parsed) && isObject(parsed.error) && parsed.error.code === 'E404') {
     return true
-  } catch {
-    return false
   }
+  return stderr.includes('E404')
+}
+
+function extractDependencyCommit(definition: unknown): string | null {
+  if (!isObject(definition) || !Array.isArray(definition.resolvedDependencies)) return null
+  for (const dependency of definition.resolvedDependencies) {
+    if (!isObject(dependency) || !isObject(dependency.digest)) continue
+    const commit = dependency.digest.gitCommit
+    if (typeof commit === 'string' && commitShaPattern.test(commit)) return commit
+  }
+  return null
+}
+
+function extractSlsaGitCommit(bundle: unknown): string | null {
+  if (!isObject(bundle) || !Array.isArray(bundle.attestations)) return null
+  for (const entry of bundle.attestations) {
+    if (!isObject(entry) || entry.predicateType !== 'https://slsa.dev/provenance/v1') continue
+    if (!isObject(entry.bundle) || !isObject(entry.bundle.dsseEnvelope)) continue
+    const encoded = entry.bundle.dsseEnvelope.payload
+    if (typeof encoded !== 'string') continue
+    const payload = parseJson(Buffer.from(encoded, 'base64').toString('utf8'))
+    if (!isObject(payload) || !isObject(payload.predicate)) continue
+    const commit = extractDependencyCommit(payload.predicate.buildDefinition)
+    if (commit !== null) return commit
+  }
+  return null
+}
+
+async function fetchAttestationCommit(url: string): Promise<string | null> {
+  const response = await fetch(url)
+  if (!response.ok) {
+    throw new Error(`Failed to fetch npm provenance attestation (${response.status}) from ${url}`)
+  }
+  return extractSlsaGitCommit(await response.json())
+}
+
+async function defaultLookupPublished(spec: string): Promise<PublishedPackageInfo | null> {
+  let raw: string
+  try {
+    raw = execFileSync('npm', ['view', spec, '--json'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+  } catch (error) {
+    if (isNotFoundError(error)) return null
+    throw error
+  }
+  const metadata = parseJson(raw)
+  if (!isObject(metadata)) return { commit: null }
+  if (typeof metadata.gitHead === 'string' && commitShaPattern.test(metadata.gitHead)) {
+    return { commit: metadata.gitHead }
+  }
+  const dist = isObject(metadata.dist) ? metadata.dist : null
+  const attestations = dist && isObject(dist.attestations) ? dist.attestations : null
+  if (attestations && typeof attestations.url === 'string') {
+    return { commit: await fetchAttestationCommit(attestations.url) }
+  }
+  return { commit: null }
+}
+
+function defaultTagCommit(tag: string, cwd: string): string | null {
+  try {
+    const sha = execFileSync(
+      'git',
+      ['rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`],
+      {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    ).trim()
+    return commitShaPattern.test(sha) ? sha : null
+  } catch {
+    return null
+  }
+}
+
+function defaultRemoteTagCommit(tag: string, cwd: string): string | null {
+  const output = execFileSync(
+    'git',
+    ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`],
+    {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    },
+  ).trim()
+  if (!output) return null
+  let direct: string | null = null
+  for (const line of output.split('\n')) {
+    const [sha, ref] = line.split('\t')
+    if (!sha || !commitShaPattern.test(sha)) continue
+    if (ref === `refs/tags/${tag}^{}`) return sha
+    if (ref === `refs/tags/${tag}`) direct = sha
+  }
+  return direct
+}
+
+function assertTagMatchesCommit(
+  spec: string,
+  actual: string | null,
+  expected: string,
+  location: 'local' | 'remote',
+): void {
+  if (actual === null || actual === expected) return
+  throw new Error(`Existing ${location} tag ${spec} points to ${actual}, expected ${expected}`)
+}
+
+function finalizeReleaseMetadata(options: {
+  readonly spec: string
+  readonly isRoot: boolean
+  readonly root: string
+  readonly localTagCommit: string | null
+  readonly remoteTagCommit: string | null
+  readonly run: (command: string, args: readonly string[], cwd: string) => void
+  readonly log: (line: string) => void
+}): void {
+  const { spec, isRoot, root, localTagCommit, remoteTagCommit, run, log } = options
+  if (localTagCommit === null) {
+    run('git', ['tag', spec], root)
+  }
+  // changesets/action omits the workspace root from its package map, so root tags push directly.
+  if (isRoot) {
+    if (remoteTagCommit === null) {
+      run('git', ['push', 'origin', `refs/tags/${spec}`], root)
+    }
+    log(`Published root release: ${spec}`)
+    return
+  }
+  log(`New tag: ${spec}`)
 }
 
 export async function publishReleasePackages(
   dependencies: PublishDependencies = {},
-): Promise<string[]> {
+): Promise<void> {
   const root = dependencies.root ?? defaultRoot
+  const resolveHeadCommit = dependencies.headCommit ?? sourceCommit
   const run = dependencies.run ?? defaultRun
-  const isPublished = dependencies.isPublished ?? defaultIsPublished
-  const hasTag = dependencies.hasTag ?? defaultHasTag
+  const lookupPublished = dependencies.lookupPublished ?? defaultLookupPublished
+  const resolveLocalTag = dependencies.tagCommit ?? defaultTagCommit
+  const resolveRemoteTag = dependencies.remoteTagCommit ?? defaultRemoteTagCommit
   const log = dependencies.log ?? ((line: string) => console.log(line))
 
+  const headCommit = resolveHeadCommit(root)
   const packages = await releasePackages(root)
   for (const { directory } of packages) {
     run('bun', ['run', 'build'], directory)
   }
 
-  const published: string[] = []
   for (const { directory, name, version, filename } of packages) {
     const spec = `${name}@${version}`
-    if (isPublished(spec)) {
+    const isRoot = resolve(directory) === resolve(root)
+    const published = await lookupPublished(spec)
+    if (published !== null && published.commit !== headCommit) {
       log(`${spec} is already published on npm; skipping.`)
       continue
     }
+
+    const localTagCommit = resolveLocalTag(spec, root)
+    const remoteTagCommit = resolveRemoteTag(spec, root)
+    assertTagMatchesCommit(spec, localTagCommit, headCommit, 'local')
+    assertTagMatchesCommit(spec, remoteTagCommit, headCommit, 'remote')
+
+    if (published !== null) {
+      if (remoteTagCommit === headCommit) {
+        log(`${spec} is already published and tagged at ${headCommit}; skipping.`)
+        continue
+      }
+      finalizeReleaseMetadata({
+        spec,
+        isRoot,
+        root,
+        localTagCommit,
+        remoteTagCommit,
+        run,
+        log,
+      })
+      continue
+    }
+
     const scratch = mkdtempSync(join(tmpdir(), 'ghostty-npm-pack-'))
     try {
       const tarball = join(scratch, filename)
@@ -69,14 +234,16 @@ export async function publishReleasePackages(
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
-    // Emit the tag and Changesets Action marker right after each publish so partial runs stay tracked.
-    if (!hasTag(spec, root)) {
-      run('git', ['tag', spec], root)
-    }
-    log(`New tag: ${spec}`)
-    published.push(spec)
+    finalizeReleaseMetadata({
+      spec,
+      isRoot,
+      root,
+      localTagCommit,
+      remoteTagCommit,
+      run,
+      log,
+    })
   }
-  return published
 }
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
