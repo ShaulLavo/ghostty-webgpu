@@ -40,7 +40,7 @@ export function prewarmCompatibleRenderer(
     if (options.rendererMode !== 'canvas2d-fill-text') {
       prefetchComposeKernel(options.compositorAsset)
       void import('../pixels/kernel.js').catch(ignoreFailure)
-      void import('../pixels/stamp-target.js').catch(ignoreFailure)
+      void import('../pixels/pixel-draw-target.js').catch(ignoreFailure)
     }
     void import('../canvas/renderer.js').catch(ignoreFailure)
   }
