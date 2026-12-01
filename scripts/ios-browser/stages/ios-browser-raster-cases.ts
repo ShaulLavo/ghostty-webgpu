@@ -225,6 +225,13 @@ export const pixelsCases = [
     timeoutMs: 15000,
     retries: 0,
   },
+  {
+    file: pixelsFile,
+    fullName: 'treats empty, out-of-frame and post-resize row clips as no-ops without stamp work',
+    sourceKey: 'src/render/pixels/pixels.browser.test.ts:524:0',
+    timeoutMs: 15000,
+    retries: 0,
+  },
 ] satisfies readonly ExpectedCase[]
 
 export const glyphConstraintsFile = fileURLToPath(

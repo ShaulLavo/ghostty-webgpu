@@ -80,10 +80,14 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     this.cache.resize(width, height)
     if (this.offset) this.kernel.release(this.offset)
     this.offset = 0
+    this.width = 0
+    this.height = 0
+    this.rowHeight = 0
+    this.clearClip()
+    this.offset = this.kernel.allocate(width * height * 4)
     this.width = width
     this.height = height
     this.rowHeight = rowHeight
-    this.offset = this.kernel.allocate(width * height * 4)
     this.generation += 1
     this.kernel.check(
       this.kernel.exports.compose_clear(this.offset, width, height, 0, 0, width, height),
@@ -93,15 +97,36 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
 
   beginRowClip(x: number, y: number, width: number, height: number): void {
     this.requireWritable()
-    this.clipX = Math.max(0, x)
-    this.clipY = Math.max(0, y)
-    this.clipRight = Math.min(this.width, x + width)
-    this.clipBottom = Math.min(this.height, y + height)
+    if (!(width > 0 && height > 0)) {
+      this.clearClip()
+      return
+    }
+    const left = Math.max(0, Math.min(this.width, Math.floor(x)))
+    const top = Math.max(0, Math.min(this.height, Math.floor(y)))
+    const right = Math.max(left, Math.min(this.width, Math.ceil(x + width)))
+    const bottom = Math.max(top, Math.min(this.height, Math.ceil(y + height)))
+    if (!(right > left && bottom > top)) {
+      this.clearClip()
+      return
+    }
+    this.clipX = left
+    this.clipY = top
+    this.clipRight = right
+    this.clipBottom = bottom
   }
 
   endRowClip(painted: boolean): void {
-    if (painted && this.clipRight > this.clipX) {
-      this.frame.markRow(this.clipY / this.rowHeight, this.clipX, this.clipRight - this.clipX)
+    const hasClip = this.hasClip()
+    const clipX = this.clipX
+    const clipY = this.clipY
+    const clipWidth = this.clipRight - clipX
+    const clipBottom = this.clipBottom
+    this.clearClip()
+    if (!painted || !hasClip) return
+    const firstRow = Math.floor(clipY / this.rowHeight)
+    const lastRow = Math.floor((clipBottom - 1) / this.rowHeight)
+    for (let row = firstRow; row <= lastRow; row += 1) {
+      this.frame.markRow(row, clipX, clipWidth)
     }
   }
 
@@ -147,6 +172,7 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     this.rasterizer = undefined
     this.primitiveCanvas = undefined
     this.primitiveContext = undefined
+    this.clearClip()
     this.frame.dispose()
     this.cache.dispose()
     if (this.offset) this.kernel.release(this.offset)
@@ -156,12 +182,22 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
 
   clearRect(x: number, y: number, width: number, height: number): void {
     this.requireWritable()
+    if (!this.hasClip() || !(width > 0 && height > 0)) return
     const left = Math.max(this.clipX, x)
     const top = Math.max(this.clipY, y)
-    const cw = Math.max(0, Math.min(this.clipRight, x + width) - left)
-    const ch = Math.max(0, Math.min(this.clipBottom, y + height) - top)
+    const right = Math.min(this.clipRight, x + width)
+    const bottom = Math.min(this.clipBottom, y + height)
+    if (!(right > left && bottom > top)) return
     this.kernel.check(
-      this.kernel.exports.compose_clear(this.offset, this.width, this.height, left, top, cw, ch),
+      this.kernel.exports.compose_clear(
+        this.offset,
+        this.width,
+        this.height,
+        left,
+        top,
+        right - left,
+        bottom - top,
+      ),
     )
   }
 
@@ -174,6 +210,7 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     alpha = 1,
   ): void {
     this.requireWritable()
+    if (!this.hasClip() || !(width > 0 && height > 0)) return
     if (
       !Number.isInteger(x) ||
       !Number.isInteger(y) ||
@@ -185,8 +222,9 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     }
     const left = Math.max(this.clipX, x)
     const top = Math.max(this.clipY, y)
-    const cw = Math.max(0, Math.min(this.clipRight, x + width) - left)
-    const ch = Math.max(0, Math.min(this.clipBottom, y + height) - top)
+    const right = Math.min(this.clipRight, x + width)
+    const bottom = Math.min(this.clipBottom, y + height)
+    if (!(right > left && bottom > top)) return
     this.kernel.check(
       this.kernel.exports.compose_fill(
         this.offset,
@@ -194,8 +232,8 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
         this.height,
         left,
         top,
-        cw,
-        ch,
+        right - left,
+        bottom - top,
         color.rgba,
         Math.round(alpha * 65535),
       ),
@@ -233,6 +271,7 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     alpha: number,
   ): void {
     this.requireWritable()
+    if (!this.hasClip()) return
     const font = this.fitted
     if (!font) throw createGhosttyError('canvas.glyph', 'Canvas glyph font is unavailable')
     const input: GlyphRasterizationInput = {
@@ -264,12 +303,14 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     dash?: number[],
   ): void {
     this.requireWritable()
+    if (!this.hasClip()) return
     const padding = kind === 'fill' ? 0 : lineWidth / 2 + 1
     const left = Math.floor(x - padding)
     const top = Math.floor(y - padding)
     const width = Math.ceil(x + shapeWidth + padding) - left
     const height = Math.ceil(y + shapeHeight + padding) - top
-    if (width <= 0 || height <= 0) return
+    if (!(width > 0 && height > 0)) return
+    if (!this.intersectsClip(left, top, left + width, top + height)) return
     const shape = [x - left, y - top, shapeWidth, shapeHeight] as const
     const key = JSON.stringify(['primitive', kind, shape, lineWidth, dash])
     const stamp = this.cache.get(
@@ -347,6 +388,24 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     return { width, height, offsetX: 0, offsetY: 0, kind: 'grayscale', pixels }
   }
 
+  private clearClip(): void {
+    this.clipX = 0
+    this.clipY = 0
+    this.clipRight = 0
+    this.clipBottom = 0
+  }
+
+  private hasClip(): boolean {
+    return this.clipRight > this.clipX && this.clipBottom > this.clipY
+  }
+
+  private intersectsClip(left: number, top: number, right: number, bottom: number): boolean {
+    return (
+      Math.min(this.clipRight, right) > Math.max(this.clipX, left) &&
+      Math.min(this.clipBottom, bottom) > Math.max(this.clipY, top)
+    )
+  }
+
   private stampClip(x: number, y: number): Rect {
     return [
       this.clipX - x,
@@ -357,6 +416,10 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
   }
 
   private compose(stamp: ResidentStamp, x: number, y: number, tint: number, alpha: number): void {
+    if (!this.hasClip()) return
+    const dx = x + stamp.left
+    const dy = y + stamp.top
+    if (!this.intersectsClip(dx, dy, dx + stamp.width, dy + stamp.height)) return
     const kind = stamp.encoding === 'a8' ? 1 : 4
     this.kernel.check(
       this.kernel.exports.compose_stamp(
@@ -368,8 +431,8 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
         stamp.height,
         stamp.width * kind,
         kind,
-        x + stamp.left,
-        y + stamp.top,
+        dx,
+        dy,
         this.clipX,
         this.clipY,
         this.clipRight - this.clipX,

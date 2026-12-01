@@ -34,8 +34,8 @@ const stages = [
   [
     'pixels',
     'pixels/pixels',
-    17,
-    '34f73c9b67475fe96f966175c764f7b1802f26a040e6b80bd539f9edf4693950',
+    18,
+    '057eeb3536dbd51c719225b08457cb4e4320f8a5591f93eac1ebb5203f498e22',
   ],
   [
     'glyph-constraints',
@@ -187,7 +187,7 @@ test('raster clocks remain authored overrides with unchanged default hooks and r
     [
       [20000],
       Array(10).fill(15000),
-      Array(17).fill(15000),
+      Array(18).fill(15000),
       [15000, 15000, 15000, 60000],
       Array(9).fill(15000).concat([60000, 15000, 15000]),
       [15000],

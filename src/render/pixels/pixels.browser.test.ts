@@ -520,3 +520,81 @@ it('keeps packed glyph variants distinct and clears font-scoped stamps across me
   expect(target.cache.metrics.rasterCalls - cold.rasterCalls).toBe(variants.length)
   expect(target.cache.metrics.residentEntries).toBe(variants.length)
 })
+
+it('treats empty, out-of-frame and post-resize row clips as no-ops without stamp work', async () => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 24
+  canvas.height = 40
+  const output = canvas.getContext('2d')!
+  const kernel = await ComposeKernel.create()
+  const target = new PixelDrawTarget(kernel, output)
+  cleanups.push(() => target.dispose())
+  target.resize(12, 20, 20)
+  target.setFont(fittedFont())
+  target.present()
+  const upload = vi.spyOn(output, 'putImageData')
+  const color = new CanvasColorCache(1).paint({ r: 60, g: 90, b: 120 })
+
+  const emptyClips = [
+    [4, 20, 3, 20],
+    [4, 40, 3, 20],
+    [4, 0, 3, 0],
+    [4, -20, 3, 10],
+    [20, 0, 4, 20],
+    [-10, 0, 4, 20],
+    [4, 0, -2, 20],
+  ] as const
+  for (const [x, y, width, height] of emptyClips) {
+    target.beginRowClip(x, y, width, height)
+    target.clearRect(0, 0, 12, 20)
+    target.fillRect(0, 0, 12, 20, color)
+    target.fillRect(1.5, 1.5, 4, 4, color)
+    target.strokeRect(1.5, 1.5, 4, 4, 1, color)
+    target.strokeUnderline(0, 10, 8, color, [2, 2])
+    target.drawGlyph('W', 0, 0, 1, 0, color, 1)
+    target.endRowClip(true)
+  }
+  target.present()
+  expect(upload).not.toHaveBeenCalled()
+  expect(target.cache.metrics.rasterCalls).toBe(0)
+  expect(target.cache.metrics.residentEntries).toBe(0)
+
+  target.beginRowClip(4, 0, 3, 20)
+  target.clearRect(20, 0, 4, 20)
+  target.clearRect(0, 40, 12, 20)
+  target.fillRect(20, 0, 4, 20, color)
+  target.fillRect(0, 40, 12, 20, color)
+  target.fillRect(8.5, 1.5, 3, 3, color)
+  target.strokeRect(10.5, 1.5, 3, 3, 1, color)
+  target.strokeUnderline(10, 10, 4, color, [2, 2])
+  target.endRowClip(false)
+  target.present()
+  expect(upload).not.toHaveBeenCalled()
+  expect(target.cache.metrics.rasterCalls).toBe(0)
+  expect(target.cache.metrics.residentEntries).toBe(0)
+
+  target.resize(24, 40, 20)
+  target.beginRowClip(12, 20, 12, 20)
+  target.resize(12, 20, 20)
+  target.present()
+  upload.mockClear()
+  target.clearRect(0, 0, 12, 20)
+  target.fillRect(0, 0, 12, 20, color)
+  target.drawGlyph('W', 0, 0, 1, 0, color, 1)
+  target.endRowClip(true)
+  target.present()
+  expect(upload).not.toHaveBeenCalled()
+  expect(target.cache.metrics.rasterCalls).toBe(0)
+
+  target.beginRowClip(-2, 0, 5, 20)
+  target.fillRect(0, 0, 12, 20, color)
+  target.endRowClip(true)
+  target.endRowClip(true)
+  target.present()
+  expect(upload.mock.calls.map(([, , , x, y, width, height]) => [x, y, width, height])).toEqual([
+    [0, 0, 3, 20],
+  ])
+  expect(Array.from(output.getImageData(0, 0, 4, 1).data)).toEqual([
+    60, 90, 120, 255, 60, 90, 120, 255, 60, 90, 120, 255, 0, 0, 0, 0,
+  ])
+})
