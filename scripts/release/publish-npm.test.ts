@@ -52,20 +52,24 @@ type Event =
 function normalizeTempPath(value: string): string {
   return value
     .replace(/ghostty-npm-pack-[^/]+/, 'ghostty-npm-pack-TMP')
-    .replace(/ghostty-root-stage-[^/]+/, 'ghostty-root-stage-TMP')
+    .replace(/ghostty-pack-stage-[^/]+/, 'ghostty-pack-stage-TMP')
 }
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'ghostty-publish-test-'))
-  await mkdir(join(root, 'dist'), { recursive: true })
-  await writeFile(join(root, 'dist/index.js'), 'export const ok = true\n')
   for (const entry of fixturePackages) {
-    await mkdir(join(root, entry.directory), { recursive: true })
-    const manifest =
-      entry.directory === '.'
-        ? { name: entry.name, version: entry.version, files: ['dist'] }
-        : { name: entry.name, version: entry.version }
-    await writeFile(join(root, entry.directory, 'package.json'), JSON.stringify(manifest))
+    const dir = join(root, entry.directory)
+    await mkdir(join(dir, 'dist'), { recursive: true })
+    await writeFile(join(dir, 'dist/index.js'), 'export const ok = true\n')
+    const manifest: Record<string, unknown> = {
+      name: entry.name,
+      version: entry.version,
+      files: ['dist'],
+    }
+    if (entry.name === '@ghostty-webgpu/shaders') {
+      manifest.dependencies = { '@ghostty-webgpu/shader-abi': 'workspace:*' }
+    }
+    await writeFile(join(dir, 'package.json'), JSON.stringify(manifest))
   }
 })
 
@@ -105,6 +109,7 @@ test('publishes root and workspace packages with exact args, cwds, and ordered m
   })
 
   const packTmp = join(tmpdir(), 'ghostty-npm-pack-TMP')
+  const stageTmp = join(tmpdir(), 'ghostty-pack-stage-TMP')
   expect(events).toEqual([
     { kind: 'run', command: 'bun', args: ['run', 'build'], cwd: root },
     {
@@ -119,7 +124,7 @@ test('publishes root and workspace packages with exact args, cwds, and ordered m
       kind: 'run',
       command: 'bun',
       args: ['pm', 'pack', '--ignore-scripts', '--filename', join(packTmp, 'ghostty-webgpu.tgz')],
-      cwd: join(tmpdir(), 'ghostty-root-stage-TMP'),
+      cwd: stageTmp,
     },
     {
       kind: 'run',
@@ -149,7 +154,7 @@ test('publishes root and workspace packages with exact args, cwds, and ordered m
         '--filename',
         join(packTmp, 'ghostty-webgpu-shader-abi.tgz'),
       ],
-      cwd: join(root, 'packages/shader-abi'),
+      cwd: join(stageTmp, 'packages/shader-abi'),
     },
     {
       kind: 'run',
@@ -175,7 +180,7 @@ test('publishes root and workspace packages with exact args, cwds, and ordered m
         '--filename',
         join(packTmp, 'ghostty-webgpu-shaders.tgz'),
       ],
-      cwd: join(root, 'packages/shaders'),
+      cwd: join(stageTmp, 'packages/shaders'),
     },
     {
       kind: 'run',
@@ -401,7 +406,7 @@ test('keeps earlier tag and marker when a later workspace publish fails', async 
   expect(logs).not.toContain('New tag: @ghostty-webgpu/shaders@0.0.4')
 })
 
-test('packs the root release from an isolated stage even when sibling packages are unreadable', async () => {
+test('packs all four release packages from an isolated stage when a sibling package is unreadable', async () => {
   await writeFile(
     join(root, 'package.json'),
     JSON.stringify({
@@ -418,25 +423,31 @@ test('packs the root release from an isolated stage even when sibling packages a
   await chmod(join(resolverDir, 'package.json'), 0o000)
   await chmod(unreadableDir, 0o000)
 
-  const packedFiles: string[] = []
+  const packed: Record<string, string[]> = {}
+  let packedShadersDep: string | undefined
   const packAndRecord = (command: string, args: readonly string[], cwd: string) => {
     if (command !== 'bun' || args[0] !== 'pm' || args[1] !== 'pack') return
     execFileSync(command, Array.from(args), { cwd, stdio: 'pipe' })
     const tarball = args[4]
     if (!tarball) return
-    const entries = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
+    const filename = tarball.split('/').pop() ?? tarball
+    packed[filename] = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
       .trim()
       .split('\n')
       .sort()
-    packedFiles.push(...entries)
+    if (filename === 'ghostty-webgpu-shaders.tgz') {
+      const manifest = JSON.parse(
+        execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }),
+      ) as { dependencies?: Record<string, string> }
+      packedShadersDep = manifest.dependencies?.['@ghostty-webgpu/shader-abi']
+    }
   }
 
   try {
     await publishReleasePackages({
       root,
       headCommit: () => headCommit,
-      lookupPublished: async (spec) =>
-        spec === 'ghostty-webgpu@0.3.37' ? null : { commit: olderCommit },
+      lookupPublished: async () => null,
       tagCommit: () => null,
       remoteTagCommit: () => null,
       run: packAndRecord,
@@ -447,5 +458,12 @@ test('packs the root release from an isolated stage even when sibling packages a
     await chmod(join(resolverDir, 'package.json'), 0o644)
   }
 
-  expect(packedFiles).toEqual(['package/dist/index.js', 'package/package.json'])
+  const expectedEntries = ['package/dist/index.js', 'package/package.json']
+  expect(packed).toEqual({
+    'ghostty-webgpu.tgz': expectedEntries,
+    'ghostty-webgpu-line-editor.tgz': expectedEntries,
+    'ghostty-webgpu-shader-abi.tgz': expectedEntries,
+    'ghostty-webgpu-shaders.tgz': expectedEntries,
+  })
+  expect(packedShadersDep).toBe('0.0.1')
 })
