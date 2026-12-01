@@ -158,13 +158,8 @@ test('release workflow invokes changesets version and publish through single pac
     JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')),
   )
   const scripts = record(manifest.scripts)
-  for (const key of ['version', 'publish'] as const) {
-    const command = String(inputs[key])
-    expect(command).not.toMatch(/[;&|]/)
-    const match = /^bun run ([a-z0-9:_-]+)$/.exec(command)
-    expect(match).not.toBeNull()
-    const scriptName = match?.[1]
-    expect(scriptName).toBeDefined()
-    expect(typeof (scriptName ? scripts[scriptName] : undefined)).toBe('string')
-  }
+  expect(inputs.version).toBe('bun run release:version')
+  expect(inputs.publish).toBe('bun run release:publish')
+  expect(typeof scripts['release:version']).toBe('string')
+  expect(typeof scripts['release:publish']).toBe('string')
 })

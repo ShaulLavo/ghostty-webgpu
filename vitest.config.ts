@@ -21,6 +21,7 @@ export default defineConfig({
       'scripts/browser/browser-shard.test.ts',
       'scripts/browser/font-loading-fixture.test.ts',
       'scripts/release/package-tarball.test.ts',
+      'scripts/release/publish-npm.test.ts',
       'scripts/release/release-artifacts.test.ts',
       'site/src/**/*.test.ts',
       'demo/**/*.test.ts',
