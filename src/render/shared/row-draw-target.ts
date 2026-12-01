@@ -1,6 +1,12 @@
 import type { TerminalFittedFont } from '../../term/types.js'
-import type { CanvasPaintColor } from './colors.js'
-import type { Canvas2dContext } from './painter.js'
+import type { RgbColor } from '../../core/types.js'
+
+export type Canvas2dContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+
+export interface CanvasPaintColor extends Readonly<RgbColor> {
+  readonly css: string
+  readonly rgba: number
+}
 
 export type PatternUnderline = 'wavy' | 'dotted' | 'dashed'
 

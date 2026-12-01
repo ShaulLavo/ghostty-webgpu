@@ -4,14 +4,14 @@ import { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import { glyphKey } from '../shared/atlas/key.js'
 import type { GlyphBitmap, GlyphRasterizationInput } from '../shared/atlas/types.js'
 import type { ComposeKernel } from './kernel.js'
-import type { Canvas2dContext } from '../canvas/painter.js'
-import type { CanvasPaintColor } from '../canvas/colors.js'
 import {
   fillSteppedUnderline,
   underlineDash,
+  type Canvas2dContext,
+  type CanvasPaintColor,
   type PatternUnderline,
   type RowDrawTarget,
-} from '../canvas/row-draw-target.js'
+} from '../shared/row-draw-target.js'
 import { PixelFrame } from './pixel-frame.js'
 import type { PixelMetrics, PixelTarget } from './pixel-target.js'
 import { StampCache, type ResidentStamp } from './stamp-cache.js'

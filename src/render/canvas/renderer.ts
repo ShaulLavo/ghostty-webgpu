@@ -1,3 +1,4 @@
+import type { Canvas2dContext } from '../shared/row-draw-target.js'
 import { Canvas2dDrawTarget } from './canvas2d-draw-target.js'
 import { captureDisplayedRows, type DisplayedFrameSource } from '../shared/displayed-frame.js'
 import type { RowBidiMapper } from '../../bidi/row.js'
@@ -19,7 +20,7 @@ import {
   type RowRendererSurface,
   type RowThemeInvalidation,
 } from '../shared/row-renderer.js'
-import { CanvasRowPainter, type Canvas2dContext } from './painter.js'
+import { CanvasRowPainter } from './painter.js'
 import type { PixelTarget, PixelMetrics, PixelTargetFactory } from '../pixels/pixel-target.js'
 import { canvasScrollPlan, type CanvasScrollPlan } from './scroll.js'
 

@@ -1,5 +1,5 @@
+import type { Canvas2dContext } from '../shared/row-draw-target.js'
 import { createGhosttyError } from '../../core/error.js'
-import type { Canvas2dContext } from '../canvas/painter.js'
 
 export interface FrameOutput {
   readonly offset: number

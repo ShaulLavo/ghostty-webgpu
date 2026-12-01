@@ -1,6 +1,6 @@
+import type { Canvas2dContext } from '../shared/row-draw-target.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PixelFrame } from './pixel-frame.js'
-import type { Canvas2dContext } from '../canvas/painter.js'
 
 // Node tests model the external ImageData constructor's alias contract, not browser rendering.
 class ImageDataFixture {

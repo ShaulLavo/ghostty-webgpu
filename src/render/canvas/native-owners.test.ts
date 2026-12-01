@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { canonicalRendererTheme, mergeRendererTheme } from '../shared/config.js'
 import { CanvasRowPainter } from './painter.js'
-import type { RowDrawTarget } from './row-draw-target.js'
+import type { RowDrawTarget } from '../shared/row-draw-target.js'
 import { fittedFont } from './tests/font.js'
 
 let runtime: GhosttyRuntime | undefined
