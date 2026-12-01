@@ -7,10 +7,16 @@ import {
   captureNativeLinkSnapshot,
   captureNativeLinkDiscovery,
   createProjectedLinkSession,
+  linkCellsForRow,
+  linkProjectionEquals,
   type LinkProjection,
   type NativeLinkSnapshotSource,
 } from '../../term/link-snapshot.js'
-import type { LinkLineSnapshot, ProvidedLink } from '../../term/links.js'
+import {
+  createLinkLineSnapshot,
+  type LinkLineSnapshot,
+  type ProvidedLink,
+} from '../../term/links.js'
 import { TerminalSession } from '../../term/session.js'
 import { createDomLinkController, type DomLinkSession } from '../links.js'
 import type { CommittedPointerLayout } from '../pointer.js'
@@ -35,6 +41,25 @@ function deferred<T>() {
     resolve = complete
   })
   return { promise, resolve }
+}
+
+function localLinks(
+  session: TerminalSession<Event>,
+  getProjection: () => LinkProjection,
+): DomLinkSession {
+  return {
+    activateLink: (resolution, event) => session.activateLink(resolution, event),
+    findNextLink: (cells) => {
+      const projection = getProjection()
+      return session.findNextLink(
+        cells,
+        (cell) => createLinkLineSnapshot(linkCellsForRow(cell.frameRow)),
+        () => linkProjectionEquals(projection, getProjection()),
+      )
+    },
+    isLinkCurrent: (resolution) => session.isLinkCurrent(resolution),
+    resolveLink: (request) => session.resolveLink(request),
+  }
 }
 
 async function harness(
@@ -78,12 +103,13 @@ async function harness(
     },
   }
   let projection = { generation: 1, layout: 1, revision: session.revision }
+  const getProjection = () => projection
   const options = {
     canvas,
     getLayout: () => layout,
-    getProjection: () => projection,
+    getProjection,
     root,
-    session: adapt ? adapt(session, () => projection) : session,
+    session: adapt ? adapt(session, getProjection) : localLinks(session, getProjection),
   }
   const controller = createDomLinkController(options)
   cleanups.push(() => controller.dispose())
@@ -447,14 +473,13 @@ describe('async link currency and lifecycle', () => {
   it('awaits actual session currency before showing a hover', async () => {
     const gate = deferred<void>()
     let currencyChecks = 0
-    const view = await harness((session) => ({
-      resolveLink: (request) => session.resolveLink(request),
+    const view = await harness((session, getProjection) => ({
+      ...localLinks(session, getProjection),
       isLinkCurrent: async (resolution) => {
         currencyChecks += 1
         await gate.promise
         return session.isLinkCurrent(resolution)
       },
-      activateLink: (resolution, event) => session.activateLink(resolution, event),
     }))
     view.session.registerLinkProvider({
       provideLinks: () => [
@@ -480,14 +505,13 @@ describe('async link currency and lifecycle', () => {
       const gate = deferred<void>()
       let currencyChecks = 0
       let activations = 0
-      const view = await harness((session) => ({
-        resolveLink: (request) => session.resolveLink(request),
+      const view = await harness((session, getProjection) => ({
+        ...localLinks(session, getProjection),
         isLinkCurrent: async (resolution) => {
           currencyChecks += 1
           if (currencyChecks > 1) await gate.promise
           return session.isLinkCurrent(resolution)
         },
-        activateLink: (resolution, event) => session.activateLink(resolution, event),
       }))
       view.session.registerLinkProvider({
         provideLinks: () => [
@@ -630,9 +654,9 @@ it('normalizes each main-entry discovery row once and retires it after the opera
     },
   })
   await expect(view.controller.focusNextLink()).resolves.toBe(false)
-  expect(calls).toBe(60)
+  expect(calls).toBe(2)
   expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual([1, 1])
   await expect(view.controller.focusNextLink()).resolves.toBe(false)
-  expect(calls).toBe(120)
+  expect(calls).toBe(4)
   expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual([2, 2])
 })

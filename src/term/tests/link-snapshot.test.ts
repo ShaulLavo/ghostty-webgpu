@@ -509,11 +509,33 @@ describe('bounded keyboard discovery', () => {
       },
     })
     await expect(host.findNextLink(cells)).resolves.toBeUndefined()
-    expect(calls).toBe(80)
+    expect(calls).toBe(2)
     expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual([1, 1])
     await expect(host.findNextLink(cells)).resolves.toBeUndefined()
-    expect(calls).toBe(160)
+    expect(calls).toBe(4)
     expect(Array.from(seen.values(), (snapshots) => snapshots.size)).toEqual([2, 2])
+  })
+
+  it('invalidates the previous hit while the next native batch is pending', async () => {
+    const native = nativeHarness('https://native.test')
+    const reply = deferred<NativeLinkDiscoverySnapshot | undefined>()
+    let batches = 0
+    const host = createProjectedLinkSession({
+      getProjection: native.getProjection,
+      resolveLinkSnapshot: native.snapshot,
+      resolveLinkDiscovery: (request) => {
+        batches += 1
+        return batches === 1 ? native.discovery(request) : reply.promise
+      },
+    })
+    cleanups.push(() => host.dispose())
+
+    const first = await host.findNextLink(cells)
+    expect(host.isLinkCurrent(first!.resolution)).toBe(true)
+    const next = host.findNextLink(cells)
+    expect(host.isLinkCurrent(first!.resolution)).toBe(false)
+    reply.resolve(undefined)
+    await expect(next).resolves.toBeUndefined()
   })
 
   it('keeps OSC8 before providers and providers before built-in URLs during discovery', async () => {

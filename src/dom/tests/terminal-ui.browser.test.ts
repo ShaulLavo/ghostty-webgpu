@@ -30,7 +30,8 @@ import type {
   RendererTextFrameSnapshot,
   WebGpuTerminalRendererOptions,
 } from '../../render/shared/types.js'
-import type { ProvidedLink } from '../../term/links.js'
+import { linkCellsForRow } from '../../term/link-snapshot.js'
+import { createLinkLineSnapshot, type ProvidedLink } from '../../term/links.js'
 import { TerminalSession } from '../../term/session.js'
 import type { TerminalFittedFont, TerminalSessionOptions } from '../../term/types.js'
 import {
@@ -269,7 +270,17 @@ function createLinkHarness(session: TerminalSession<Event>, lines: readonly stri
     canvas,
     getLayout: () => layout,
     root,
-    session,
+    session: {
+      activateLink: (resolution, event) => session.activateLink(resolution, event),
+      findNextLink: (cells) =>
+        session.findNextLink(
+          cells,
+          (cell) => createLinkLineSnapshot(linkCellsForRow(cell.frameRow)),
+          () => true,
+        ),
+      isLinkCurrent: (resolution) => session.isLinkCurrent(resolution),
+      resolveLink: (request) => session.resolveLink(request),
+    },
   })
   controller.updateFrame(frame(lines))
   cleanups.push(() => controller.dispose())
@@ -2493,6 +2504,26 @@ describe('terminal frame consumer demand in Chromium', () => {
     expect(idleFrame.reads.cells).toBeGreaterThan(0)
     expect(idleFrame.reads.continuations).toBeGreaterThan(0)
     expect(idleFrame.reads.renderCells).toBe(0)
+  })
+
+  it('discovers links in text submitted by a custom renderer', async () => {
+    const { host, renderer, terminal } = await createIntegratedHarness()
+    terminal.write('https://native.test')
+    renderer.emit(frame(['https://submitted.test']))
+    const provideLinks = vi.fn(() => [])
+    terminal.registerLinkProvider({ provideLinks })
+
+    await expect(terminal.focusNextLink()).resolves.toBe(true)
+    expect(provideLinks).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'https://submitted.test' }),
+      0,
+      expect.objectContaining({
+        logicalLine: expect.objectContaining({ text: 'https://native.test' }),
+      }),
+    )
+    expect(host.querySelector('[role="link"]')?.getAttribute('aria-label')).toBe(
+      'https://submitted.test',
+    )
   })
 })
 

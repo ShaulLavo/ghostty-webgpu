@@ -79,15 +79,29 @@ export interface LinkProviderRegistration {
   dispose(): void
 }
 
-export interface LinkRequest {
-  /** 0-based cell column within `line`. */
+export interface LinkDiscoveryCell {
+  /** 0-based logical cell column. */
   readonly column: number
+  /** 0-based visible row. */
+  readonly row: number
+}
+
+export interface LinkDiscoveryHit<TEvent> {
+  readonly cell: LinkDiscoveryCell
+  readonly resolution: LinkResolution<TEvent>
+}
+
+export interface LinkDiscoveryRow {
+  readonly line: LinkLineSnapshot
+  getOsc8(column: number): { readonly range: LinkRange; readonly uri: string } | undefined
+  getLogicalLine(): ProjectedLogicalLinkLine | undefined
+}
+
+export interface LinkRequest extends LinkDiscoveryCell {
   readonly line: readonly LinkCell[]
   /** Native OSC 8 URI reported at the queried cell. */
   readonly osc8Range?: LinkRange
   readonly osc8Uri?: string
-  /** 0-based visible row. */
-  readonly row: number
 }
 
 interface LinkHitBase {
@@ -138,6 +152,24 @@ interface NormalizedRequest {
 interface ProviderEntry<TEvent> {
   readonly provider: LinkProvider<TEvent>
   readonly token: symbol
+}
+
+interface ProviderMemo<TEvent> {
+  readonly links?: readonly ProvidedLink<TEvent>[]
+  errorReported: boolean
+}
+
+interface BuiltInUrlSpan {
+  readonly range: LinkRange
+  readonly uri: string
+}
+
+interface RowDiscoveryMemo<TEvent> {
+  readonly source: LinkDiscoveryRow
+  readonly providers: Map<symbol, ProviderMemo<TEvent>>
+  logical?: ProjectedLogicalLinkLine
+  builtInUrlIter?: Iterator<RegExpMatchArray, unknown> | null
+  readonly builtInUrlSpans: BuiltInUrlSpan[]
 }
 
 function validateIndex(name: string, value: number): number {
@@ -210,12 +242,11 @@ export function createLinkLineSnapshot(line: readonly LinkCell[]): LinkLineSnaps
 
 function normalizeRequest(
   request: LinkRequest,
-  ownedLine?: LinkLineSnapshot,
   logical?: ProjectedLogicalLinkLine,
 ): NormalizedRequest {
   const row = validateIndex('row', request.row)
   const column = validateIndex('column', request.column)
-  const line = ownedLine?.cells === request.line ? ownedLine : createLinkLineSnapshot(request.line)
+  const line = createLinkLineSnapshot(request.line)
   if (column >= line.cells.length) {
     throw new RangeError(`column ${column} is outside a ${line.cells.length}-cell line`)
   }
@@ -313,16 +344,18 @@ function providedLocation(
   }
 }
 
-function resolveOsc8<TEvent>(request: NormalizedRequest): LinkHit<TEvent> | undefined {
-  const uri = request.osc8Uri
-  if (uri === undefined) return undefined
+function resolveOsc8<TEvent>(
+  line: LinkLineSnapshot,
+  row: number,
+  range: LinkRange,
+  uri: string,
+): LinkHit<TEvent> {
   if (uri.length === 0) throw new TypeError('osc8Uri must be non-empty')
-  const range = request.osc8Range ?? { end: request.column, start: request.column }
   return {
     range,
-    row: request.row,
+    row,
     source: 'osc8',
-    text: linkText(request.line, range),
+    text: linkText(line, range),
     uri: uri.slice(),
   }
 }
@@ -391,14 +424,62 @@ function rangeForTextSpan(
   return { end, start }
 }
 
+function builtInUrlSpan(
+  line: LinkLineSnapshot,
+  match: RegExpMatchArray,
+): BuiltInUrlSpan | undefined {
+  const uri = trimUrl(match[0])
+  if (uri.length === 0 || match.index === undefined) return undefined
+  const range = rangeForTextSpan(line, match.index, match.index + uri.length)
+  return range && { range, uri }
+}
+
+function urlHit<TEvent>({ range, uri }: BuiltInUrlSpan, row: number): LinkHit<TEvent> {
+  return { range, row, source: 'url', text: uri, uri }
+}
+
 function resolveBuiltInUrl<TEvent>(request: NormalizedRequest): LinkHit<TEvent> | undefined {
   for (const match of request.line.text.matchAll(builtInUrlPattern)) {
-    const uri = trimUrl(match[0])
-    if (uri.length === 0) continue
-    const range = rangeForTextSpan(request.line, match.index, match.index + uri.length)
-    if (!range || !containsColumn(range, request.column)) continue
-    return { range, row: request.row, source: 'url', text: uri, uri }
+    const span = builtInUrlSpan(request.line, match)
+    if (span && containsColumn(span.range, request.column)) return urlHit(span, request.row)
   }
+  return undefined
+}
+
+function firstUrlEndingAtOrAfter(
+  spans: readonly BuiltInUrlSpan[],
+  column: number,
+): BuiltInUrlSpan | undefined {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (spans[mid]!.range.end < column) low = mid + 1
+    else high = mid
+  }
+  return spans[low]
+}
+
+function discoverBuiltInUrl<TEvent>(
+  memo: RowDiscoveryMemo<TEvent>,
+  { column, row }: LinkDiscoveryCell,
+): LinkHit<TEvent> | undefined {
+  const spans = memo.builtInUrlSpans
+  let span = firstUrlEndingAtOrAfter(spans, column)
+  const { line } = memo.source
+  if (memo.builtInUrlIter === undefined) memo.builtInUrlIter = line.text.matchAll(builtInUrlPattern)
+  while (!span && memo.builtInUrlIter) {
+    const next = memo.builtInUrlIter.next()
+    if (next.done) {
+      memo.builtInUrlIter = null
+      break
+    }
+    const candidate = builtInUrlSpan(line, next.value)
+    if (!candidate) continue
+    spans.push(candidate)
+    if (candidate.range.end >= column) span = candidate
+  }
+  if (span && containsColumn(span.range, column)) return urlHit(span, row)
   return undefined
 }
 
@@ -449,20 +530,68 @@ export class LinkResolver<TEvent = unknown> {
   async resolve(
     requestValue: LinkRequest,
     isRequestCurrent?: () => boolean,
-    ownedLine?: LinkLineSnapshot,
     logical?: ProjectedLogicalLinkLine,
   ): Promise<LinkResolution<TEvent>> {
     this.ensureActive('resolve')
-    const request = normalizeRequest(requestValue, ownedLine, logical)
+    const request = normalizeRequest(requestValue, logical)
     const generation = this.invalidate()
     if (!this.canContinue(generation, isRequestCurrent)) return { generation }
-    const osc8 = resolveOsc8<TEvent>(request)
-    if (osc8) return { generation, hit: osc8 }
+    const { column, line, osc8Range, osc8Uri, row } = request
+    if (osc8Uri !== undefined) {
+      const range = osc8Range ?? { end: column, start: column }
+      return { generation, hit: resolveOsc8(line, row, range, osc8Uri) }
+    }
     const providers = this.providers.slice()
     const provided = await this.resolveProviders(providers, request, generation, isRequestCurrent)
     if (!this.canContinue(generation, isRequestCurrent)) return { generation }
     if (provided) return { generation, hit: provided }
     return { generation, hit: resolveBuiltInUrl<TEvent>(request) }
+  }
+
+  async findNext<TCell extends LinkDiscoveryCell>(
+    cells: readonly TCell[],
+    readRow: (cell: TCell) => LinkDiscoveryRow | undefined,
+    isRequestCurrent: () => boolean,
+  ): Promise<LinkDiscoveryHit<TEvent> | undefined> {
+    this.ensureActive('findNext')
+    const generation = this.invalidate()
+    const isCurrent = () => this.canContinue(generation, isRequestCurrent)
+    const providers = this.providers.slice()
+    const rows = new Map<number, RowDiscoveryMemo<TEvent>>()
+    for (const cell of cells) {
+      if (!isCurrent()) return undefined
+      const { column, row } = cell
+      let memo = rows.get(row)
+      if (!memo) {
+        const source = readRow(cell)
+        if (!source) continue
+        if (!isCurrent()) return undefined
+        memo = { source, providers: new Map(), builtInUrlSpans: [] }
+        rows.set(row, memo)
+      }
+      const { line } = memo.source
+      if (column < 0 || column >= line.cells.length) continue
+      const osc8 = memo.source.getOsc8(column)
+      if (osc8) {
+        const hit = resolveOsc8<TEvent>(line, row, osc8.range, osc8.uri)
+        return { cell, resolution: { generation, hit } }
+      }
+      if (providers.length && memo.providers.size === 0) memo.logical = memo.source.getLogicalLine()
+      const request = { column, row, line, logical: memo.logical }
+      for (const entry of providers) {
+        if (!isCurrent()) return undefined
+        const cached = memo.providers.get(entry.token)
+        const result = cached ?? (await this.readProvider(entry, request, isCurrent))
+        if (!result || !isCurrent()) return undefined
+        if (!cached) memo.providers.set(entry.token, result)
+        const hit = this.matchProvider(entry, result, request, isCurrent)
+        if (hit && isCurrent()) return { cell, resolution: { generation, hit } }
+      }
+      if (!isCurrent()) return undefined
+      const hit = discoverBuiltInUrl(memo, cell)
+      if (hit) return { cell, resolution: { generation, hit } }
+    }
+    return undefined
   }
 
   async activate(resolution: LinkResolution<TEvent>, event: TEvent): Promise<boolean> {
@@ -512,11 +641,11 @@ export class LinkResolver<TEvent = unknown> {
     this.invalidate()
   }
 
-  private async resolveProvider(
+  private async readProvider(
     entry: ProviderEntry<TEvent>,
     request: NormalizedRequest,
-    isRequestCurrent?: () => boolean,
-  ): Promise<LinkHit<TEvent> | undefined> {
+    isCurrent: () => boolean,
+  ): Promise<ProviderMemo<TEvent> | undefined> {
     try {
       const logical = request.logical
       const context = logical && {
@@ -524,16 +653,30 @@ export class LinkResolver<TEvent = unknown> {
         bufferRow: logical.viewportFirstRow + request.row,
       }
       const links = await entry.provider.provideLinks(request.line, request.row, context)
-      if (isRequestCurrent?.() === false) return undefined
-      return resolveProvidedLink(links, request, entry.token)
+      if (!isCurrent()) return undefined
+      if (links !== undefined && !Array.isArray(links)) {
+        throw new TypeError('provider.provideLinks must return an array or undefined')
+      }
+      return { links, errorReported: false }
     } catch (cause) {
-      if (isRequestCurrent?.() === false) return undefined
-      this.reportError({
-        cause,
-        operation: 'provide',
-        providerToken: entry.token,
-        source: 'provider',
-      })
+      if (!isCurrent()) return undefined
+      this.reportProviderError(entry.token, cause)
+      return { errorReported: true }
+    }
+  }
+
+  private matchProvider(
+    entry: ProviderEntry<TEvent>,
+    memo: ProviderMemo<TEvent>,
+    request: NormalizedRequest,
+    isCurrent: () => boolean,
+  ): LinkHit<TEvent> | undefined {
+    try {
+      return resolveProvidedLink(memo.links, request, entry.token)
+    } catch (cause) {
+      if (!isCurrent() || memo.errorReported) return undefined
+      memo.errorReported = true
+      this.reportProviderError(entry.token, cause)
       return undefined
     }
   }
@@ -544,10 +687,12 @@ export class LinkResolver<TEvent = unknown> {
     generation: number,
     isRequestCurrent?: () => boolean,
   ): Promise<LinkHit<TEvent> | undefined> {
+    const isCurrent = () => this.canContinue(generation, isRequestCurrent)
     for (const entry of providers) {
-      if (!this.canContinue(generation, isRequestCurrent)) return undefined
-      const hit = await this.resolveProvider(entry, request, isRequestCurrent)
-      if (!this.canContinue(generation, isRequestCurrent)) return undefined
+      if (!isCurrent()) return undefined
+      const memo = await this.readProvider(entry, request, isCurrent)
+      if (!memo || !isCurrent()) return undefined
+      const hit = this.matchProvider(entry, memo, request, isCurrent)
       if (hit) return hit
     }
     return undefined
@@ -555,6 +700,10 @@ export class LinkResolver<TEvent = unknown> {
 
   private canContinue(generation: number, isRequestCurrent?: () => boolean): boolean {
     return !this.disposed && generation === this.generationValue && (isRequestCurrent?.() ?? true)
+  }
+
+  private reportProviderError(providerToken: symbol, cause: unknown): void {
+    this.reportError({ cause, operation: 'provide', providerToken, source: 'provider' })
   }
 
   private reportError(error: LinkResolverError): void {

@@ -355,7 +355,12 @@ export class WorkerTerminalExecution {
       if (pending.operation === 'open') this.fail(failure)
       return
     }
-    pending.resolve(freezeWorkerValue(message.result))
+    // Discovery owns the cloned rows as it visits them and freezes logical lines before providers see them.
+    const result =
+      pending.operation === 'resolveLinkDiscovery'
+        ? message.result
+        : freezeWorkerValue(message.result)
+    pending.resolve(result)
     if (this.pooled && writeOperations.has(pending.operation)) this.postDrained(message.output)
   }
 
