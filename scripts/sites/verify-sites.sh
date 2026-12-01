@@ -146,7 +146,7 @@ else
   prefix=()
 fi
 
-(cd "$root/site" && exec "${prefix[@]}" bun node_modules/.bin/astro preview --ignore-lock --base / --host 127.0.0.1 --port "$port" >"$preview_log" 2>&1) &
+(cd "$root/site" && exec ${prefix[@]+"${prefix[@]}"} bun node_modules/.bin/astro preview --ignore-lock --base / --host 127.0.0.1 --port "$port" >"$preview_log" 2>&1) &
 preview_pid=$!
 child_pids+=("$preview_pid")
 
@@ -161,12 +161,12 @@ wait_for_preview() {
     fi
     sleep 1
   done
-  cat "$preview_log"
+  if [[ -f "$preview_log" ]]; then cat "$preview_log"; fi
   return 1
 }
 
 wait_for_preview
-(cd "$root/site" && exec "${prefix[@]}" bun scripts/verify-docs.ts "$site_url/docs/" "$site_evidence") &
+(cd "$root/site" && exec ${prefix[@]+"${prefix[@]}"} bun scripts/verify-docs.ts "$site_url/docs/" "$site_evidence") &
 verify_pid=$!
 child_pids+=("$verify_pid")
 wait "$verify_pid"
