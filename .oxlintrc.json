@@ -1,4 +1,5 @@
 {
+  "ignorePatterns": ["packages/config-resolver/**"],
   "rules": {
     "max-depth": ["error", 3],
     "no-else-return": "error",

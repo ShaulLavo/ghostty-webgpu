@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 
 const packages = [
   { directory: '.', name: 'ghostty-webgpu' },
@@ -9,6 +10,9 @@ const packages = [
   { directory: 'packages/shader-abi', name: '@ghostty-webgpu/shader-abi' },
   { directory: 'packages/shaders', name: '@ghostty-webgpu/shaders' },
 ]
+const workspaceDirectories = packages
+  .filter((entry) => entry.directory !== '.')
+  .map((entry) => entry.directory)
 
 export class ReleaseError extends Error {
   constructor(message: string) {
@@ -47,6 +51,90 @@ export async function releasePackages(root: string) {
 
 export function sourceCommit(root: string): string {
   return execFileSync('git', ['rev-parse', 'HEAD^{commit}'], { cwd: root, encoding: 'utf8' }).trim()
+}
+
+function normalizedPackPath(entry: unknown): string {
+  if (typeof entry !== 'string') {
+    throw new ReleaseError('package.json files entries must be strings')
+  }
+  const clean = entry.replace(/\/+$/, '')
+  if (
+    !clean ||
+    clean === '.' ||
+    isAbsolute(clean) ||
+    clean.includes('\\') ||
+    /[*?[\]{}!]/.test(clean) ||
+    posix.normalize(clean) !== clean ||
+    clean === '..' ||
+    clean.startsWith('../')
+  ) {
+    throw new ReleaseError(`Unsupported files entry for isolated packing: ${entry}`)
+  }
+  return clean
+}
+
+async function stagePackageFiles(sourceDir: string, targetDir: string): Promise<void> {
+  const manifest: unknown = JSON.parse(await readFile(join(sourceDir, 'package.json'), 'utf8'))
+  if (!isObject(manifest)) throw new ReleaseError('package.json must be an object')
+  if (!Array.isArray(manifest.files) || manifest.files.length === 0) {
+    throw new ReleaseError('package.json must declare a non-empty files array')
+  }
+  const declared = manifest.files.map(normalizedPackPath)
+  await mkdir(targetDir, { recursive: true })
+  await cp(join(sourceDir, 'package.json'), join(targetDir, 'package.json'))
+  for (const entry of new Set(declared)) {
+    const destination = join(targetDir, ...entry.split('/'))
+    await mkdir(dirname(destination), { recursive: true })
+    await cp(join(sourceDir, ...entry.split('/')), destination, { recursive: true })
+  }
+}
+
+async function stageWorkspacePackage(
+  root: string,
+  directory: string,
+  stage: string,
+): Promise<string> {
+  const relativeDir = relative(resolve(root), resolve(directory)).replaceAll('\\', '/')
+  if (!workspaceDirectories.includes(relativeDir)) {
+    throw new ReleaseError(`Unsupported workspace package for isolated packing: ${relativeDir}`)
+  }
+  await writeFile(
+    join(stage, 'package.json'),
+    JSON.stringify({
+      name: 'ghostty-webgpu-pack-stage',
+      private: true,
+      workspaces: workspaceDirectories,
+    }),
+  )
+  for (const workspaceDir of workspaceDirectories) {
+    const target = join(stage, ...workspaceDir.split('/'))
+    if (workspaceDir === relativeDir) {
+      await stagePackageFiles(directory, target)
+      continue
+    }
+    await mkdir(target, { recursive: true })
+    await cp(join(root, ...workspaceDir.split('/'), 'package.json'), join(target, 'package.json'))
+  }
+  return join(stage, ...relativeDir.split('/'))
+}
+
+// Stage declared files and release-only workspace manifests so packing never reads sibling packages/.
+export async function withPackDirectory<T>(
+  root: string,
+  directory: string,
+  action: (packCwd: string) => Promise<T> | T,
+): Promise<T> {
+  const stage = await mkdtemp(join(tmpdir(), 'ghostty-pack-stage-'))
+  try {
+    if (resolve(directory) === resolve(root)) {
+      await stagePackageFiles(root, stage)
+      return await action(stage)
+    }
+    const packCwd = await stageWorkspacePackage(root, directory, stage)
+    return await action(packCwd)
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
 }
 
 async function artifactIdentity(

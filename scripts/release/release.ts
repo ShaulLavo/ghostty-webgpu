@@ -6,6 +6,7 @@ import {
   releasePackages,
   sourceCommit,
   validateReleaseArtifacts,
+  withPackDirectory,
   writeReleaseManifest,
 } from './release-artifacts'
 
@@ -21,9 +22,9 @@ async function run(command: string[], cwd = root): Promise<void> {
 async function pack(): Promise<void> {
   await mkdir(artifacts, { recursive: true })
   for (const entry of await releasePackages(root)) {
-    await run(
-      ['bun', 'pm', 'pack', '--ignore-scripts', '--filename', join(artifacts, entry.filename)],
-      entry.directory,
+    const destination = join(artifacts, entry.filename)
+    await withPackDirectory(root, entry.directory, (cwd) =>
+      run(['bun', 'pm', 'pack', '--ignore-scripts', '--filename', destination], cwd),
     )
   }
   await writeReleaseManifest(root, artifacts)
