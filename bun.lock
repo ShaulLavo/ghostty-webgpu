@@ -74,9 +74,20 @@
         "ghostty-webgpu",
       ],
     },
+    "packages/shader-abi": {
+      "name": "@ghostty-webgpu/shader-abi",
+      "version": "0.0.1",
+      "devDependencies": {
+        "typescript": "7.0.2",
+        "vitest": "5.0.2",
+      },
+    },
     "packages/shaders": {
       "name": "@ghostty-webgpu/shaders",
       "version": "0.0.3",
+      "dependencies": {
+        "@ghostty-webgpu/shader-abi": "workspace:*",
+      },
       "devDependencies": {
         "@webgpu/types": "0.1.74",
         "oxfmt": "0.70.0",
@@ -311,6 +322,8 @@
     "@gerrit0/mini-shiki": ["@gerrit0/mini-shiki@3.23.0", "", { "dependencies": { "@shikijs/engine-oniguruma": "^3.23.0", "@shikijs/langs": "^3.23.0", "@shikijs/themes": "^3.23.0", "@shikijs/types": "^3.23.0", "@shikijs/vscode-textmate": "^10.0.2" } }, "sha512-bEMORlG0cqdjVyCEuU0cDQbORWX+kYCeo0kV1lbxF5bt4r7SID2l9bqsxJEM0zndaxpOUT7riCyIVEuqq/Ynxg=="],
 
     "@ghostty-webgpu/line-editor": ["@ghostty-webgpu/line-editor@workspace:packages/line-editor"],
+
+    "@ghostty-webgpu/shader-abi": ["@ghostty-webgpu/shader-abi@workspace:packages/shader-abi"],
 
     "@ghostty-webgpu/shaders": ["@ghostty-webgpu/shaders@workspace:packages/shaders"],
 
@@ -1039,6 +1052,7 @@
     "get-uri": ["get-uri@6.0.5", "", { "dependencies": { "basic-ftp": "^5.0.2", "data-uri-to-buffer": "^6.0.2", "debug": "^4.3.4" } }, "sha512-b1O07XYq8eRuVzBNgJLstU6FYc1tS6wnMtF1I1D9lE8LxZSOGZ7LhxN54yPP6mGw5f2CkXY2BQUL9Fx41qvcIg=="],
 
     "ghostty-web": ["ghostty-web@0.4.0", "", {}, "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg=="],
+
 
     "ghostty-webgpu-demo": ["ghostty-webgpu-demo@workspace:demo"],
 

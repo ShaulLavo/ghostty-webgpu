@@ -126,7 +126,7 @@ jobs:
         run: bun run --cwd site docs:check
       - name: Pack and check the release tarballs
         run: bun run pack:release && bun run test:package:built
-      - name: Verify the same three tarballs with production npm settings
+      - name: Verify the same tarballs with production npm settings
         env:
           NODE_ENV: production
           npm_config_omit: dev
@@ -163,6 +163,7 @@ jobs:
           path: |
             .artifacts/ghostty-webgpu.tgz
             .artifacts/ghostty-webgpu-line-editor.tgz
+            .artifacts/ghostty-webgpu-shader-abi.tgz
             .artifacts/ghostty-webgpu-shaders.tgz
             .artifacts/release.json
           include-hidden-files: true

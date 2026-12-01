@@ -12,7 +12,11 @@ bun add ghostty-webgpu@<release-asset-url>
 
 The URL ends in `/ghostty-webgpu.tgz`. npm can install the same tarball with `npm install <release-asset-url>`. Each release identifies its source commit. The tarball includes built JavaScript, declarations, and the checked-in wasm files, so consumers need no compiler or lifecycle scripts.
 
-The optional `ghostty-webgpu-line-editor.tgz` and `ghostty-webgpu-shaders.tgz` assets install the same way. Install the terminal alongside either addon to satisfy its peer dependency.
+Install the optional line editor from `ghostty-webgpu-line-editor.tgz` alongside the terminal. For the shader addon, pass the terminal, ABI, and shader tarball URLs from the same release to one install command. For example, with the downloaded files in your current directory, run the following.
+
+```sh
+npm install ./ghostty-webgpu.tgz ./ghostty-webgpu-shader-abi.tgz ./ghostty-webgpu-shaders.tgz
+```
 
 ## Build and link a checkout
 

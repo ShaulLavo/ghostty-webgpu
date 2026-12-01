@@ -141,7 +141,7 @@
     "site:dev": "bun run --cwd site dev",
     "pack:release": "bun scripts/release/release.ts pack",
     "test:package:built": "bun scripts/release/release.ts check",
-    "verify:extensions": "bun run --cwd packages/line-editor build && bun run --cwd packages/line-editor typecheck && bun run --cwd packages/line-editor test && bun run --cwd packages/line-editor test:package && bun run --cwd packages/shaders build && bun run --cwd packages/shaders typecheck && bun run --cwd packages/shaders test && bun run --cwd packages/shaders test:package",
+    "verify:extensions": "bun run --cwd packages/line-editor build && bun run --cwd packages/line-editor typecheck && bun run --cwd packages/line-editor test && bun run --cwd packages/line-editor test:package && bun run --cwd packages/shader-abi build && bun run --cwd packages/shader-abi typecheck && bun run --cwd packages/shader-abi test && bun run --cwd packages/shader-abi test:package && bun run --cwd packages/shaders build && bun run --cwd packages/shaders typecheck && bun run --cwd packages/shaders test && bun run --cwd packages/shaders test:package",
     "site:worker:build": "bun run build && bun run --cwd site build --base /",
     "site:worker:dry-run": "wrangler deploy --config wrangler.jsonc --dry-run --outdir .artifacts/site-worker",
     "site:worker:deploy": "wrangler deploy --config wrangler.jsonc",

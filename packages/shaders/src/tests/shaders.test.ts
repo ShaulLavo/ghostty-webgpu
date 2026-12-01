@@ -1,24 +1,24 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { createShaderAddon, type CompiledShader } from '../index.js'
-import { FrameSchedule } from '../frame-schedule.js'
+import * as abi from '@ghostty-webgpu/shader-abi'
 import {
+  createShaderAddon,
+  FULLSCREEN_VERTEX_GLSL,
+  FULLSCREEN_VERTEX_WGSL,
   packShaderUniforms,
+  SHADER_SCHEMA_VERSION,
   SHADER_UNIFORM_BYTE_LENGTH,
   SHADER_UNIFORM_FIELDS,
-} from '../uniforms.js'
+  SHADER_UNIFORM_LAYOUT,
+  type CompiledGhosttyShader,
+  type CompiledShader,
+} from '../index.js'
+import { FrameSchedule } from '../frame-schedule.js'
 import { UniformState } from '../terminal-uniforms.js'
 
 it('accepts full compiler objects structurally and one-language artifacts', () => {
-  const full: {
-    schemaVersion: 1
-    uniformLayout: 'ghostty-v1'
-    wgsl: string
-    glsl: string
-    entryPoint: 'main'
-    webgl: { uniformBlock: string | null; channel0: string | null }
-  } = {
-    schemaVersion: 1,
-    uniformLayout: 'ghostty-v1',
+  const full: CompiledGhosttyShader = {
+    schemaVersion: SHADER_SCHEMA_VERSION,
+    uniformLayout: SHADER_UNIFORM_LAYOUT,
     wgsl: 'compiled wgsl',
     glsl: 'compiled glsl',
     entryPoint: 'main',
@@ -29,22 +29,26 @@ it('accepts full compiler objects structurally and one-language artifacts', () =
   expect(createShaderAddon({ wgsl: 'compiled' }).name).toBe('@ghostty-webgpu/shaders')
   expect(createShaderAddon({ glsl: 'compiled' }).name).toBe('@ghostty-webgpu/shaders')
   expect(() => createShaderAddon({ wgsl: '' })).toThrow('must contain WGSL or GLSL')
+  expect(() => {
+    // @ts-expect-error a supplied schema version must match the ABI
+    createShaderAddon({ wgsl: 'compiled', schemaVersion: 2 })
+  }).toThrow('schema version 1')
+  expect(() => {
+    // @ts-expect-error a supplied uniform layout must match the ABI
+    createShaderAddon({ glsl: 'compiled', uniformLayout: 'ghostty-v2' })
+  }).toThrow('ghostty-v1 uniform layout')
   // @ts-expect-error source text is not a compiled artifact
   expect(() => createShaderAddon('shader')).toThrow('compiled WGSL or GLSL shader object')
 })
 
-it('preserves the shared ABI offsets and zeroes reused buffers', () => {
-  expect(SHADER_UNIFORM_BYTE_LENGTH).toBe(4496)
-  const fields = new Map(SHADER_UNIFORM_FIELDS.map((field) => [field.name, field.offset]))
-  expect(fields.get('iTime')).toBe(12)
-  expect(fields.get('iFrame')).toBe(24)
-  expect(fields.get('iPalette')).toBe(304)
-  const data = packShaderUniforms({ iResolution: [40, 20, 1], iTime: 3, iFrame: 9 })
-  expect(new DataView(data).getFloat32(12, true)).toBe(3)
-  expect(new DataView(data).getInt32(24, true)).toBe(9)
-  packShaderUniforms({}, data)
-  expect(new DataView(data).getFloat32(12, true)).toBe(0)
-  expect(new DataView(data).getFloat32(8, true)).toBe(1)
+it('re-exports the shared ABI', () => {
+  expect(packShaderUniforms).toBe(abi.packShaderUniforms)
+  expect(SHADER_UNIFORM_FIELDS).toBe(abi.SHADER_UNIFORM_FIELDS)
+  expect(SHADER_UNIFORM_BYTE_LENGTH).toBe(abi.SHADER_UNIFORM_BYTE_LENGTH)
+  expect(SHADER_SCHEMA_VERSION).toBe(abi.SHADER_SCHEMA_VERSION)
+  expect(SHADER_UNIFORM_LAYOUT).toBe(abi.SHADER_UNIFORM_LAYOUT)
+  expect(FULLSCREEN_VERTEX_GLSL).toBe(abi.FULLSCREEN_VERTEX_GLSL)
+  expect(FULLSCREEN_VERTEX_WGSL).toBe(abi.FULLSCREEN_VERTEX_WGSL)
 })
 
 describe('frame pacing', () => {

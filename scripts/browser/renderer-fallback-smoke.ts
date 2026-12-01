@@ -3,10 +3,8 @@ import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import { displayedInk } from './displayed-ink'
 import { swiftShaderArgs, swiftShaderEnv } from './swiftshader-launch.mjs'
-import { rendererSmokeHotkeys } from './renderer-smoke-dependency'
 
 const root = process.env.GHOSTTY_PACKAGE_ROOT ?? join(import.meta.dirname, '../..')
-const hotkeys = await rendererSmokeHotkeys(root)
 const origin = 'http://127.0.0.1:41799'
 const backends = ['webgpu', 'webgl2', 'canvas2d', 'canvas2d-pixels'] as const
 const requested = process.argv.slice(2)
@@ -17,9 +15,6 @@ for (const backend of requested) {
   )
 }
 const selected = backends.filter((backend) => requested.length === 0 || requested.includes(backend))
-const imports = {
-  '@shaulavo/hotkeys': '/smoke-hotkeys.js',
-}
 const hardware = process.env.GHOSTTY_BROWSER_HARDWARE === '1'
 const args = ['--enable-unsafe-webgpu']
 const swiftShader = process.platform === 'linux' && !hardware
@@ -104,13 +99,9 @@ async function checkBackend(
     if (path === '/canvas-compose.wasm') composeRequests.push(path)
     if (path === '/') {
       await route.fulfill({
-        body: `<!doctype html><script type="importmap">${JSON.stringify({ imports })}</script><main style="width:640px;height:320px"></main>`,
+        body: '<!doctype html><main style="width:640px;height:320px"></main>',
         contentType: 'text/html',
       })
-      return
-    }
-    if (path === imports['@shaulavo/hotkeys']) {
-      await route.fulfill({ body: hotkeys, contentType: 'text/javascript' })
       return
     }
     if (path === '/smoke-font.ttf') {

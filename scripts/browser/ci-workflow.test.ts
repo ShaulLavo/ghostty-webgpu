@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { releasePackages } from '../release/release-artifacts'
 import {
   BROWSER_ENGINES,
   discoverBrowserTestFiles,
@@ -135,4 +136,12 @@ test('tag releases still wait on verify', () => {
   expect(release.needs).toEqual(['verify'])
   expect(release.if).toBe("startsWith(github.ref, 'refs/tags/v')")
   expect(step(release, 'Publish tested packages as a GitHub release').run).toContain('--draft')
+})
+
+test('uploads every package tarball and the release manifest for tag verification', async () => {
+  const upload = steps(verify).find((entry) => entry.with && record(entry.with).name === 'packages')
+  const expected = (await releasePackages(root))
+    .map(({ filename }) => `.artifacts/${filename}`)
+    .concat('.artifacts/release.json')
+  expect(String(record(upload?.with).path).trim().split('\n')).toEqual(expected)
 })

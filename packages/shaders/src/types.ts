@@ -1,24 +1,14 @@
+import {
+  SHADER_SCHEMA_VERSION,
+  SHADER_UNIFORM_LAYOUT,
+  type CompiledGhosttyShader,
+} from '@ghostty-webgpu/shader-abi'
 import type { Extension } from 'ghostty-webgpu'
 
-export type ShaderVector2 = readonly [number, number]
-export type ShaderVector3 = readonly [number, number, number]
-export type ShaderVector4 = readonly [number, number, number, number]
-export interface ShaderUniformField {
-  readonly name: string
-  readonly type: 'float' | 'int' | 'vec3' | 'vec4'
-  readonly offset: number
-  readonly count: number
-  readonly stride: number
-}
-
-interface ShaderBindings {
+type ShaderBindings = Partial<
+  Pick<CompiledGhosttyShader, 'schemaVersion' | 'uniformLayout' | 'webgl'>
+> & {
   readonly entryPoint?: string
-  readonly schemaVersion?: 1
-  readonly uniformLayout?: 'ghostty-v1'
-  readonly webgl?: {
-    readonly uniformBlock: string | null
-    readonly channel0: string | null
-  }
 }
 
 /** Accepts full compiler output and artifacts containing only one backend. */
@@ -59,10 +49,13 @@ export class ShaderAddonError extends Error {
 export function validateShader(shader: CompiledShader): void {
   if (!shader || typeof shader !== 'object')
     throw new ShaderAddonError('artifact', 'Pass a compiled WGSL or GLSL shader object.')
-  if (shader.schemaVersion !== undefined && shader.schemaVersion !== 1)
-    throw new ShaderAddonError('artifact', 'Use shader artifact schema version 1.')
-  if (shader.uniformLayout !== undefined && shader.uniformLayout !== 'ghostty-v1')
-    throw new ShaderAddonError('artifact', 'Use the ghostty-v1 uniform layout.')
+  if (shader.schemaVersion !== undefined && shader.schemaVersion !== SHADER_SCHEMA_VERSION)
+    throw new ShaderAddonError(
+      'artifact',
+      `Use shader artifact schema version ${SHADER_SCHEMA_VERSION}.`,
+    )
+  if (shader.uniformLayout !== undefined && shader.uniformLayout !== SHADER_UNIFORM_LAYOUT)
+    throw new ShaderAddonError('artifact', `Use the ${SHADER_UNIFORM_LAYOUT} uniform layout.`)
   if (typeof shader.wgsl === 'string' && shader.wgsl.trim()) return
   if (typeof shader.glsl === 'string' && shader.glsl.trim()) return
   throw new ShaderAddonError('artifact', 'The compiled shader must contain WGSL or GLSL output.')

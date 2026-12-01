@@ -1,7 +1,6 @@
+import type { ShaderUniformValues, ShaderVector3, ShaderVector4 } from '@ghostty-webgpu/shader-abi'
 import type { TerminalApi } from 'ghostty-webgpu'
 import type { ShaderFrame } from './frame-schedule.js'
-import type { ShaderUniformValues } from './uniforms.js'
-import type { ShaderVector3, ShaderVector4 } from './types.js'
 
 type Color = { readonly r: number; readonly g: number; readonly b: number }
 function rgb(color: Color): ShaderVector3 {

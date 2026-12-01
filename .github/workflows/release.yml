@@ -35,6 +35,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
       - run: bun run --cwd packages/line-editor build
+      - run: bun run --cwd packages/shader-abi build
       - run: bun run --cwd packages/shaders build
       - run: bun run typecheck
       - run: bun run lint
