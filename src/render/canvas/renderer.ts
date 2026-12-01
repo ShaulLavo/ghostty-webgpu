@@ -397,15 +397,8 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     const bidi = options.bidi ? await loadBidiMapper() : undefined
     if (options.rendererMode !== 'canvas2d-pixels')
       return new CanvasTerminalRenderer(options, undefined, bidi)
-    const [{ ComposeKernel }, { PixelDrawTarget }] = await Promise.all([
-      import('../pixels/kernel.js'),
-      import('../pixels/pixel-draw-target.js'),
-    ])
-    const kernel = await ComposeKernel.create(options.compositorAsset)
-    return new CanvasTerminalRenderer(
-      options,
-      (_canvas, output) => new PixelDrawTarget(kernel, output),
-      bidi,
-    )
+    const { createPixelTargetFactory } = await import('../pixels/pixel-draw-target.js')
+    const target = await createPixelTargetFactory(options.compositorAsset)
+    return new CanvasTerminalRenderer(options, target, bidi)
   }
 }

@@ -3,21 +3,14 @@ import type { TerminalFittedFont } from '../../term/types.js'
 import { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import { glyphKey } from '../shared/atlas/key.js'
 import type { GlyphBitmap, GlyphRasterizationInput } from '../shared/atlas/types.js'
-import type { ComposeKernel } from './kernel.js'
-import {
-  fillSteppedUnderline,
-  underlineDash,
-  type Canvas2dContext,
-  type CanvasPaintColor,
-  type PatternUnderline,
-  type RowDrawTarget,
-} from '../shared/row-draw-target.js'
+import { ComposeKernel } from './kernel.js'
+import type { Canvas2dContext, CanvasPaintColor, RowDrawTarget } from '../shared/row-draw-target.js'
 import { PixelFrame } from './pixel-frame.js'
-import type { PixelMetrics, PixelTarget } from './pixel-target.js'
+import type { PixelMetrics, PixelTarget, PixelTargetFactory } from './pixel-target.js'
 import { StampCache, type ResidentStamp } from './stamp-cache.js'
 
 type Rect = readonly [number, number, number, number]
-type Primitive = 'fill' | 'outline' | 'dotted' | 'dashed'
+type Primitive = 'fill' | 'outline' | 'dash'
 
 export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
   readonly target = this
@@ -221,17 +214,13 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
   }
 
   strokeUnderline(
-    style: PatternUnderline,
     x: number,
     y: number,
     width: number,
     color: CanvasPaintColor,
+    dash: number[],
   ): void {
-    if (style === 'wavy') {
-      fillSteppedUnderline(this, x, y, width, color)
-      return
-    }
-    this.drawPrimitive(style, x, y + 0.5, width, 0, 1, color.rgba, 1)
+    this.drawPrimitive('dash', x, y + 0.5, width, 0, 1, color.rgba, 1, dash)
   }
 
   drawGlyph(
@@ -272,6 +261,7 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     lineWidth: number,
     rgba: number,
     alpha: number,
+    dash?: number[],
   ): void {
     this.requireWritable()
     const padding = kind === 'fill' ? 0 : lineWidth / 2 + 1
@@ -281,10 +271,10 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     const height = Math.ceil(y + shapeHeight + padding) - top
     if (width <= 0 || height <= 0) return
     const shape = [x - left, y - top, shapeWidth, shapeHeight] as const
-    const key = JSON.stringify(['primitive', kind, shape, lineWidth])
+    const key = JSON.stringify(['primitive', kind, shape, lineWidth, dash])
     const stamp = this.cache.get(
       key,
-      () => this.rasterPrimitive(kind, shape, width, height, lineWidth),
+      () => this.rasterPrimitive(kind, shape, width, height, lineWidth, dash),
       this.stampClip(left, top),
     )
     if (stamp) this.compose(stamp, left, top, rgba, alpha)
@@ -325,6 +315,7 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
     width: number,
     height: number,
     lineWidth: number,
+    dash?: number[],
   ): GlyphBitmap {
     const context = this.getPrimitiveContext(width, height)
     const [x, y, w, h] = shape
@@ -339,11 +330,10 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
         context.setLineDash([])
         context.strokeRect(x, y, w, h)
         break
-      case 'dotted':
-      case 'dashed':
+      case 'dash':
         context.strokeStyle = '#ffffff'
         context.lineWidth = lineWidth
-        context.setLineDash(underlineDash(kind))
+        context.setLineDash(dash ?? [])
         context.beginPath()
         context.moveTo(x, y)
         context.lineTo(x + w, y)
@@ -397,4 +387,9 @@ export class PixelDrawTarget implements PixelTarget, RowDrawTarget {
         'Canvas pixels are unavailable during presentation or disposal',
       )
   }
+}
+
+export async function createPixelTargetFactory(asset?: URL | string): Promise<PixelTargetFactory> {
+  const kernel = await ComposeKernel.create(asset)
+  return (_canvas, context) => new PixelDrawTarget(kernel, context)
 }

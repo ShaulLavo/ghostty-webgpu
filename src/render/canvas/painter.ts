@@ -1,9 +1,4 @@
-import {
-  fillSteppedUnderline,
-  type RowDrawTarget,
-  type CanvasPaintColor,
-  type Canvas2dContext,
-} from '../shared/row-draw-target.js'
+import type { Canvas2dContext, CanvasPaintColor, RowDrawTarget } from '../shared/row-draw-target.js'
 import type { RenderCell, RenderRow } from '../../core/types.js'
 import { emptyRenderCell } from '../../core/packed-cells.js'
 import type { TerminalFittedFont } from '../../term/types.js'
@@ -584,14 +579,26 @@ export class CanvasRowPainter {
       if (style === 2) this.target.fillRect(x, lower - 3, width, 1, color)
       return
     }
-    if (style === 3 && this.pixelDecorations) {
-      fillSteppedUnderline(this.target, x, lower, width, color)
-      return
-    }
     if (style === 3) {
-      this.target.strokeUnderline('wavy', x, lower, width, color)
+      this.paintWavyUnderline(x, lower, width, color)
       return
     }
-    this.target.strokeUnderline(style === 4 ? 'dotted' : 'dashed', x, lower, width, color)
+    this.target.strokeUnderline(x, lower, width, color, style === 4 ? [2, 2] : [5, 3])
+  }
+
+  private paintWavyUnderline(x: number, y: number, width: number, color: CanvasPaintColor): void {
+    if (!this.pixelDecorations && this.target.strokeWavyUnderline) {
+      this.target.strokeWavyUnderline(x, y, width, color)
+      return
+    }
+    for (let offset = 0; offset < width; offset += 2) {
+      this.target.fillRect(
+        x + offset,
+        y - 1 - ((offset / 2) % 2),
+        Math.min(2, width - offset),
+        1,
+        color,
+      )
+    }
   }
 }
