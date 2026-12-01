@@ -19,9 +19,9 @@ afterEach(async () => {
   await rm(relocated, { recursive: true, force: true })
 })
 
-function bundleScript(): string {
+function bundleScript(target = relocated): string {
   return `import { rendererSmokeHotkeys } from ${JSON.stringify(helper)};
-const source = await rendererSmokeHotkeys(${JSON.stringify(relocated)});`
+const source = await rendererSmokeHotkeys(${JSON.stringify(target)});`
 }
 
 test('a relocated installed graph produces standalone ESM with working reactive key state', async () => {
@@ -54,6 +54,44 @@ console.log('standalone ESM reactive state passed');`,
 
 test('an uninstalled relocated root cannot silently use the harness checkout dependency', () => {
   const result = spawnSync('bun', ['--eval', bundleScript()], { encoding: 'utf8', timeout: 15_000 })
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('@shaulavo/hotkeys')
+})
+
+test('a hoisted consumer package root resolves its sibling dependency instead of the checkout or cache', async () => {
+  const consumerPackage = join(relocated, 'node_modules', 'ghostty-webgpu')
+  const dependency = join(relocated, 'node_modules', '@shaulavo', 'hotkeys')
+  await mkdir(consumerPackage, { recursive: true })
+  await mkdir(dependency, { recursive: true })
+  await writeFile(
+    join(consumerPackage, 'package.json'),
+    JSON.stringify({ name: 'ghostty-webgpu', type: 'module' }),
+  )
+  await writeFile(
+    join(dependency, 'package.json'),
+    JSON.stringify({ name: '@shaulavo/hotkeys', type: 'module', exports: { '.': './index.js' } }),
+  )
+  await writeFile(join(dependency, 'index.js'), 'export const marker = "relocated-consumer";\n')
+  const result = spawnSync(
+    'bun',
+    [
+      '--eval',
+      `${bundleScript(consumerPackage)}
+const mod = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+console.log(mod.marker);`,
+    ],
+    { cwd: relocated, encoding: 'utf8', timeout: 15_000 },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout.trim()).toBe('relocated-consumer')
+})
+
+test('an uninstalled relocated root still fails when run outside the checkout', () => {
+  const result = spawnSync('bun', ['--eval', bundleScript()], {
+    cwd: relocated,
+    encoding: 'utf8',
+    timeout: 15_000,
+  })
   expect(result.status).not.toBe(0)
   expect(result.stderr).toContain('@shaulavo/hotkeys')
 })

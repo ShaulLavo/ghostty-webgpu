@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 export async function rendererSmokeHotkeys(packageRoot: string): Promise<string> {
-  const require = createRequire(join(packageRoot, 'package.json'))
+  const entrypoint = join(resolve(packageRoot), '__renderer-smoke-hotkeys__.mjs')
+  // Bundle from an in-memory ESM entry in packageRoot so Bun cannot auto-install from its global cache.
   const build = await Bun.build({
-    entrypoints: [require.resolve('@shaulavo/hotkeys')],
+    entrypoints: [entrypoint],
+    files: { [entrypoint]: "export * from '@shaulavo/hotkeys'\n" },
     target: 'browser',
     format: 'esm',
+    throw: false,
   })
   assert(build.success, build.logs.map(String).join('\n'))
   assert.equal(build.outputs.length, 1, 'The smoke dependency must be one browser module.')
