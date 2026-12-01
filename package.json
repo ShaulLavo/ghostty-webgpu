@@ -146,6 +146,7 @@
     "site:worker:dry-run": "wrangler deploy --config wrangler.jsonc --dry-run --outdir .artifacts/site-worker",
     "site:worker:deploy": "wrangler deploy --config wrangler.jsonc",
     "sites:verify": "bash scripts/sites/verify-sites.sh",
+    "release:version": "bunx changeset version && bun install --lockfile-only",
     "release:publish": "bun scripts/release/publish-npm.ts"
   },
   "dependencies": {
