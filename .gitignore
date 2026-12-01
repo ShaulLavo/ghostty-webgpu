@@ -18,3 +18,4 @@ test-results/
 .artifacts/
 .internal/
 .wrangler/
+packages/config-resolver/.native/
