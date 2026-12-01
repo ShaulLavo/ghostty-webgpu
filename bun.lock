@@ -84,7 +84,7 @@
     },
     "packages/shaders": {
       "name": "@ghostty-webgpu/shaders",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "dependencies": {
         "@ghostty-webgpu/shader-abi": "workspace:*",
       },
@@ -1052,7 +1052,6 @@
     "get-uri": ["get-uri@6.0.5", "", { "dependencies": { "basic-ftp": "^5.0.2", "data-uri-to-buffer": "^6.0.2", "debug": "^4.3.4" } }, "sha512-b1O07XYq8eRuVzBNgJLstU6FYc1tS6wnMtF1I1D9lE8LxZSOGZ7LhxN54yPP6mGw5f2CkXY2BQUL9Fx41qvcIg=="],
 
     "ghostty-web": ["ghostty-web@0.4.0", "", {}, "sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg=="],
-
 
     "ghostty-webgpu-demo": ["ghostty-webgpu-demo@workspace:demo"],
 
