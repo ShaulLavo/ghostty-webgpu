@@ -498,6 +498,7 @@ async function verifyInstalledPackage(root: string, tarball: string): Promise<vo
   await verifyRootIsolation(root, packageRoot)
   const javascript = await verifyBrowserConditions(root)
   await rejectPath(join(packageRoot, 'native'))
+  await rejectPath(join(packageRoot, 'dist/render/shaders/background.wgsl.js'))
   await rejectPath(join(root, 'node_modules/ghostty-web'))
   await recordBrowserMeasurements(root, packageRoot, tarball, javascript)
   await run(
