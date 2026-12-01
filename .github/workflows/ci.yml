@@ -131,16 +131,6 @@ jobs:
           NODE_ENV: production
           npm_config_omit: dev
         run: bun run test:package:built
-      - name: Verify native state and assembled host package
-        shell: bash
-        run: |
-          set -euo pipefail
-          state="$(bun scripts/verify-config-resolver-artifacts.ts --state either)"
-          case "$state" in
-            assembled) bun scripts/release/package-smoke.ts --tarball "$PWD/.artifacts/ghostty-webgpu.tgz" ;;
-            bootstrap) echo 'Native resolver is source-only; browser package checks passed.' ;;
-            *) echo 'Invalid native resolver state' >&2; exit 1 ;;
-          esac
       - name: Build the site and dry-run the Worker from the verified packages
         shell: bash
         run: |

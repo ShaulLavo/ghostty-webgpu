@@ -50,13 +50,12 @@ One native `libghostty-vt` instance, synced weekly with upstream Ghostty in CI, 
 
 Pick the package entry point that matches where your code runs:
 
-| Entry point                      | Environment     | Purpose                                                                                                                                      |
-| -------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ghostty-webgpu`                 | Browser         | Main-thread `Terminal` host with automatic fitting, selection, links, scrollback, and Canvas-first GPU startup.                              |
-| `ghostty-webgpu/worker`          | Browser         | Runs `libghostty-vt`, Zig frame building, and WebGPU or WebGL2 rendering in a dedicated worker or `TerminalWorkerPool` on `OffscreenCanvas`. |
-| `ghostty-webgpu/core`            | Browser or Node | Headless `GhosttyRuntime`, `GhosttyTerminal`, and `TerminalSession` with no DOM or renderer imports.                                         |
-| `ghostty-webgpu/hotkeys`         | Browser         | Optional Ghostty keymap adapter (`attachTerminalHotkeys`) backed by `@shaulavo/hotkeys`.                                                     |
-| `ghostty-webgpu/config-resolver` | Node or Bun     | Resolves host Ghostty config files into terminal appearance objects.                                                                         |
+| Entry point              | Environment     | Purpose                                                                                                                                      |
+| ------------------------ | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ghostty-webgpu`         | Browser         | Main-thread `Terminal` host with automatic fitting, selection, links, scrollback, and Canvas-first GPU startup.                              |
+| `ghostty-webgpu/worker`  | Browser         | Runs `libghostty-vt`, Zig frame building, and WebGPU or WebGL2 rendering in a dedicated worker or `TerminalWorkerPool` on `OffscreenCanvas`. |
+| `ghostty-webgpu/core`    | Browser or Node | Headless `GhosttyRuntime`, `GhosttyTerminal`, and `TerminalSession` with no DOM or renderer imports.                                         |
+| `ghostty-webgpu/hotkeys` | Browser         | Optional Ghostty keymap adapter (`attachTerminalHotkeys`) backed by `@shaulavo/hotkeys`.                                                     |
 
 ## Current scope and limits
 

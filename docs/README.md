@@ -14,7 +14,6 @@ Tutorials and task guides are on [ghostty.shaulavo.dev/docs](https://ghostty.sha
 - [history-api.md](history-api.md) (reference): look up the synchronous text-read methods.
 - [saved-viewport.md](saved-viewport.md) (reference): look up `captureViewport` and `paintTerminalViewport`.
 - [font-geometry.md](font-geometry.md) (reference): look up how cell size comes from the font.
-- [config-resolver.md](config-resolver.md) (reference): look up the host-only Ghostty config entry point.
 - [correctness.md](correctness.md) (reference): read the conformance results and how to reproduce them.
 - [benchmarks.md](benchmarks.md) (reference): read the CPU comparison with xterm.js and how to recompute it.
 - [benchmark-tracing.md](benchmark-tracing.md) (reference): look up the WebGPU upload byte counters.
@@ -29,4 +28,3 @@ These files are measurement and proof data. Tests and CI read them by path. They
 - `benchmarks/mac-m1-2026-10-10/`: read by `site/src/measurements.test.ts`, and `benchmarks.md` is generated from it.
 - `benchmarks/mac-m1-2026-10-08/`: read by `site/src/measurements.test.ts`.
 - `correctness-results.json`: read by `site/src/correctness.ts`.
-- `config-resolver-feasibility.md`, `.json`: read by `scripts/config-resolver-proof/verify-evidence.ts`.

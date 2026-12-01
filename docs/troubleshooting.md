@@ -54,12 +54,6 @@ Find your symptom, check the cause, apply the fix. Each entry names the source t
 
 **Fix.** Draw overlays on a separate canvas or DOM element placed over the terminal. See [canvas and link cursors](api.md#canvas-and-link-cursors).
 
-## Importing `ghostty-webgpu/config-resolver` breaks a client bundle
-
-**Cause.** The subpath is host-only. It uses Node or Bun APIs and native binaries, and it is unavailable to browsers.
-
-**Fix.** Import it only in server code, and mark it external in server bundles. See [config resolver](config-resolver.md).
-
 ## Still stuck
 
 Search the [issues](https://github.com/ShaulLavo/fregat/issues). When you file one, include the version from `package.json`, the browser, `terminal.diagnostics.rendererBackend`, and a minimal reproduction.

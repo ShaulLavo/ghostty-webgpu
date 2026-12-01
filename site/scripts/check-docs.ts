@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const docs = join(root, 'src/content/docs')
 let pages = 0
 for await (const path of new Bun.Glob('**/*.{md,mdx}').scan(docs)) {
-  if (/^docs\/reference\/(api|worker-api|config-api)\//.test(path)) continue
+  if (/^docs\/reference\/(api|worker-api)\//.test(path)) continue
   const source = await readFile(join(docs, path), 'utf8')
   assert(
     !/^\s*```(?:ts|tsx|js|jsx|typescript|javascript)\b/m.test(source),

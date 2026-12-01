@@ -61,8 +61,6 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build:wasm --source "$RUNNER_TEMP/ghostty"
-          bun run config-resolver:bootstrap
-          bun run verify:config-resolver-state --state bootstrap
           bunx playwright install --with-deps chromium
           bun run test:bridge
           bun run verify
@@ -85,5 +83,3 @@ jobs:
             ghostty-vt.wasm
             bridge.wasm
             ghostty-vt.provenance.json
-            native/config-resolver/bootstrap.json
-            scripts/config-resolver-native/native-inputs.json

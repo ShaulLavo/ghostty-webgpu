@@ -33,7 +33,7 @@ Only the coordinator deploys after independent review.
 
 1. Record the current production Worker version before switching source owners. Use the existing account and credentials. Keep the version ID with the deployment receipt.
 2. Retain the last known-good source commit and full site artifact. CI's `site-worker` artifact contains `site/dist/`, `.artifacts/site-worker/`, and `wrangler.jsonc`. Record its workflow run ID, source SHA, and archive checksum. GitHub Actions artifacts expire, so download the rollback copy before deploying.
-3. Retire Fregat's `ghostty-docs.yml` schedule when this repository's CI schedule is enabled. Retire its `ghostty-config-resolver.yml` and `ghostty-config-resolver-proof.yml` dispatch producers at the same handoff. This PR changes only this repository, so the coordinator owns those removals.
+3. Retire Fregat's `ghostty-docs.yml` schedule when this repository's CI schedule is enabled.
 4. Stop using Fregat's `scripts/product-sites/wrangler.ghostty.jsonc` for future deploys. Keep its source and last built output available for rollback. Leave the other product-site Workers unchanged.
 5. Build and dry-run the reviewed standalone source, then deploy to the same Worker:
 
@@ -79,10 +79,8 @@ Do not replace the artifact's `site/dist/` with a newer build. Keep the source c
 
 ## Producer ownership
 
-| Producer                                        | Standalone owner                                                                           | Trigger and output                                                                                                              |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Docs build and browser checks                   | `.github/workflows/ci.yml`, `scripts/sites/verify-sites.sh`, `site/scripts/verify-docs.ts` | Pull requests, main pushes, manual runs, and daily at 03:17 UTC. Uploads `site-worker` and `docs-browser`.                      |
-| Native resolver artifacts and release candidate | `.github/workflows/config-resolver.yml`                                                    | Manual dispatch with exact source and native-input digest. Preserves all four targets and immutable artifact/provenance checks. |
-| Native resolver proof                           | `.github/workflows/config-resolver-proof.yml`                                              | Manual inventory or evidence dispatch with exact source and upstream revision. Preserves all four targets.                      |
+| Producer                      | Standalone owner                                                                           | Trigger and output                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Docs build and browser checks | `.github/workflows/ci.yml`, `scripts/sites/verify-sites.sh`, `site/scripts/verify-docs.ts` | Pull requests, main pushes, manual runs, and daily at 03:17 UTC. Uploads `site-worker` and `docs-browser`. |
 
-The resolver workflows already moved with the standalone release. They have no schedules to port. Their helper scripts already live under `scripts/config-resolver-native/`, `scripts/config-resolver-proof/`, and `scripts/release-candidate/`. Keep one owner for each producer after the coordinator retires the Fregat workflows. The nightly docs work runs in the existing CI job after the package checks, so site builds reuse its compiled packages. It does not publish npm packages or create a release.
+The nightly docs work runs in the existing CI job after the package checks, so site builds reuse its compiled packages. It does not publish npm packages or create a release.

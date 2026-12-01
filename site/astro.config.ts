@@ -16,11 +16,6 @@ const referenceItems: NonNullable<Parameters<typeof starlight>[0]['sidebar']> = 
 const references = [
   { entry: '../dist/index.d.ts', output: 'docs/reference/api', label: 'Main API' },
   { entry: '../dist/worker/index.d.ts', output: 'docs/reference/worker-api', label: 'Worker API' },
-  {
-    entry: '../dist/config-resolver/index.d.ts',
-    output: 'docs/reference/config-api',
-    label: 'Config resolver API',
-  },
 ].map(({ entry, output, label }) => {
   const [plugin, sidebar] = createStarlightTypeDocPlugin()
   return {
@@ -88,7 +83,7 @@ export default defineConfig({
             { label: 'Renderers & fallbacks', slug: 'docs/guides/renderers' },
             { label: 'Run in a worker', slug: 'docs/guides/workers' },
             { label: 'Fonts & grid sizing', slug: 'docs/guides/fonts' },
-            { label: 'Themes & Ghostty config', slug: 'docs/guides/themes' },
+            { label: 'Themes', slug: 'docs/guides/themes' },
             { label: 'Keyboard & hotkeys', slug: 'docs/guides/hotkeys' },
             { label: 'Scrollback & history', slug: 'docs/guides/scrollback' },
           ],

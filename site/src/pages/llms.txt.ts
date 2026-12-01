@@ -19,7 +19,7 @@ Unpatched libghostty-vt compiled to WebAssembly, synced weekly with upstream Gho
 - [Renderers & fallbacks](https://ghostty.shaulavo.dev/docs/guides/renderers/)
 - [Run in a worker](https://ghostty.shaulavo.dev/docs/guides/workers/)
 - [Fonts & grid sizing](https://ghostty.shaulavo.dev/docs/guides/fonts/)
-- [Themes & Ghostty config](https://ghostty.shaulavo.dev/docs/guides/themes/)
+- [Themes](https://ghostty.shaulavo.dev/docs/guides/themes/)
 - [Keyboard & hotkeys](https://ghostty.shaulavo.dev/docs/guides/hotkeys/)
 - [Scrollback & history](https://ghostty.shaulavo.dev/docs/guides/scrollback/)
 
