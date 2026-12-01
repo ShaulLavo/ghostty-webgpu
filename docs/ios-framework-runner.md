@@ -198,7 +198,7 @@ cells, and the five fractional DPR grid inputs. Canvas raster pixels are not pro
 screenshots. No worker or downloadable font is used. Both native Wasm assets load
 through the ordinary source runtime. Original bytes, callbacks and default 15,000 ms
 case clocks stay unchanged. Batch 32 preparation and saved desktop evidence are
-documented in `.internal/ios-browser-batch32.md`. Native intake remains parent-owned.
+documented in the [batch 32 report](https://github.com/ShaulLavo/ghostty-webgpu/blob/6a9d3077d8c75cb9e37845222e3931f703c11455/.internal/ios-browser-batch32.md). Native intake remains parent-owned.
 
 The `selection-worker-ownership` stage selects complete
 `src/dom/tests/selection-worker-ownership.browser.test.ts`. All three rows retain

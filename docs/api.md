@@ -82,7 +82,7 @@ charges. Ordinary `write`, `writeln`, `writeAndReadGeometry`, reset, appearance 
 resizes flush older batched writes first, preserving stream order. Worker batched writes transfer
 the queue's owned buffers to the worker; caller-owned buffers remain attached and unchanged.
 
-## packaged worker checkpoint
+## Worker entry
 
 The `ghostty-webgpu/worker` entry creates the same DOM host around a dedicated worker.
 The worker owns its native session, WASM, fitted font, Zig frame builder and WebGPU or WebGL
@@ -173,17 +173,21 @@ producer `output` messages carry those identities, a sequence starting at one, a
 The producer may transfer its owned buffer. `fenceOutput(sequence)` makes subsequent control
 operations and disposal wait until the native actor has processed that sequence.
 
-The compiled checkpoint covers output, authoritative reads, native key/text/paste encoding,
-programmatic selection and scrolling, layout, submitted text, accessibility and lifecycle.
-`geometry()`, `measure(text)`, `measureTexts(readonlyTexts)` and `writeAndReadGeometry(data)`
-return promises backed by the same native owner as the main entry. The last operation captures
-its geometry before publishing effects, preserving prompt origin across observer writes.
-Pointer selection, clipboard shortcuts, links and extension hooks still need their leaf
-integrations. Worker link-provider registration and keyboard link discovery currently report
-structured capability errors. Worker Canvas requests report a structured capability failure.
-Publication, full interaction parity and presentation acceptance wait for their integration gates.
-Packaged-entry Chromium software-GPU checks qualify correctness only.
-OSC 52 remains denied by default.
+Each dedicated or pooled terminal owns its native WASM runtime and linear memory.
+Terminals in one `TerminalWorkerPool` worker share frame scheduling and loaded fonts.
+WebGPU terminals in that worker share a device owner for each adapter policy.
+
+Worker terminals support authoritative reads, native input encoding, pointer and keyboard
+selection, scrolling, accessibility, and host extension hooks. The page uses submitted row
+snapshots for link providers and keyboard link discovery. `geometry()`, `measure(text)`,
+`measureTexts(readonlyTexts)`, and `writeAndReadGeometry(data)` return promises.
+`writeAndReadGeometry(data)` captures geometry before publishing effects so observer writes
+cannot move the reported prompt origin.
+
+The `ghostty-webgpu/hotkeys` extension requires a synchronous terminal and uses `connectInput`,
+which the worker entry rejects. Worker terminals reject `presentation: 'immediate'` and return
+a structured capability error for Canvas renderer requests. The worker's typed renderer
+options exclude DOM. OSC 52 remains denied by default.
 
 ## optional text blink
 

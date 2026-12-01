@@ -1,6 +1,6 @@
-# Build and deploy the sites
+# Build and deploy the site
 
-The scene edition at <https://ghostty.shaulavo.dev/> uses the existing Cloudflare Worker `product-sites-ghostty`. The classic edition at <https://shaullavo.github.io/ghostty-webgpu/> uses GitHub Pages. Each edition includes the shared docs and interactive examples.
+The Cloudflare Worker `product-sites-ghostty` serves the landing page, docs, and interactive examples at <https://ghostty.shaulavo.dev/>.
 
 ## Build the custom-domain site
 
@@ -16,18 +16,16 @@ The build compiles the terminal, checks the examples, generates the API referenc
 
 The config retains the Worker name, custom domain, compatibility date, scene handler, asset binding, and routing rules. The handler selects a scene, sets a session cookie, personalizes HTML, and returns missing pages with status 404. Hashed assets, fonts, scenes, search data, and WASM keep their asset paths. `site/public/_headers` supplies the existing security and immutable-cache headers.
 
-## Check both editions locally
+## Check the site locally
 
-Build the classic edition after building the terminal:
+After building the site, run the browser checks.
 
 ```sh
-bun run --cwd packages/line-editor build
-bun run --cwd site-classic build
 bunx playwright install chromium
 bun run sites:verify "$PWD/.artifacts/docs-browser" 4327
 ```
 
-Choose a free loopback port. The verifier starts one preview at a time, checks docs, echo terminals, mobile layouts, and search, then stops each preview on success or failure. It writes screenshots, preview logs, and verification JSON under the supplied evidence directory. The scene check also covers first-frame sizing, selection, fonts, and nested 404s. Astro preview serves static output; Worker cookie and response-header behavior is covered by `bun test site/worker/index.test.ts` and the post-deploy checks below.
+Choose a free loopback port. The verifier starts an Astro preview and checks the docs, echo terminal, mobile layout, search, first-frame sizing, selection, fonts, and nested 404s. It saves screenshots, the preview log, and verification JSON in the supplied directory, then stops the preview. Astro preview serves static output; Worker cookie and response-header behavior is covered by `bun test site/worker/index.test.ts` and the post-deploy checks below.
 
 ## Switch publishing ownership
 
@@ -81,11 +79,10 @@ Do not replace the artifact's `site/dist/` with a newer build. Keep the source c
 
 ## Producer ownership
 
-| Producer                                        | Standalone owner                                                                                           | Trigger and output                                                                                                              |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Docs build and browser proof for both editions  | `.github/workflows/ci.yml`, `scripts/sites/verify-sites.sh`, each site's existing `scripts/verify-docs.ts` | Pull requests, main pushes, manual runs, and daily at 03:17 UTC. Uploads `site-worker`, `site`, and `docs-browser`.             |
-| Classic Pages publication                       | `.github/workflows/site.yml`                                                                               | Successful main CI from a push or manual run. Consumes `site` without rebuilding. Nightly runs produce evidence only.           |
-| Native resolver artifacts and release candidate | `.github/workflows/config-resolver.yml`                                                                    | Manual dispatch with exact source and native-input digest. Preserves all four targets and immutable artifact/provenance checks. |
-| Native resolver proof                           | `.github/workflows/config-resolver-proof.yml`                                                              | Manual inventory or evidence dispatch with exact source and upstream revision. Preserves all four targets.                      |
+| Producer                                        | Standalone owner                                                                           | Trigger and output                                                                                                              |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Docs build and browser checks                   | `.github/workflows/ci.yml`, `scripts/sites/verify-sites.sh`, `site/scripts/verify-docs.ts` | Pull requests, main pushes, manual runs, and daily at 03:17 UTC. Uploads `site-worker` and `docs-browser`.                      |
+| Native resolver artifacts and release candidate | `.github/workflows/config-resolver.yml`                                                    | Manual dispatch with exact source and native-input digest. Preserves all four targets and immutable artifact/provenance checks. |
+| Native resolver proof                           | `.github/workflows/config-resolver-proof.yml`                                              | Manual inventory or evidence dispatch with exact source and upstream revision. Preserves all four targets.                      |
 
 The resolver workflows already moved with the standalone release. They have no schedules to port. Their helper scripts already live under `scripts/config-resolver-native/`, `scripts/config-resolver-proof/`, and `scripts/release-candidate/`. Keep one owner for each producer after the coordinator retires the Fregat workflows. The nightly docs work runs in the existing CI job after the package checks, so site builds reuse its compiled packages. It does not publish npm packages or create a release.

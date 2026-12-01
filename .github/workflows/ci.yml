@@ -141,11 +141,10 @@ jobs:
             bootstrap) echo 'Native resolver is source-only; browser package checks passed.' ;;
             *) echo 'Invalid native resolver state' >&2; exit 1 ;;
           esac
-      - name: Build both sites and dry-run the Worker from the verified packages
+      - name: Build the site and dry-run the Worker from the verified packages
         shell: bash
         run: |
           set -euo pipefail
-          # Build serially because site-classic/src/content/docs symlinks into site and TypeDoc clears its output dir.
           (
             cd site
             bun run typecheck
@@ -153,13 +152,7 @@ jobs:
             bunx astro build --base /
           )
           bun run site:worker:dry-run
-          (
-            cd site-classic
-            bun run typecheck
-            bun scripts/sync-assets.ts
-            bunx astro build --base /ghostty-webgpu/
-          )
-      - name: Verify both docs sites, examples and search
+      - name: Verify the docs, examples and search
         run: bun run sites:verify "$PWD/.artifacts/docs-browser" 4327
       - name: Documentation-only PR has no browser inputs
         if: github.event_name == 'pull_request' && steps.paths.outputs.code != 'true'
@@ -192,11 +185,6 @@ jobs:
             .artifacts/site-worker
             wrangler.jsonc
           include-hidden-files: true
-          if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: site
-          path: site-classic/dist
           if-no-files-found: error
 
   release:

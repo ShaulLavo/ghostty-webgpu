@@ -54,7 +54,7 @@ CI runs all three engines across four shards each. Its headless Firefox command 
 | `bench/`, `scripts/`                  | Benchmark entry points and their runners.                                                                                                                                            |
 | `packages/`                           | The optional line editor and shader addon. `verify` builds and checks both.                                                                                                          |
 | `demo/`                               | The local terminal lab.                                                                                                                                                              |
-| `site/`, `site-classic/`              | The Astro docs and landing sites. Their READMEs say how to build them.                                                                                                               |
+| `site/`                               | The Astro docs and landing page. See the site README for build instructions.                                                                                                         |
 
 ## Change the docs
 

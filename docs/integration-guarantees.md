@@ -1,8 +1,8 @@
 # Integration guarantees
 
-This audit covers applications that embed ghostty-webgpu, especially applications that create many terminals or own layout and transport. It records the current contract, its tests, and the remaining gaps. The guarantees for renderer replacement apply to the built-in renderers. A custom `rendererFactory` must provide its own cancellation and disposal behavior.
+This audit covers applications that embed ghostty-webgpu, especially applications that create many terminals or own layout and transport. It records the current contract and the tests that cover it. The guarantees for renderer replacement apply to the built-in renderers. A custom `rendererFactory` must provide its own cancellation and disposal behavior.
 
-The application evidence comes from the [terminal application study](../.internal/reference-study-2026-10/lanes/04-rio-and-apps.md) and [companion project study](../.internal/reference-study-2026-10/lanes/06-companions-workloads.md). Terax needed explicit memory reclamation, shared modules, scrollback budgets, and generation-checked fallback. Go-booba reached into renderer geometry and tracked write depth to distinguish terminal replies from user input.
+The application evidence comes from the [terminal application study](https://github.com/ShaulLavo/ghostty-webgpu/blob/6a9d3077d8c75cb9e37845222e3931f703c11455/.internal/reference-study-2026-10/lanes/04-rio-and-apps.md) and [companion project study](https://github.com/ShaulLavo/ghostty-webgpu/blob/6a9d3077d8c75cb9e37845222e3931f703c11455/.internal/reference-study-2026-10/lanes/06-companions-workloads.md). Terax needed explicit memory reclamation, shared modules, scrollback budgets, and generation-checked fallback. Go-booba reached into renderer geometry and tracked write depth to distinguish terminal replies from user input.
 
 ## Disposal and memory reclamation
 
@@ -20,13 +20,11 @@ Disposing an owned runtime makes its WASM instance and linear memory unreachable
 
 **Contract.** Each main-thread terminal owns a new runtime by default. Pass `runtime: { kind: 'borrowed', runtime }` to share one runtime instance, its linear memory, and its callback bridge across sessions. Pass a `WebAssembly.Module` as `wasm` or `bridge` to reuse compiled code while keeping separate runtime instances and memories. Supplying bytes or URLs compiles for each runtime creation.
 
-Built-in main-thread WebGPU renderers share devices through module-local leased owners. Atlas textures and frame builders remain per renderer. Each worker terminal has a dedicated worker, runtime, WASM memory, and device owner. Public worker options do not offer a borrowed runtime or shared device.
+Built-in main-thread WebGPU renderers share devices through module-local leased owners. Terminals on the same GPU device and font set share atlas textures. Each renderer owns its own frame builder. See the [worker API](api.md#worker-entry) for runtime and device ownership in dedicated and pooled workers.
 
 **Implementation.** Runtime creation accepts compiled modules and instantiates them in [`src/core/runtime.ts:38`](../src/core/runtime.ts#L38-L50) and [`src/core/runtime.ts:89`](../src/core/runtime.ts#L89-L112). Borrowed sessions are acquired in [`src/term/session.ts:909`](../src/term/session.ts#L909-L916). The default main-thread device owners are module-local in [`src/render/webgpu/renderer.ts:132`](../src/render/webgpu/renderer.ts#L132-L138). Worker options exclude `runtime` and `rendererFactory` in [`src/worker/index.ts:7`](../src/worker/index.ts#L7-L15).
 
 **Tests.** Device deduplication, last-lease destruction, and replacement generations are covered in [`src/render/tests/device-owner.test.ts:16`](../src/render/tests/device-owner.test.ts#L16-L110). Shared borrowed sessions are covered in [`src/term/tests/session.test.ts:1765`](../src/term/tests/session.test.ts#L1765-L1795). Reusing one compiled native and bridge module across independent runtimes with isolated memories is covered in [`src/core/tests/runtime.test.ts:90`](../src/core/tests/runtime.test.ts#L90-L113).
-
-**Remaining gap and reason.** Multi-worker applications cannot opt into shared runtimes or devices through the public worker API. Closing this needs the X4 worker-pool design, not a reference-counting patch to the dedicated-worker actor. One worker must own several terminal generations, native sessions, output sequencing, renderer resources, and device teardown while preserving per-terminal acknowledgement and disposal behavior. That change also needs the X4 memory, host-publication, and busiest-terminal latency measurements before it becomes a public contract.
 
 ## Scrollback budgets
 
@@ -48,7 +46,7 @@ An omitted byte budget at creation preserves Ghostty's native default. Omitted o
 
 **Tests.** WebGPU recovery and full repaint are covered in [`src/render/tests/renderer.browser.test.ts:665`](../src/render/tests/renderer.browser.test.ts#L665-L745). Acquisition and setup failures are covered in [`src/render/tests/renderer.browser.test.ts:748`](../src/render/tests/renderer.browser.test.ts#L748-L830). WebGL replacements that finish after disposal or abort are covered in [`src/render/tests/fallback.browser.test.ts:157`](../src/render/tests/fallback.browser.test.ts#L157-L180). Packaged worker generation checks are covered in [`src/worker/terminal.browser.test.ts:1084`](../src/worker/terminal.browser.test.ts#L1084-L1129).
 
-**Documentation.** Backend order and recovery behavior are in [the API reference](api.md#packaged-worker-checkpoint) and [the architecture overview](concepts.md#four-renderers-and-the-order-they-are-tried). No built-in renderer gap remains in this guarantee.
+**Documentation.** Backend order and recovery behavior are in [the API reference](api.md#worker-entry) and [the architecture overview](concepts.md#four-renderers-and-the-order-they-are-tried). No built-in renderer gap remains in this guarantee.
 
 ## Headless core imports
 
@@ -106,9 +104,3 @@ Worker terminals accept the same `fitEnvironment.getPixelRatio` and `subscribePi
 **Tests.** Core query callbacks during writes are covered in [`src/core/tests/runtime.test.ts:117`](../src/core/tests/runtime.test.ts#L117-L146). Native replies bypassing DOM input claims are covered in [`src/dom/tests/extensions.browser.test.ts:1427`](../src/dom/tests/extensions.browser.test.ts#L1427-L1453). Public reply origin and synchronous event order are covered in [`src/dom/tests/extensions.browser.test.ts:1417`](../src/dom/tests/extensions.browser.test.ts#L1417-L1425).
 
 **Documentation.** No gap remains in this guarantee.
-
-## Gaps and proposed fixes
-
-| Guarantee      | Gap                                                | One-line fix proposal                                                                                        |
-| -------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Shared workers | Worker terminals cannot share a runtime or device. | Implement and qualify the X4 worker pool with per-terminal lifecycle, output ordering, and latency coverage. |
