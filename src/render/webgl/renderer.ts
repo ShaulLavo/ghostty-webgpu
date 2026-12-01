@@ -1,6 +1,13 @@
 import type { RowBidiMapper } from '../../bidi/row.js'
-import { loadBidiMapper, paintedBidiCursor } from '../../bidi/loader.js'
+import { loadBidiMapper } from '../../bidi/loader.js'
 import { createGhosttyError } from '../../core/error.js'
+import {
+  captureGpuFrame,
+  collectRowsToRebuild,
+  createConfiguredZigFrameBuilder,
+  cursorEquals,
+  synchronizeCursorBlink,
+} from '../shared/gpu-frame.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { RenderCursorSnapshot, RenderRow } from '../../core/types.js'
@@ -62,19 +69,6 @@ function requireContext(
   })
   if (context) return context
   throw new WebGlUnavailableError()
-}
-
-function cursorEquals(left: RenderCursorSnapshot, right: RenderCursorSnapshot): boolean {
-  if (left.blinking !== right.blinking) return false
-  if (left.passwordInput !== right.passwordInput) return false
-  if (left.style !== right.style) return false
-  if (left.visible !== right.visible) return false
-  if (!left.viewport || !right.viewport) return left.viewport === right.viewport
-  return (
-    left.viewport.wideTail === right.viewport.wideTail &&
-    left.viewport.x === right.viewport.x &&
-    left.viewport.y === right.viewport.y
-  )
 }
 
 export class WebGlTerminalRenderer {
@@ -478,19 +472,13 @@ export class WebGlTerminalRenderer {
     if (!builder || builder.columns !== this.grid.columns || builder.rows !== this.grid.rows) {
       this.zigBuilder = undefined
       builder?.dispose()
-      builder = this.renderState.createFrameBuilder(this.grid.columns, this.grid.rows)
-      if (this.ligatures) builder.setLigatures(this.ligatures)
-      if (this.bidi) {
-        const mapper = this.bidi
-        builder.setBidiProjection(({ full, overlayRows, target }) => {
-          const rows = full
-            ? this.renderState.readRows()
-            : this.renderState.readRows({ dirtyOnly: true })
-          const overlays =
-            full || overlayRows.size === 0 ? [] : this.renderState.readRows({ rows: overlayRows })
-          mapper.writeProjection(rows.concat(overlays), target(), this.grid.columns)
-        })
-      }
+      builder = createConfiguredZigFrameBuilder(
+        this.renderState,
+        this.renderState.createFrameBuilder,
+        this.grid,
+        this.ligatures,
+        this.bidi,
+      )
       this.zigBuilder = builder
       this.needsFullRebuild = true
     }
@@ -562,28 +550,7 @@ export class WebGlTerminalRenderer {
   }
 
   private rowsToRebuild(damage: RenderStateDirty): readonly RenderRow[] {
-    if (this.needsFullRebuild) return this.renderState.readRows({ packed: true })
-    const rows = new Map<number, RenderRow>()
-    if (damage !== RenderStateDirty.False) {
-      for (const row of this.renderState.readRows({
-        packed: true,
-        dirtyOnly: true,
-      }))
-        rows.set(row.y, row)
-    }
-    if (this.overlayRows.size === 0) return [...rows.values()]
-    const missingRows = new Set<number>()
-    for (const row of this.overlayRows) {
-      if (!rows.has(row)) missingRows.add(row)
-    }
-    if (missingRows.size === 0) return [...rows.values()]
-    for (const row of this.renderState.readRows({
-      packed: true,
-      rows: missingRows,
-    })) {
-      if (missingRows.has(row.y)) rows.set(row.y, row)
-    }
-    return [...rows.values()].sort((left, right) => left.y - right.y)
+    return collectRowsToRebuild(this.renderState, damage, this.needsFullRebuild, this.overlayRows)
   }
 
   private addCursorRow(cursor: RenderCursorSnapshot | undefined): void {
@@ -600,13 +567,7 @@ export class WebGlTerminalRenderer {
   }
 
   private synchronizeCursorBlink(): void {
-    const cursor = this.cursor
-    const enabled =
-      this.cursorBlinkPreference &&
-      (cursor?.blinking ?? false) &&
-      (cursor?.visible ?? false) &&
-      cursor?.viewport !== undefined
-    this.scheduler.setCursorBlinkEnabled(enabled)
+    synchronizeCursorBlink(this.scheduler, this.cursor, this.cursorBlinkPreference)
   }
 
   private invalidateAll(): void {
@@ -649,21 +610,15 @@ export class WebGlTerminalRenderer {
     rows: readonly RenderRow[] | undefined,
     changed = rows?.map((row) => row.y) ?? [],
   ): PreparedFrame | undefined {
-    if (!this.cursor) return
-    return this.frames.capture(
+    return captureGpuFrame(
+      this.frames,
       this.renderState,
+      this.bidi,
       this.cursor,
-      paintedBidiCursor(
-        this.bidi,
-        this.renderState,
-        renderCursorState(
-          this.cursor,
-          this.cursorPhaseVisible,
-          this.focused ? undefined : this.inactiveCursorStyle,
-        ),
-      ),
-      changed,
+      this.cursorPhaseVisible,
+      this.focused ? undefined : this.inactiveCursorStyle,
       rows,
+      changed,
     )
   }
 }
