@@ -19,9 +19,7 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
     this.alpha = 1
     this.context.save()
     try {
-      this.context.beginPath()
-      this.context.rect(x, y, width, height)
-      this.context.clip()
+      this.clipRect(x, y, width, height)
     } catch (cause) {
       this.context.restore()
       throw cause
@@ -69,21 +67,23 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
     width: number,
     color: CanvasPaintColor,
   ): void {
-    if (style === 'wavy') {
-      this.drawWave(x, y, width, color)
-      return
-    }
-    this.context.save()
+    const context = this.context
+    const dashed = style !== 'wavy'
+    if (dashed) context.save()
     try {
-      this.context.beginPath()
-      this.context.setLineDash(underlineDash(style))
-      this.context.moveTo(x, y + 0.5)
-      this.context.lineTo(x + width, y + 0.5)
-      this.context.lineWidth = 1
-      this.context.strokeStyle = color.css
-      this.context.stroke()
+      context.beginPath()
+      if (dashed) {
+        context.setLineDash(underlineDash(style))
+        context.moveTo(x, y + 0.5)
+        context.lineTo(x + width, y + 0.5)
+      } else {
+        this.traceWave(x, y, width)
+      }
+      context.lineWidth = 1
+      context.strokeStyle = color.css
+      context.stroke()
     } finally {
-      this.context.restore()
+      if (dashed) context.restore()
     }
   }
 
@@ -108,9 +108,7 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
     }
     this.context.save()
     try {
-      this.context.beginPath()
-      this.context.rect(cellX, cellY, span * font.deviceCellWidth, font.deviceCellHeight)
-      this.context.clip()
+      this.clipRect(cellX, cellY, span * font.deviceCellWidth, font.deviceCellHeight)
       this.context.fillText(text, x, y)
     } finally {
       this.context.restore()
@@ -129,15 +127,18 @@ export class Canvas2dDrawTarget implements RowDrawTarget {
     this.fill = value
   }
 
-  private drawWave(x: number, y: number, width: number, color: CanvasPaintColor): void {
-    this.context.beginPath()
-    for (let offset = 0; offset < width; offset += 1) {
-      const targetY = y - 1 + Math.sin(offset * (Math.PI / 2))
-      if (offset === 0) this.context.moveTo(x, targetY)
-      if (offset > 0) this.context.lineTo(x + offset, targetY)
+  private clipRect(x: number, y: number, width: number, height: number): void {
+    const context = this.context
+    context.beginPath()
+    context.rect(x, y, width, height)
+    context.clip()
+  }
+
+  private traceWave(x: number, y: number, width: number): void {
+    const context = this.context
+    context.moveTo(x, y - 1)
+    for (let offset = 1; offset < width; offset += 1) {
+      context.lineTo(x + offset, y - 1 + Math.sin(offset * (Math.PI / 2)))
     }
-    this.context.lineWidth = 1
-    this.context.strokeStyle = color.css
-    this.context.stroke()
   }
 }
