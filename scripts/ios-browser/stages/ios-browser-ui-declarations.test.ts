@@ -1,33 +1,23 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { test, vi } from 'vitest'
-import { nativeUsage, parseNativeArguments } from '../ios-browser-options.ts'
+import { test } from 'vitest'
 import { verifyNativeSource } from '../ios-browser-source.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  parseStageRun,
+  replaceEach,
+  assertSourceChangesRejected,
+  assertListedInHelp,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'ui-declarations'
 const selected = nativeStage(stage)
 
 test('UI declarations selects the complete composition and worker font rows', async () => {
-  const request = parseNativeArguments([
-    '--stage',
-    stage,
-    '--udid',
-    '00000000-0000-0000-0000-000000000000',
-    '--result',
-    '/not-executed/ui-declarations.json',
-  ])
-  assert.equal(request.kind, 'run')
-  if (request.kind !== 'run') throw new Error('Expected an explicit run request')
-  assert.equal(request.options.stage, stage)
+  parseStageRun(stage)
   assert.equal(
     selected.file,
     fileURLToPath(
@@ -100,13 +90,7 @@ test('UI declaration identity preserves DOM events, metrics, mutation checks and
     ['Number.NaN', '0'],
     ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
   ]
-  for (const [before, after] of replacements) {
-    const changed = source.replace(before, after)
-    assert.notEqual(changed, source, before)
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-  }
-  await verifyNativeSource(stage)
+  await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })
 
 test('UI declarations rejects missing font branches, mutation cases and altered clocks', () => {
@@ -125,11 +109,5 @@ test('UI declarations rejects missing font branches, mutation cases and altered 
 })
 
 test('UI declarations appears in both launcher and saved-result verifier help', async () => {
-  const verifier = await readFile(new URL('../ios-browser-verify.ts', import.meta.url), 'utf8')
-  const usage = verifier.match(
-    /Usage: node scripts\/ios-browser\/ios-browser-verify\.ts ([^ ]+) /,
-  )?.[1]
-  assert(usage)
-  assert.equal(usage, nativeUsage.split('--stage ')[1]?.split(' --udid')[0])
-  assert(usage.split('|').includes(stage))
+  await assertListedInHelp(stage)
 })

@@ -52,9 +52,11 @@ export const nativeSourceHashes = {
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
 } satisfies Record<NativeStage, string>
 
+export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
+  if (createHash('sha256').update(bytes).digest('hex') === nativeSourceHashes[stage]) return
+  throw new Error(`Native manifest source changed: ${nativeStage(stage).file}`)
+}
+
 export async function verifyNativeSource(stage: NativeStage): Promise<void> {
-  const selected = nativeStage(stage)
-  const bytes = await readFile(selected.file)
-  if (createHash('sha256').update(bytes).digest('hex') !== nativeSourceHashes[stage])
-    throw new Error(`Native manifest source changed: ${selected.file}`)
+  verifyNativeSourceBytes(stage, await readFile(nativeStage(stage).file))
 }

@@ -33,6 +33,8 @@ test('native Vitest resolves capability and PNG helpers without opening a native
       { config: false, watch: false, root: fileURLToPath(new URL('../../', import.meta.url)) },
       {
         ...base,
+        // Sibling files start Vite servers concurrently; a shared optimizer cache lets their re-bundles invalidate this one.
+        cacheDir: join(scratch, 'vite'),
         plugins: base.plugins.concat([ghosttyFrameworkPlugin(host)]),
         test: {
           ...base.test,

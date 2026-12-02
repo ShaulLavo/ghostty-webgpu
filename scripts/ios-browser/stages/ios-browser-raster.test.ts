@@ -3,19 +3,19 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, vi } from 'vitest'
+import { test } from 'vitest'
 import { createFrameworkHost } from 'waffle/testing/page-runner/framework'
-import { nativeUsage, parseNativeArguments, isNativeStage } from '../ios-browser-options.ts'
+import { parseNativeArguments, isNativeStage } from '../ios-browser-options.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { nativeSourceHashes, verifyNativeSource } from '../ios-browser-source.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { sourceInventory } from '../../fixtures/ios-browser/source-inventory.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  assertSourceChangesRejected,
+  assertCompleteByteIdentity,
+  verifierUsageStages,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const stages = [
@@ -88,9 +88,7 @@ for (const [stage, path, count, hash] of stages) {
         retries: 0,
       })),
     )
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(source + '\n'))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-    await verifyNativeSource(stage)
+    await assertCompleteByteIdentity(stage)
   })
 
   test(`${stage} rejects every omitted row and malformed or failed result`, () => {
@@ -173,12 +171,9 @@ async function rejectSourceMutations(stage: (typeof stages)[number][0]): Promise
     source.replace('maps a fractional padded screenshot', 'maps a different screenshot'),
     source + "\nit('extra case', () => {})\n",
   ].filter((changed) => changed !== source)
-  for (const changed of mutations) {
-    assert.notEqual(createHash('sha256').update(changed).digest('hex'), nativeSourceHashes[stage])
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
+  await assertSourceChangesRejected(stage, mutations)
+  for (const changed of mutations)
     assert.throws(() => assert.deepEqual(sourceInventory(file, changed), inventory))
-  }
 }
 
 test('raster clocks remain authored overrides with unchanged default hooks and retries', async () => {
@@ -195,12 +190,8 @@ test('raster clocks remain authored overrides with unchanged default hooks and r
   )
   const runner = await readFile(new URL('../ios-browser-run.ts', import.meta.url), 'utf8')
   assert(runner.includes('testTimeout: 15000,\n      hookTimeout: 30000,\n      retry: 0,'))
-  const verifier = await readFile(new URL('../ios-browser-verify.ts', import.meta.url), 'utf8')
-  const usage = verifier.match(
-    /Usage: node scripts\/ios-browser\/ios-browser-verify\.ts ([^ ]+) /,
-  )?.[1]
-  assert.equal(usage, nativeUsage.split('--stage ')[1]?.split(' --udid')[0])
-  for (const [stage] of stages) assert(usage?.split('|').includes(stage))
+  const usage = await verifierUsageStages()
+  for (const [stage] of stages) assert(usage.includes(stage))
 })
 
 test('registration extraction never invokes original bodies and rejects malformed clocks and tables', () => {

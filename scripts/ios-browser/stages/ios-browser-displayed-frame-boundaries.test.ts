@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { test, vi } from 'vitest'
-import { nativeUsage, parseNativeArguments } from '../ios-browser-options.ts'
+import { test } from 'vitest'
 import { verifyNativeSource } from '../ios-browser-source.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  parseStageRun,
+  replaceEach,
+  assertSourceChangesRejected,
+  assertCasesRejected,
+  caseOmissions,
+  caseTamperings,
+  assertListedInHelp,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'displayed-frame-boundaries'
 const selected = nativeStage(stage)
@@ -59,17 +62,7 @@ function expectedNames(): string[] {
 }
 
 test('displayed-frame boundaries select all 18 current cases with their exact parameter order', async () => {
-  const request = parseNativeArguments([
-    '--stage',
-    stage,
-    '--udid',
-    '00000000-0000-0000-0000-000000000000',
-    '--result',
-    '/not-executed/displayed-frame-boundaries.json',
-  ])
-  assert.equal(request.kind, 'run')
-  if (request.kind !== 'run') throw new Error('Expected an explicit run request')
-  assert.equal(request.options.stage, stage)
+  parseStageRun(stage)
   assert.equal(
     selected.file,
     fileURLToPath(
@@ -146,39 +139,19 @@ test('displayed-frame source hashing protects native failures, clocks, callbacks
     ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
     ['afterAll(() => runtime.dispose())', 'afterAll(() => {})'],
   ]
-  for (const [before, after] of replacements) {
-    const changed = source.replace(before, after)
-    assert.notEqual(changed, source, before)
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-  }
-  await verifyNativeSource(stage)
+  await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })
 
 test('displayed-frame validation rejects every omitted row, duplicate identity, failure and changed clock', () => {
   const result = resultFixture(stage)
-  verifyNativeStage(stage, result, receiptFixture)
-  const missing: readonly unknown[] = Array.from(result.cases, (_row, index) =>
-    result.cases.filter((_item, at) => at !== index),
+  assertCasesRejected(
+    stage,
+    result,
+    caseOmissions(result.cases).concat(caseTamperings(result.cases)),
   )
-  const altered = [
-    result.cases.concat(result.cases.slice(0, 1)),
-    result.cases.map((row) => ({ ...row, expected: { ...row.expected, timeoutMs: 20000 } })),
-    result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })),
-    result.cases.map((row) => ({ ...row, actualId: 'repeated' })),
-    result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, state: 'fail' } })),
-  ]
-  for (const cases of missing.concat(altered))
-    assert.throws(() => verifyNativeStage(stage, { ...result, cases }, receiptFixture))
   assert.throws(() => verifyNativeStage(stage, resultFixture('canvas-image'), receiptFixture))
 })
 
 test('displayed-frame stage appears in both supported-host help strings', async () => {
-  const verifier = await readFile(new URL('../ios-browser-verify.ts', import.meta.url), 'utf8')
-  const usage = verifier.match(
-    /Usage: node scripts\/ios-browser\/ios-browser-verify\.ts ([^ ]+) /,
-  )?.[1]
-  assert(usage)
-  assert.equal(usage, nativeUsage.split('--stage ')[1]?.split(' --udid')[0])
-  assert(usage.split('|').includes(stage))
+  await assertListedInHelp(stage)
 })
