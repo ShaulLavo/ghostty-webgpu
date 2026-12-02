@@ -59,7 +59,7 @@
     },
     "demo": {
       "entry": ["src/client.ts"],
-      "project": ["src/**/*.ts", "tests/**/*.ts"]
+      "project": ["src/**/*.{ts,tsx,js,mjs}", "tests/**/*.{ts,tsx,js,mjs}"]
     },
     "site": {
       "entry": ["scripts/verify-docs.ts", "src/landing.ts", "src/examples/*.ts"],

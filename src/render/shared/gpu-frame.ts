@@ -23,18 +23,6 @@ export function addOverlayRows(
   for (let row = start; row <= end; row += 1) overlayRows.add(row)
 }
 
-export function replaceZigFrameBuilder(
-  previous: ZigFrameBuilder | undefined,
-  renderState: RenderStateSource,
-  createFrameBuilder: NonNullable<RenderStateSource['createFrameBuilder']>,
-  grid: RendererGridSize,
-  ligatures: LigatureFinder | undefined,
-  bidi: RowBidiMapper | undefined,
-): ZigFrameBuilder {
-  previous?.dispose()
-  return createConfiguredZigFrameBuilder(renderState, createFrameBuilder, grid, ligatures, bidi)
-}
-
 export function cursorEquals(left: RenderCursorSnapshot, right: RenderCursorSnapshot): boolean {
   if (left.blinking !== right.blinking) return false
   if (left.passwordInput !== right.passwordInput) return false
@@ -115,7 +103,7 @@ export function captureGpuFrame(
   )
 }
 
-function createConfiguredZigFrameBuilder(
+export function createConfiguredZigFrameBuilder(
   renderState: RenderStateSource,
   createFrameBuilder: NonNullable<RenderStateSource['createFrameBuilder']>,
   grid: RendererGridSize,

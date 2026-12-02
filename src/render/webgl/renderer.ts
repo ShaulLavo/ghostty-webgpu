@@ -5,8 +5,8 @@ import {
   addOverlayRows,
   captureGpuFrame,
   collectRowsToRebuild,
+  createConfiguredZigFrameBuilder,
   cursorEquals,
-  replaceZigFrameBuilder,
   synchronizeCursorBlink,
 } from '../shared/gpu-frame.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
@@ -466,8 +466,8 @@ export class WebGlTerminalRenderer {
     let builder = this.zigBuilder
     if (!builder || builder.columns !== this.grid.columns || builder.rows !== this.grid.rows) {
       this.zigBuilder = undefined
-      builder = replaceZigFrameBuilder(
-        builder,
+      builder?.dispose()
+      builder = createConfiguredZigFrameBuilder(
         this.renderState,
         this.renderState.createFrameBuilder,
         this.grid,

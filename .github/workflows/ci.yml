@@ -120,7 +120,7 @@ jobs:
           echo "Playwright browser setup duration_ms=$((finished_ms - started_ms))"
       - name: Build and check all packages
         env:
-          JSCPD_BASE_REF: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          JSCPD_BASE_REF: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'HEAD^1' || '' }}
         run: bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run check:unused && bun run check:duplicates && bun run format:check
       - name: Unit tests
         run: bun run test:unit

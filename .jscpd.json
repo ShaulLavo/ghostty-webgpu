@@ -7,13 +7,5 @@
   "reporters": ["console"],
   "absolute": true,
   "gitignore": true,
-  "ignore": [
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/*.test.ts",
-    "**/*.test.tsx",
-    "**/*.test.mjs",
-    "**/*.browser.test.ts",
-    "**/fixtures/**"
-  ]
+  "ignore": ["**/node_modules/**", "**/dist/**"]
 }

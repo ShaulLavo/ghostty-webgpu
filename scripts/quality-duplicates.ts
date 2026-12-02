@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const fingerprintPattern = /^[0-9a-f]{16}$/
@@ -15,12 +16,6 @@ const nativeArguments = [
 ]
 
 type JsonObject = { readonly [key: string]: unknown }
-
-interface DuplicateBaseline {
-  readonly version: 1
-  readonly fingerprints: Readonly<Record<string, number>>
-  readonly reasons: Readonly<Record<string, string>>
-}
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -47,12 +42,8 @@ function parseVersionAndFingerprints(value: unknown, label: string): Record<stri
   return parseFingerprintMap(value.fingerprints, `${label}.fingerprints`)
 }
 
-function parseReasons(
-  value: unknown,
-  fingerprints: Readonly<Record<string, number>>,
-): Record<string, string> {
+function validateReasons(value: unknown, fingerprints: Readonly<Record<string, number>>): void {
   if (!isObject(value)) throw new Error('baseline.reasons must be an object')
-  const reasons: Record<string, string> = {}
   for (const [fingerprint, reason] of Object.entries(value)) {
     if (!Object.hasOwn(fingerprints, fingerprint)) {
       throw new Error(`baseline.reasons has orphan fingerprint: ${fingerprint}`)
@@ -63,21 +54,19 @@ function parseReasons(
     if (/[\r\n\u2028\u2029]/.test(reason)) {
       throw new Error(`baseline reason for ${fingerprint} must be single-line`)
     }
-    reasons[fingerprint] = reason
   }
   for (const fingerprint of Object.keys(fingerprints)) {
-    if (!Object.hasOwn(reasons, fingerprint)) {
+    if (!Object.hasOwn(value, fingerprint)) {
       throw new Error(`baseline is missing a reason for ${fingerprint}`)
     }
   }
-  return reasons
 }
 
-function parseBaseline(value: unknown, label = 'baseline'): DuplicateBaseline {
+function parseBaseline(value: unknown, label = 'baseline'): Record<string, number> {
   const fingerprints = parseVersionAndFingerprints(value, label)
   if (!isObject(value)) throw new Error(`${label} must be an object`)
-  const reasons = parseReasons(value.reasons, fingerprints)
-  return { version: 1, fingerprints, reasons }
+  validateReasons(value.reasons, fingerprints)
+  return fingerprints
 }
 
 function compareAllowances(
@@ -92,6 +81,28 @@ function compareAllowances(
     if (count > baseCount) {
       throw new Error(
         `duplicate baseline increases allowance ${fingerprint}: ${baseCount} -> ${count}`,
+      )
+    }
+  }
+}
+
+function compareExactAllowances(
+  committed: Readonly<Record<string, number>>,
+  actual: Readonly<Record<string, number>>,
+): void {
+  for (const [fingerprint, count] of Object.entries(committed)) {
+    const actualCount = actual[fingerprint] ?? 0
+    if (actualCount < count) {
+      throw new Error(
+        `duplicate baseline has stale allowance ${fingerprint}: ${count} committed vs ${actualCount} observed; shrink ${baselineFile}`,
+      )
+    }
+  }
+  for (const [fingerprint, count] of Object.entries(actual)) {
+    const committedCount = committed[fingerprint] ?? 0
+    if (count > committedCount) {
+      throw new Error(
+        `duplicate scan found unbaselined clone ${fingerprint}: ${count} observed vs ${committedCount} committed`,
       )
     }
   }
@@ -129,25 +140,56 @@ function readComparisonBaseline(
   return parseVersionAndFingerprints(JSON.parse(source), `comparison baseline at ${ref}`)
 }
 
-function main(): void {
-  const cwd = process.cwd()
-  const baselinePath = join(cwd, baselineFile)
-  const current = parseBaseline(JSON.parse(readFileSync(baselinePath, 'utf8')))
-  const baseRef = resolveBaseRef(cwd)
-  const comparison = baseRef ? readComparisonBaseline(cwd, baseRef) : undefined
-  if (comparison) compareAllowances(current.fingerprints, comparison)
-  const result = spawnSync('jscpd', nativeArguments, {
+function runJscpd(cwd: string, args: readonly string[], stdio: 'inherit' | 'pipe'): number {
+  const result = spawnSync('jscpd', args, {
     cwd,
     env: process.env,
-    stdio: 'inherit',
+    stdio,
   })
   if (result.error) throw result.error
-  if (result.signal) {
-    console.error(`jscpd terminated by ${result.signal}`)
-    process.exitCode = 1
+  if (result.signal) throw new Error(`jscpd terminated by ${result.signal}`)
+  return result.status ?? 1
+}
+
+function measureCurrentFingerprints(cwd: string): Record<string, number> {
+  const scratch = mkdtempSync(join(tmpdir(), 'jscpd-fresh-'))
+  const freshPath = join(scratch, 'baseline.json')
+  try {
+    const status = runJscpd(
+      cwd,
+      [
+        '--config',
+        '.jscpd.json',
+        '--baseline',
+        freshPath,
+        '--update-baseline',
+        '--fail-on-empty',
+        '--silent',
+      ],
+      'pipe',
+    )
+    if (status !== 0) throw new Error(`jscpd fresh baseline scan failed with status ${status}`)
+    return parseVersionAndFingerprints(
+      JSON.parse(readFileSync(freshPath, 'utf8')),
+      'fresh jscpd baseline',
+    )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+function main(): void {
+  const cwd = process.cwd()
+  const current = parseBaseline(JSON.parse(readFileSync(join(cwd, baselineFile), 'utf8')))
+  const baseRef = resolveBaseRef(cwd)
+  const comparison = baseRef ? readComparisonBaseline(cwd, baseRef) : undefined
+  if (comparison) compareAllowances(current, comparison)
+  const status = runJscpd(cwd, nativeArguments, 'inherit')
+  if (status !== 0) {
+    process.exitCode = status
     return
   }
-  process.exitCode = result.status ?? 1
+  compareExactAllowances(current, measureCurrentFingerprints(cwd))
 }
 
 try {
