@@ -144,6 +144,28 @@ async function expectWideGlyphCursorPaint(font = probeFont) {
   }
 }
 
+// A 12x3 public Terminal with every canvas context disabled, mounted on a 300x100 host by the caller.
+async function domFallbackTerminal(
+  options: Omit<NonNullable<Parameters<typeof Terminal.create>[0]>, 'appearance'> = {},
+) {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  const host = document.createElement('div')
+  host.style.width = '300px'
+  host.style.height = '100px'
+  document.body.append(host)
+  cleanups.push(() => host.remove())
+  const terminal = await Terminal.create({
+    ...options,
+    appearance: {
+      grid: { columns: 12, rows: 3 },
+      font: { family: 'monospace', size: 16 },
+      cursor: { blink: false },
+    },
+  })
+  cleanups.push(() => terminal.dispose())
+  return { host, terminal }
+}
+
 describe('DOM terminal renderer', () => {
   it('repaints plain runs when the same theme RGB object is mutated and reapplied', async () => {
     const foreground = { r: 180, g: 170, b: 160 }
@@ -606,20 +628,7 @@ describe('DOM terminal renderer', () => {
   })
 
   it('keeps real focus, drag selection, wheel, and mouse reporting under forced DOM fallback', async () => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-    const host = document.createElement('div')
-    host.style.width = '300px'
-    host.style.height = '100px'
-    document.body.append(host)
-    cleanups.push(() => host.remove())
-    const terminal = await Terminal.create({
-      appearance: {
-        grid: { columns: 12, rows: 3 },
-        font: { family: 'monospace', size: 16 },
-        cursor: { blink: false },
-      },
-    })
-    cleanups.push(() => terminal.dispose())
+    const { host, terminal } = await domFallbackTerminal()
     await terminal.open(host)
     terminal.write('first\r\nsecond\r\nthird\r\nfourth\r\nfifth')
     await vi.waitFor(() => expect(terminal.visibleLines().join('')).toContain('fifth'))
@@ -645,23 +654,11 @@ describe('DOM terminal renderer', () => {
   })
 
   it('preserves accessible rows and keyboard link activation through retained repaints', async () => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-    const host = document.createElement('div')
-    host.style.width = '300px'
-    host.style.height = '100px'
-    document.body.append(host)
-    cleanups.push(() => host.remove())
     const activations: string[] = []
-    const terminal = await Terminal.create({
-      appearance: {
-        grid: { columns: 12, rows: 3 },
-        font: { family: 'monospace', size: 16 },
-        cursor: { blink: false },
-      },
+    const { host, terminal } = await domFallbackTerminal({
       accessibility: {},
       links: { activateUri: (uri) => void activations.push(uri) },
     })
-    cleanups.push(() => terminal.dispose())
     await terminal.open(host)
     const uri = 'https://dom-link.test'
     for (const text of ['first', 'second']) {
@@ -686,20 +683,7 @@ describe('DOM terminal renderer', () => {
   })
 
   it('opens the public Terminal with every canvas context disabled and publishes damaged rows', async () => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
-    const host = document.createElement('div')
-    host.style.width = '300px'
-    host.style.height = '100px'
-    document.body.append(host)
-    cleanups.push(() => host.remove())
-    const terminal = await Terminal.create({
-      appearance: {
-        grid: { columns: 12, rows: 3 },
-        font: { family: 'monospace', size: 16 },
-        cursor: { blink: false },
-      },
-    })
-    cleanups.push(() => terminal.dispose())
+    const { host, terminal } = await domFallbackTerminal()
     const frames: (readonly number[])[] = []
     const subscription = terminal.onFrame((frame) => frames.push(frame.rows))
     await terminal.open(host)

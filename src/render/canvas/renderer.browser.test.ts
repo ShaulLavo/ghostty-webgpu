@@ -235,6 +235,35 @@ async function createRenderer(
   return renderer
 }
 
+// A 1x10 focused renderer over a source that ignores row filters, like pre-membership hosts;
+// row y has red channel y + 1 and the cursor starts on the last row. The first frame is painted.
+async function legacyViewportRenderer(mode: 'fill-text' | 'pixels') {
+  const clock = new FakeClock()
+  const canvas = createCanvas()
+  const source = new FakeRenderState(
+    Array.from({ length: 10 }, (_, y) =>
+      row(y, [cell(0, { background: { r: y + 1, g: 0, b: 0 } })]),
+    ),
+  )
+  source.cursor.viewport = { x: 0, y: 9, wideTail: false }
+  const legacySource: RenderStateSource = {
+    update: () => source.update(),
+    readCursor: () => source.readCursor(),
+    readRows: (options) => source.readRows({ dirtyOnly: options?.dirtyOnly }),
+    acknowledge: () => source.acknowledge(),
+  }
+  const reads = vi.spyOn(legacySource, 'readRows')
+  const updates = vi.spyOn(legacySource, 'update')
+  const renderer = await createRenderer(
+    options(canvas, legacySource, clock, { columns: 1, rows: 10 }),
+    mode,
+  )
+  expect(renderer.canvasPaintMode).toBe(mode)
+  renderer.setFocused(true)
+  clock.flushFrame()
+  return { clock, canvas, source, reads, updates, renderer }
+}
+
 describe('CanvasTerminalRenderer', () => {
   it.each([1, 2])(
     'shares a complete repaint clear while retaining exact row pixels at DPR %s',
@@ -1023,29 +1052,7 @@ describe('CanvasTerminalRenderer', () => {
   it.each(['fill-text', 'pixels'] as const)(
     'keeps unscheduled clean rows intact for legacy viewport reads (%s)',
     async (mode) => {
-      const clock = new FakeClock()
-      const canvas = createCanvas()
-      const source = new FakeRenderState(
-        Array.from({ length: 10 }, (_, y) =>
-          row(y, [cell(0, { background: { r: y + 1, g: 0, b: 0 } })]),
-        ),
-      )
-      source.cursor.viewport = { x: 0, y: 9, wideTail: false }
-      const legacySource: RenderStateSource = {
-        update: () => source.update(),
-        readCursor: () => source.readCursor(),
-        readRows: (options) => source.readRows({ dirtyOnly: options?.dirtyOnly }),
-        acknowledge: () => source.acknowledge(),
-      }
-      const reads = vi.spyOn(legacySource, 'readRows')
-      const updates = vi.spyOn(legacySource, 'update')
-      const renderer = await createRenderer(
-        options(canvas, legacySource, clock, { columns: 1, rows: 10 }),
-        mode,
-      )
-      expect(renderer.canvasPaintMode).toBe(mode)
-      renderer.setFocused(true)
-      clock.flushFrame()
+      const { clock, canvas, source, reads, updates, renderer } = await legacyViewportRenderer(mode)
       expect(pixel(canvas, 2, 142), 'known-good initial clean row').toEqual([8, 0, 0, 255])
       expectFullRepaint(canvas, source)
       const copy = vi.spyOn(canvas.getContext('2d')!, 'drawImage')
@@ -1083,29 +1090,7 @@ describe('CanvasTerminalRenderer', () => {
   it.each(['fill-text', 'pixels'] as const)(
     'commits consecutive cursor-only frames for legacy membership (%s)',
     async (mode) => {
-      const clock = new FakeClock()
-      const canvas = createCanvas()
-      const source = new FakeRenderState(
-        Array.from({ length: 10 }, (_, y) =>
-          row(y, [cell(0, { background: { r: y + 1, g: 0, b: 0 } })]),
-        ),
-      )
-      source.cursor.viewport = { x: 0, y: 9, wideTail: false }
-      const legacySource: RenderStateSource = {
-        update: () => source.update(),
-        readCursor: () => source.readCursor(),
-        readRows: (options) => source.readRows({ dirtyOnly: options?.dirtyOnly }),
-        acknowledge: () => source.acknowledge(),
-      }
-      const reads = vi.spyOn(legacySource, 'readRows')
-      const updates = vi.spyOn(legacySource, 'update')
-      const renderer = await createRenderer(
-        options(canvas, legacySource, clock, { columns: 1, rows: 10 }),
-        mode,
-      )
-      expect(renderer.canvasPaintMode).toBe(mode)
-      renderer.setFocused(true)
-      clock.flushFrame()
+      const { clock, canvas, source, reads, updates, renderer } = await legacyViewportRenderer(mode)
       expectFullRepaint(canvas, source)
       for (const y of [8, 9, 8, 9]) {
         reads.mockClear()

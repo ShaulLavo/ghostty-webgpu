@@ -8,7 +8,6 @@ import { GhosttyRuntime } from '../../core/runtime.js'
 import type { GhosttyTerminal } from '../../core/terminal.js'
 import { zigFrameContents, zigFrameCursorStyles } from '../../core/tests/zig-frame-fixtures.js'
 import { ZigFrameBuilder } from '../../core/zig-frame.js'
-import type { RenderRow } from '../../core/types.js'
 import { GlyphAtlas } from '../shared/atlas/atlas.js'
 import { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import { glyphKey } from '../shared/atlas/key.js'
@@ -17,11 +16,12 @@ import { buildZigFrame, zigGlyphRow } from '../shared/atlas/zig-glyphs.js'
 import { canonicalRendererTheme } from '../shared/config.js'
 import { CELL_INSTANCE_BYTES, GLYPH_INSTANCE_BYTES } from '../shared/instances/layout.js'
 import { defaultRendererTheme } from '../shared/instances/types.js'
-import type { RendererFrameSnapshot, WebGpuTerminalRendererOptions } from '../shared/types.js'
+import type { WebGpuTerminalRendererOptions } from '../shared/types.js'
 import { WebGlTerminalRenderer } from './renderer.js'
 import type { WebGlTextPass } from './text-pass.js'
 import { TestClock, displayedPixels, fittedFont } from './tests/fixture.js'
 import { expectPixelsEqual } from './tests/pixels.js'
+import { paintedTextRecorder } from '../tests/painted-text.js'
 
 const disposables: (() => void)[] = []
 const paintObservers = new Map<
@@ -345,25 +345,16 @@ describe('WebGL WASM frame lifecycle', () => {
     async (callback) => {
       const source = await runtimeFixture(8, 2)
       source.terminal.write('\x1b[?25lfirst')
-      let write = false
-      const textByRow = new Map<number, string>()
-      const onPaint = (frame: RendererFrameSnapshot | readonly RenderRow[]) => {
-        const rows = 'rows' in frame ? frame.rows : frame
-        for (const row of rows) {
-          const text = 'text' in row ? row.text : row.cells.map((cell) => cell.text).join('')
-          textByRow.set(row.y, text.trimEnd())
-        }
-        if (!write) return
-        write = false
+      const { textByRow, arm, onPaint } = paintedTextRecorder(() => {
         source.terminal.write('\x1b[2;1Hsecond\x1b[1;6H')
         source.state.update()
         renderer.notifyWrite()
-      }
+      })
       const { clock, renderer } = await rendererFixture(source, { [callback]: onPaint })
       clock.flushFrame()
       expect(textByRow.get(0)).toBe('first')
       expect(textByRow.get(1)).toBe('')
-      write = true
+      arm()
       source.terminal.write('\x1b[1;1Halter')
       renderer.notifyWrite()
       clock.flushFrame()

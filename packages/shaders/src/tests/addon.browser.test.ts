@@ -448,6 +448,59 @@ it('defaults full artifacts to WebGL2 when WebGPU is unavailable, with strict ex
   expect(f.errors).toEqual([])
 })
 
+function stubLinuxPlatform(): void {
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
+  Object.defineProperty(Navigator.prototype, 'platform', {
+    configurable: true,
+    get: () => 'Linux x86_64',
+  })
+  cleanups.push(() => {
+    if (original) Object.defineProperty(Navigator.prototype, 'platform', original)
+  })
+}
+
+// Overrides document.visibilityState until cleanup; flip `hidden` on the result to change it.
+function stubVisibility(hidden: boolean): { hidden: boolean } {
+  const visibility = { hidden }
+  const original = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState')
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => (visibility.hidden ? 'hidden' : 'visible'),
+  })
+  cleanups.push(() => {
+    if (original) Object.defineProperty(document, 'visibilityState', original)
+    else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
+  })
+  return visibility
+}
+
+// An unopened 16px monospace Terminal on the shared runtime plus the host it will open into.
+async function shaderTerminal(
+  options: Omit<NonNullable<Parameters<typeof Terminal.create>[0]>, 'appearance' | 'runtime'> = {},
+  hostCss = 'width:340px;height:180px',
+) {
+  const host = document.createElement('div')
+  host.style.cssText = hostCss
+  document.body.append(host)
+  cleanups.push(() => host.remove())
+  const terminal = await Terminal.create({
+    ...options,
+    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
+    runtime: { kind: 'borrowed', runtime },
+  })
+  cleanups.push(() => terminal.dispose())
+  return { host, terminal }
+}
+
+function useCopyShader(terminal: Terminal) {
+  const errors: unknown[] = []
+  const handle = terminal.use(
+    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
+  )
+  cleanups.push(() => handle.dispose())
+  return { errors, handle }
+}
+
 async function frames(count: number): Promise<void> {
   for (let frame = 0; frame < count; frame += 1)
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
@@ -808,29 +861,9 @@ it.each(['webgpu', 'webgl2'] satisfies ('webgpu' | 'webgl2')[])(
 )
 
 it('aligns before-open dual-language addon selection with the terminal startup backend', async () => {
-  const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
-  Object.defineProperty(Navigator.prototype, 'platform', {
-    configurable: true,
-    get: () => 'Linux x86_64',
-  })
-  cleanups.push(() => {
-    if (originalPlatform) Object.defineProperty(Navigator.prototype, 'platform', originalPlatform)
-  })
-  const host = document.createElement('div')
-  host.style.cssText = 'width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
-    renderWhenOffscreen: true,
-    runtime: { kind: 'borrowed', runtime },
-  })
-  cleanups.push(() => terminal.dispose())
-  const errors: unknown[] = []
-  const handle = terminal.use(
-    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
-  )
-  cleanups.push(() => handle.dispose())
+  stubLinuxPlatform()
+  const { host, terminal } = await shaderTerminal({ renderWhenOffscreen: true })
+  const { errors, handle } = useCopyShader(terminal)
   await terminal.open(host)
   terminal.write('startup shader')
   await handle.api.ready
@@ -846,17 +879,10 @@ it('selects the active Canvas backend when a dual-language addon installs after 
     context.skip('WebGPU has no adapter')
     return
   }
-  const host = document.createElement('div')
-  host.style.cssText = 'width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
+  const { host, terminal } = await shaderTerminal({
     rendererMode: 'webgl2',
     renderWhenOffscreen: true,
-    runtime: { kind: 'borrowed', runtime },
   })
-  cleanups.push(() => terminal.dispose())
   await terminal.open(host)
   terminal.write('before loss')
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
@@ -865,11 +891,7 @@ it('selects the active Canvas backend when a dual-language addon installs after 
   lose.loseContext()
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('canvas2d')
 
-  const errors: unknown[] = []
-  const handle = terminal.use(
-    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
-  )
-  cleanups.push(() => handle.dispose())
+  const { errors, handle } = useCopyShader(terminal)
   await handle.api.ready
   const overlay = terminal.element?.querySelector<HTMLCanvasElement>('[data-ghostty-shader]')
   expect(overlay?.dataset['backend']).toBe('webgpu')
@@ -878,28 +900,12 @@ it('selects the active Canvas backend when a dual-language addon installs after 
 })
 
 it('resolves an automatic dual-language addon while the terminal is offscreen', async () => {
-  const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
-  Object.defineProperty(Navigator.prototype, 'platform', {
-    configurable: true,
-    get: () => 'Linux x86_64',
-  })
-  cleanups.push(() => {
-    if (originalPlatform) Object.defineProperty(Navigator.prototype, 'platform', originalPlatform)
-  })
-  const host = document.createElement('div')
-  host.style.cssText = 'position:fixed;left:-2000px;top:0;width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
-    runtime: { kind: 'borrowed', runtime },
-  })
-  cleanups.push(() => terminal.dispose())
-  const errors: unknown[] = []
-  const handle = terminal.use(
-    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
+  stubLinuxPlatform()
+  const { host, terminal } = await shaderTerminal(
+    {},
+    'position:fixed;left:-2000px;top:0;width:340px;height:180px',
   )
-  cleanups.push(() => handle.dispose())
+  const { errors, handle } = useCopyShader(terminal)
   await terminal.open(host)
   terminal.write('offscreen startup')
   await handle.api.ready
@@ -920,22 +926,11 @@ it('uses Canvas fallback for a before-open dual-language addon if the first GPU 
     throw new Error('first GPU draw failed')
   })
   cleanups.push(() => spy.mockRestore())
-  const host = document.createElement('div')
-  host.style.cssText = 'width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
+  const { host, terminal } = await shaderTerminal({
     rendererMode: 'webgl2',
     renderWhenOffscreen: true,
-    runtime: { kind: 'borrowed', runtime },
   })
-  cleanups.push(() => terminal.dispose())
-  const errors: unknown[] = []
-  const handle = terminal.use(
-    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
-  )
-  cleanups.push(() => handle.dispose())
+  const { errors, handle } = useCopyShader(terminal)
   await terminal.open(host)
   terminal.write('failed gpu draw')
   await handle.api.ready
@@ -947,40 +942,11 @@ it('uses Canvas fallback for a before-open dual-language addon if the first GPU 
 })
 
 it('resolves a before-open dual-language addon if the tab hides while GPU startup is queued', async () => {
-  const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
-  Object.defineProperty(Navigator.prototype, 'platform', {
-    configurable: true,
-    get: () => 'Linux x86_64',
-  })
-  cleanups.push(() => {
-    if (originalPlatform) Object.defineProperty(Navigator.prototype, 'platform', originalPlatform)
-  })
-  const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState')
-  let hidden = false
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    get: () => (hidden ? 'hidden' : 'visible'),
-  })
-  cleanups.push(() => {
-    if (originalHidden) Object.defineProperty(document, 'visibilityState', originalHidden)
-    else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
-  })
+  stubLinuxPlatform()
+  const visibility = stubVisibility(false)
 
-  const host = document.createElement('div')
-  host.style.cssText = 'width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
-    renderWhenOffscreen: true,
-    runtime: { kind: 'borrowed', runtime },
-  })
-  cleanups.push(() => terminal.dispose())
-  const errors: unknown[] = []
-  const handle = terminal.use(
-    createShaderAddon(copyShader, { onError: (error) => errors.push(error) }),
-  )
-  cleanups.push(() => handle.dispose())
+  const { host, terminal } = await shaderTerminal({ renderWhenOffscreen: true })
+  const { errors, handle } = useCopyShader(terminal)
 
   let pauseRaf = false
   const realRaf = window.requestAnimationFrame.bind(window)
@@ -994,7 +960,7 @@ it('resolves a before-open dual-language addon if the tab hides while GPU startu
     if (pauseRaf) return
     pauseRaf = true
     queueMicrotask(() => {
-      hidden = true
+      visibility.hidden = true
       document.dispatchEvent(new Event('visibilitychange'))
     })
   })
@@ -1012,34 +978,9 @@ it('lets a visible addon installed after reveal wait for GPU draw fallback', asy
     context.skip('WebGPU has no adapter')
     return
   }
-  const originalPlatform = Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')
-  Object.defineProperty(Navigator.prototype, 'platform', {
-    configurable: true,
-    get: () => 'Linux x86_64',
-  })
-  cleanups.push(() => {
-    if (originalPlatform) Object.defineProperty(Navigator.prototype, 'platform', originalPlatform)
-  })
-  const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState')
-  let hidden = true
-  Object.defineProperty(document, 'visibilityState', {
-    configurable: true,
-    get: () => (hidden ? 'hidden' : 'visible'),
-  })
-  cleanups.push(() => {
-    if (originalHidden) Object.defineProperty(document, 'visibilityState', originalHidden)
-    else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState
-  })
-  const host = document.createElement('div')
-  host.style.cssText = 'width:340px;height:180px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const terminal = await Terminal.create({
-    appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
-    renderWhenOffscreen: true,
-    runtime: { kind: 'borrowed', runtime },
-  })
-  cleanups.push(() => terminal.dispose())
+  stubLinuxPlatform()
+  const visibility = stubVisibility(true)
+  const { host, terminal } = await shaderTerminal({ renderWhenOffscreen: true })
   const hiddenHandle = terminal.use(createShaderAddon(copyShader))
   cleanups.push(() => hiddenHandle.dispose())
   await terminal.open(host)
@@ -1051,7 +992,7 @@ it('lets a visible addon installed after reveal wait for GPU draw fallback', asy
   })
   cleanups.push(() => spy.mockRestore())
 
-  hidden = false
+  visibility.hidden = false
   document.dispatchEvent(new Event('visibilitychange'))
   const errors: unknown[] = []
   const visibleHandle = terminal.use(
