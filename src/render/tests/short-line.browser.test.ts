@@ -11,6 +11,7 @@ import { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import { DomTerminalRenderer } from '../dom/renderer.js'
 import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import { WebGlTerminalRenderer } from '../webgl/renderer.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -183,9 +184,8 @@ it('shows square-cell coloured dots beside normal line spacing through the publi
     if (lineHeight === 0.6)
       expect(terminal.appearance.grid.cellWidth).toBe(terminal.appearance.grid.cellHeight)
   }
-  await page.screenshot({
+  await saveScreenshot('short-line-comparison.png', {
     element: comparison,
-    path: '../../../.artifacts/short-line-comparison.png',
     scale: 'css',
   })
 })

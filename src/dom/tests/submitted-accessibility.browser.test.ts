@@ -22,6 +22,7 @@ import type { TerminalAccessibilityController } from '../accessibility.js'
 import { createTerminalElements } from '../elements.js'
 import type { TerminalSubmittedSnapshot } from '../submitted-frame.js'
 import { createGhosttyWebGpuTerminalFromSession } from '../terminal.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const escape = '\u001b'
 const cleanups: Array<() => void | Promise<void>> = []
@@ -739,9 +740,8 @@ describe('accessibility from real submitted native frames', () => {
     clock.flush()
     await expect.poll(() => accessibility.liveRegion.textContent).toBe(' next')
     expect(harness.errors).toEqual([])
-    await page.screenshot({
+    await saveScreenshot('submitted-accessibility.png', {
       element: harness.elements.root,
-      path: '../../../.artifacts/submitted-accessibility.png',
       scale: 'css',
     })
   })
@@ -1025,9 +1025,8 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
         .toBe(true)
       await expectDisplayed(harness, publishedFrame(terminal)!)
       expect(harness.errors).toEqual([])
-      await page.screenshot({
+      await saveScreenshot(`submitted-accessibility-packaged-${mode}.png`, {
         element: terminal.element!,
-        path: `../../../.artifacts/submitted-accessibility-packaged-${mode}.png`,
         scale: 'css',
       })
     }, 20_000)

@@ -24,6 +24,7 @@ import { type WebGpuTerminalRendererOptions } from '../shared/types.js'
 import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { displayedPixels, fittedFont, TestClock } from '../webgl/tests/fixture.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const disposables: (() => void)[] = []
 const devices: GPUDevice[] = []
@@ -489,9 +490,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const pair = await nativeFixture(backend, 'ASCII café ┌─┬─┐ \r\n界漢字 é ä́\r\n👩‍💻 👨‍👩‍👧‍👦 ❤️ 🏳️‍🌈')
       flushFrame(pair)
       await expectPainted(pair, 1)
-      await page.screenshot({
+      await saveScreenshot(`zig-unicode-${backend}.png`, {
         element: pair.fixture,
-        path: `../../../.artifacts/zig-unicode-${backend}.png`,
         scale: 'css',
       })
     })

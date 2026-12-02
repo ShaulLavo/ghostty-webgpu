@@ -18,6 +18,7 @@ import { frameUniforms, UniformState } from '../../dist/terminal-uniforms.js'
 import { Terminal as WorkerTerminal } from '../../../../dist/worker/index.js'
 import { testFontUrl } from '../../../../src/tests/fonts.js'
 import { copyShader, greenShader, language, uniformShader, timeShader } from './artifacts.js'
+import { saveScreenshot } from '../../../../src/tests/artifacts.js'
 
 const cleanups: (() => unknown)[] = []
 let runtime: GhosttyRuntime
@@ -203,13 +204,11 @@ it.each(captureBackends)(
     expect([actual.canvas.width, actual.canvas.height]).toEqual(dimensions)
     expect(actual.terminal.visibleLines()).toEqual(expected.terminal.visibleLines())
     expect(actual.errors.concat(expected.errors)).toEqual([])
-    await page.screenshot({
+    await saveScreenshot(`erase-${source}-${output}-actual.png`, {
       element: actual.canvas,
-      path: `../../.artifacts/erase-${source}-${output}-actual.png`,
     })
-    await page.screenshot({
+    await saveScreenshot(`erase-${source}-${output}-expected.png`, {
       element: expected.canvas,
-      path: `../../.artifacts/erase-${source}-${output}-expected.png`,
     })
     expect(differentPixels(await pixels(actual.canvas), reference)).toBe(0)
   },
@@ -227,13 +226,11 @@ it.each(captureBackends)(
     const reference = await pixels(expected.canvas)
     expect(reference.data.some((value, i) => i % 4 === 0 && value > 0 && value < 255)).toBe(true)
     expect(actual.errors.concat(expected.errors)).toEqual([])
-    await page.screenshot({
+    await saveScreenshot(`repeated-${source}-${output}-actual.png`, {
       element: actual.canvas,
-      path: `../../.artifacts/repeated-${source}-${output}-actual.png`,
     })
-    await page.screenshot({
+    await saveScreenshot(`repeated-${source}-${output}-expected.png`, {
       element: expected.canvas,
-      path: `../../.artifacts/repeated-${source}-${output}-expected.png`,
     })
     expect(differentPixels(await pixels(actual.canvas), reference)).toBe(0)
   },
@@ -268,7 +265,7 @@ it.each(['webgpu', 'webgl2'] satisfies ('webgpu' | 'webgl2')[])(
     expect(top[2]).toBeLessThan(30)
     expect(bottom[0]).toBeLessThan(30)
     expect(bottom[2]).toBeGreaterThan(100)
-    await page.screenshot({ element: f.host, path: `../../.artifacts/orientation-${backend}.png` })
+    await saveScreenshot(`orientation-${backend}.png`, { element: f.host })
     const source = f.terminal.canvas
     if (!source) throw new TypeError('Missing source')
     const sourceRect = source.getBoundingClientRect()

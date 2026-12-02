@@ -7,7 +7,6 @@ import {
 } from '../../render/shared/displayed-frame.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
-import { page } from 'vitest/browser'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import { GhosttyRenderState } from '../../core/render-state.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
@@ -48,6 +47,7 @@ import { createTerminalScrollbar, type TerminalScrollbarClock } from '../scrollb
 import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuTerminalOptions } from '../types.js'
 import { deferred } from '../../tests/deferred.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const decoder = new TextDecoder()
 const escape = '\u001b'
@@ -1158,9 +1158,8 @@ describe('terminal scrollbar in Chromium', () => {
       await settleTerminal(terminal)
     }
     element.focus()
-    await page.screenshot({
+    await saveScreenshot('scrollbar-font-grid.png', {
       element: terminal.element!,
-      path: '../../../.artifacts/scrollbar-font-grid.png',
       scale: 'css',
     })
     terminal.dispose()

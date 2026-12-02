@@ -21,6 +21,7 @@ import type { DeviceLifecycleObservation } from './tests/device-lifecycle.worker
 import { observeDevice, type DeviceLifecycleCounts } from './tests/device-lifecycle.js'
 import { rendererPlatforms } from '../render/tests/platforms.js'
 import { stubRendererNavigator, restoreRendererNavigator } from '../render/tests/navigator.js'
+import { saveScreenshot } from '../tests/artifacts.js'
 
 const family = 'PackagedWorkerTest'
 const fontUrl = testFontUrl
@@ -991,9 +992,8 @@ it('reacquires a live device and repaints after public worker device loss', asyn
     await terminal.write('\r recovered worker')
     await eventually(() => terminal.visibleLines()[0]?.includes('recovered worker') === true)
     expect(observations.filter((value) => value.type === 'acquired')).toHaveLength(2)
-    await page.screenshot({
+    await saveScreenshot('packaged-worker-device-recovered.png', {
       element: terminal.element!,
-      path: '../../.artifacts/packaged-worker-device-recovered.png',
       scale: 'css',
     })
   } finally {
@@ -1155,9 +1155,8 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s shared await-style termi
     const fitted = terminal.submittedFrame!
     expect(fitted.grid.cellWidth).toBe(fitted.font.cssCellWidth)
     expect(fitted.grid.cellHeight).toBe(fitted.font.cssCellHeight)
-    await page.screenshot({
+    await saveScreenshot(`packaged-worker-${mode}.png`, {
       element: terminal.element!,
-      path: `../../.artifacts/packaged-worker-${mode}.png`,
       scale: 'css',
     })
     await terminal.reset()
@@ -1538,9 +1537,8 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review correction parity
     expect(terminal.submittedFrame?.paintedCursor?.visible).toBe(false)
     expect(await terminal.setCursorInactiveStyle('block')).toBe(true)
     await eventually(() => terminal.submittedFrame?.paintedCursor?.visible === true)
-    await page.screenshot({
+    await saveScreenshot(`review-cursor-${mode}.png`, {
       element: terminal.element!,
-      path: `../../.artifacts/review-cursor-${mode}.png`,
       scale: 'css',
     })
   })
@@ -1838,9 +1836,8 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review atomic host', (mo
     await eventually(() => mirror.textContent?.includes('ordinary atomic prompt') === true)
     expect(live.children).toHaveLength(2)
     expect(live.children[1]?.textContent).toBe(' atomic prompt')
-    await page.screenshot({
+    await saveScreenshot(`review-atomic-host-${mode}.png`, {
       element: terminal.element!,
-      path: `../../.artifacts/review-atomic-host-${mode}.png`,
       scale: 'css',
     })
   })
@@ -2134,9 +2131,8 @@ describe.each(['webgl', 'webgpu'] as const)('%s producer output accessibility', 
         expect(live.children).toHaveLength(initialAnnouncements.length + 1)
         expect(live.lastElementChild?.textContent).toBe(' next')
         if (ordering === 'mixed')
-          await page.screenshot({
+          await saveScreenshot(`review-producer-output-${backend}.png`, {
             element: terminal.element!,
-            path: `../../.artifacts/review-producer-output-${backend}.png`,
             scale: 'css',
           })
       } finally {

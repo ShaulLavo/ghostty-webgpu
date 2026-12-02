@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { page, userEvent } from 'vitest/browser'
+import { userEvent } from 'vitest/browser'
 import { TerminalSession } from '../../term/session.js'
 import { NativeSelectionHistory } from '../../term/selection-history.js'
 import type {
@@ -8,6 +8,7 @@ import type {
 } from '../../term/tests/fixtures/selection-worker.js'
 import { writeUserSelectionToClipboard } from '../clipboard.js'
 import { deferred } from '../../tests/deferred.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -134,7 +135,7 @@ describe('native selection/history leaf in both execution actors', () => {
     let engine = 'webkit'
     if (navigator.userAgent.includes('Firefox/')) engine = 'firefox'
     if (navigator.userAgent.includes('Chrome/')) engine = 'chromium'
-    await page.screenshot({ path: `.artifacts/selection-clipboard-${engine}.png` })
+    await saveScreenshot(`selection-clipboard-${engine}.png`)
   })
 
   it('starts the browser write before readback and rejects unavailable or disposed reads', async (context) => {

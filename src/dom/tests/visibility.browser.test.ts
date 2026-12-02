@@ -1,7 +1,6 @@
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { CanvasTerminalRenderer } from '../../render/canvas/renderer.js'
@@ -11,6 +10,7 @@ import { WebGpuTerminalRenderer } from '../../render/webgpu/renderer.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { Terminal } from '../terminal.js'
 import type { TerminalApi } from '../terminal-api.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const cleanups: Array<() => void | Promise<void>> = []
 let runtime: GhosttyRuntime
@@ -157,9 +157,8 @@ it.for(backends)(
     await frames()
     expect(painted).toBe(1)
     await expect.poll(() => mirror?.textContent).toContain('latest')
-    await page.screenshot({
+    await saveScreenshot(`visibility-${backend}.png`, {
       element: terminal.element!,
-      path: `../../../.artifacts/visibility-${backend}.png`,
     })
   },
 )

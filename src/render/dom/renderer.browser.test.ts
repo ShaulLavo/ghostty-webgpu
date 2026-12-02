@@ -17,6 +17,7 @@ import { createCompatibleTerminalRenderer } from '../shared/selector.js'
 import type { RenderSchedulerClock } from '../shared/scheduler.js'
 import { DomTerminalRenderer, renderFrameToHtml } from './renderer.js'
 import { probeFont, probeInput } from './tests/probe.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
@@ -273,9 +274,8 @@ describe('DOM terminal renderer', () => {
     expect(getComputedStyle(cursor).backgroundColor).toBe('rgb(238, 238, 238)')
     expect([...context.getImageData(11, 1, 1, 1).data].slice(0, 3)).toEqual([238, 238, 238])
     expect(cursor.getBoundingClientRect().left - frame.getBoundingClientRect().left).toBe(10)
-    await page.screenshot({
+    await saveScreenshot('p285-dom-real-core-frame.png', {
       element: frame,
-      path: '../../../.artifacts/p285-dom-real-core-frame.png',
       scale: 'css',
     })
     expect(frame.getBoundingClientRect().left - dom.canvas.getBoundingClientRect().left).toBe(7)
@@ -596,9 +596,8 @@ describe('DOM terminal renderer', () => {
     probe.renderer.notifyWrite()
     probe.clock.flush()
     const live = probe.canvas.parentElement!.querySelector('.ghostty-webgpu-frame')!
-    await page.screenshot({
+    await saveScreenshot('p285-dom-rtl-frame.png', {
       element: live,
-      path: '../../../.artifacts/p285-dom-rtl-frame.png',
       scale: 'css',
     })
     const serialized = document.createElement('div')

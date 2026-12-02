@@ -15,6 +15,7 @@ import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
 import { deferred } from '../../tests/deferred.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const family = 'PackagedLinksTest'
 const fontUrl = testFontUrl
@@ -120,7 +121,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     expect(overlay.getAttribute('aria-label')).toBe('Native label')
     overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await expect.poll(() => activations).toEqual(['https://native-only.test/owned'])
-    await page.screenshot({ element: root, path: `.artifacts/packaged-links-${mode}.png` })
+    await saveScreenshot(`packaged-links-${mode}.png`, { element: root })
   }, 20_000)
 
   it.each(['blank', 'populated'] as const)(

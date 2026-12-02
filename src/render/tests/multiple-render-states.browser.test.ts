@@ -10,6 +10,7 @@ import type { GhosttyTerminal } from '../../../dist/core/terminal.js'
 import type { RenderSchedulerClock } from '../../../dist/render/shared/scheduler.js'
 import type { RendererTextFrameSnapshot } from '../../../dist/render/shared/types.js'
 import { probeFont } from '../dom/tests/probe.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 class FrameClock implements RenderSchedulerClock {
   private next = 0
@@ -115,7 +116,7 @@ it.each(['canvas', 'dom', 'webgl', 'webgpu'] as const)(
       expect(released[0]).toBe(released[1])
       expect(released[0]).not.toBe(before[0])
       for (const [index, { host: element }] of views.entries()) {
-        await page.screenshot({ element, path: `.artifacts/b1-${backend}-${index}.png` })
+        await saveScreenshot(`b1-${backend}-${index}.png`, { element })
       }
     } finally {
       for (const { renderer, host } of views) {
