@@ -8,6 +8,11 @@ import { nativeSourceHashes, verifyNativeSource } from '../ios-browser-source.ts
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
+import {
+  assertResultChangesRejected,
+  outcomeTamperings,
+  assertRetirementAckContract,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'module-mock'
 const selected = nativeStage(stage)
@@ -64,60 +69,10 @@ test('the complete module-mock stage keeps the original registration and mock fa
 
 test('module-mock evidence requires the entire original and sound partial completion', () => {
   const result = resultFixture(stage)
-  verifyNativeStage(stage, result, receiptFixture)
-  for (const changes of [
-    { exit: 0 },
-    { rootBrowserSuiteComplete: true },
-    { cases: [] },
-    { cases: result.cases.concat(result.cases) },
-    { cases: result.cases.map((row) => ({ ...row, started: false })) },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, sourceKey: 'substituted' },
-      })),
-    },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, fullName: 'renamed' },
-      })),
-    },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })) },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, state: 'fail' } })) },
-  ])
-    assert.throws(() => verifyNativeStage(stage, { ...result, ...changes }, receiptFixture))
+  assertResultChangesRejected(stage, result, outcomeTamperings(result))
   assert.throws(() => verifyNativeStage(stage, resultFixture('history'), receiptFixture))
 })
 
 test('module-mock evidence keeps zero pending, safe ACKs, and fractional cutoffs', () => {
-  const result = resultFixture(stage)
-  const documents = result.documents.map((row) => ({
-    ...row,
-    acceptedThrough: 0,
-    ackedThrough: 0,
-    cutoff: 0.25,
-  }))
-  verifyNativeStage(stage, { ...result, documents }, receiptFixture)
-  for (const changes of [
-    { acceptedThrough: 1 },
-    { pending: 1 },
-    { acceptedThrough: -1, ackedThrough: -1 },
-    { acceptedThrough: 0.5, ackedThrough: 0.5 },
-    { acceptedThrough: Number.MAX_SAFE_INTEGER + 1, ackedThrough: Number.MAX_SAFE_INTEGER + 1 },
-    { cutoff: -1 },
-    { cutoff: Infinity },
-    { cutoff: NaN },
-  ])
-    assert.throws(() =>
-      verifyNativeStage(
-        stage,
-        {
-          ...result,
-          documents: documents.map((row) => ({ ...row, ...changes })),
-        },
-        receiptFixture,
-      ),
-    )
-  assert.throws(() => verifyNativeStage(stage, result, { ...receiptFixture, exit: 0 }))
+  assertRetirementAckContract(stage)
 })

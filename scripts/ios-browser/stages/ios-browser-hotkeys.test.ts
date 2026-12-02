@@ -1,32 +1,23 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { test, vi } from 'vitest'
-import { parseNativeArguments } from '../ios-browser-options.ts'
+import { test } from 'vitest'
 import { verifyNativeSource } from '../ios-browser-source.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  parseStageRun,
+  replaceEach,
+  assertSourceChangesRejected,
+  assertResultChangesRejected,
+  outcomeTamperings,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'ghostty-keymap'
 const selected = nativeStage(stage)
 
 test('keymap selects all 15 original cases, parameter rows, events, hooks and clocks', async () => {
-  const request = parseNativeArguments([
-    '--stage',
-    stage,
-    '--udid',
-    '00000000-0000-0000-0000-000000000000',
-    '--result',
-    '/not-executed/ghostty-keymap.json',
-  ])
-  assert.equal(request.kind, 'run')
-  if (request.kind !== 'run') throw new Error('Expected an explicit run request')
-  assert.equal(request.options.stage, stage)
+  parseStageRun(stage)
   await verifyNativeSource(stage)
   assert(selected.file.endsWith('/src/extensions/hotkeys/tests/ghostty-keymap.browser.test.ts'))
   assert.deepEqual(
@@ -82,45 +73,11 @@ test('keymap source identity rejects altered bodies, helpers, modifiers, rows an
     ["it('passes composition", "it.skip('passes composition"],
     ['.toBe(bottom - rows)', '.toBe(bottom)'],
   ]
-  for (const [before, after] of replacements) {
-    const changed = source.replace(before, after)
-    assert.notEqual(changed, source, before)
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-  }
-  await verifyNativeSource(stage)
+  await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })
 
 test('keymap rejects missing parameter rows, wrong identities, failed outcomes and retries', () => {
   const result = resultFixture(stage)
-  verifyNativeStage(stage, result, receiptFixture)
-  for (const changes of [
-    { exit: 0 },
-    { rootBrowserSuiteComplete: true },
-    { cases: result.cases.slice(1) },
-    { cases: result.cases.concat(result.cases.slice(0, 1)) },
-    { cases: result.cases.map((row) => ({ ...row, started: false })) },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, sourceKey: 'other' },
-      })),
-    },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, fullName: 'other' },
-      })),
-    },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, timeoutMs: 20000 },
-      })),
-    },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, state: 'fail' } })) },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })) },
-  ])
-    assert.throws(() => verifyNativeStage(stage, { ...result, ...changes }, receiptFixture))
+  assertResultChangesRejected(stage, result, outcomeTamperings(result))
   assert.throws(() => verifyNativeStage(stage, resultFixture('dom-appearance'), receiptFixture))
 })

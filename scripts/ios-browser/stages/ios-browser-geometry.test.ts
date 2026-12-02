@@ -8,6 +8,11 @@ import { nativeSourceHashes, verifyNativeSource } from '../ios-browser-source.ts
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
+import {
+  assertResultChangesRejected,
+  outcomeTamperings,
+  assertRetirementAckContract,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'font-geometry'
 const selected = nativeStage(stage)
@@ -71,59 +76,10 @@ test('font geometry selects every unchanged original with its exact source locat
 
 test('font geometry requires all three original passes and rejects altered identities and partial results', () => {
   const result = resultFixture(stage)
-  verifyNativeStage(stage, result, receiptFixture)
-  for (const changes of [
-    { exit: 0 },
-    { rootBrowserSuiteComplete: true },
-    { cases: [] },
-    { cases: result.cases.slice(1) },
-    { cases: result.cases.concat(result.cases.slice(0, 1)) },
-    { cases: result.cases.map((row) => ({ ...row, started: false })) },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, sourceKey: 'other' },
-      })),
-    },
-    {
-      cases: result.cases.map((row) => ({
-        ...row,
-        expected: { ...row.expected, fullName: 'other' },
-      })),
-    },
-    { cases: result.cases.map((row) => ({ ...row, expected: { ...row.expected, timeoutMs: 1 } })) },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })) },
-    { cases: result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, state: 'fail' } })) },
-  ])
-    assert.throws(() => verifyNativeStage(stage, { ...result, ...changes }, receiptFixture))
+  assertResultChangesRejected(stage, result, outcomeTamperings(result))
   assert.throws(() => verifyNativeStage(stage, resultFixture('font-fixture'), receiptFixture))
-  assert.throws(() => verifyNativeStage(stage, result, { ...receiptFixture, exit: 0 }))
 })
 
 test('font geometry preserves safe equal ACKs, zero pending, and finite fractional cutoffs', () => {
-  const result = resultFixture(stage)
-  const documents = result.documents.map((row) => ({
-    ...row,
-    acceptedThrough: 0,
-    ackedThrough: 0,
-    cutoff: 0.25,
-  }))
-  verifyNativeStage(stage, { ...result, documents }, receiptFixture)
-  for (const changes of [
-    { acceptedThrough: 1 },
-    { pending: 1 },
-    { acceptedThrough: -1, ackedThrough: -1 },
-    { acceptedThrough: 0.5, ackedThrough: 0.5 },
-    { acceptedThrough: Number.MAX_SAFE_INTEGER + 1, ackedThrough: Number.MAX_SAFE_INTEGER + 1 },
-    { cutoff: -1 },
-    { cutoff: Infinity },
-    { cutoff: NaN },
-  ])
-    assert.throws(() =>
-      verifyNativeStage(
-        stage,
-        { ...result, documents: documents.map((row) => ({ ...row, ...changes })) },
-        receiptFixture,
-      ),
-    )
+  assertRetirementAckContract(stage)
 })

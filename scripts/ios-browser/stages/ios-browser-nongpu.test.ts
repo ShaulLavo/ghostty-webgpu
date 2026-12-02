@@ -2,17 +2,19 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, vi } from 'vitest'
-import { nativeUsage, parseNativeArguments, type NativeStage } from '../ios-browser-options.ts'
+import { test } from 'vitest'
+import { parseNativeArguments, type NativeStage } from '../ios-browser-options.ts'
 import { nativeSourceHashes, verifyNativeSource } from '../ios-browser-source.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  replaceEach,
+  assertSourceChangesRejected,
+  assertCasesRejected,
+  caseOmissions,
+  verifierUsageStages,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const suites = [
@@ -154,18 +156,11 @@ test.each(suites)(
   '$stage rejects altered original hooks, assertions, fixtures and cleanup',
   async ({ stage, replacements }) => {
     const source = await readFile(nativeStage(stage).file, 'utf8')
-    const mutations = replacements
-      .map(([before, after]) => {
-        const changed = source.replace(before, after)
-        assert.notEqual(changed, source, before)
-        return changed
-      })
-      .concat([source + '\n', source.replace(/\bit\(/, 'it.skip(')])
-    for (const changed of mutations) {
-      vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-      await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-    }
-    await verifyNativeSource(stage)
+    const mutations = replaceEach(source, replacements).concat([
+      source + '\n',
+      source.replace(/\bit\(/, 'it.skip('),
+    ])
+    await assertSourceChangesRejected(stage, mutations)
   },
 )
 
@@ -198,17 +193,7 @@ test.each(suites)(
   '$stage requires every case and rejects malformed, substituted or failed results',
   ({ stage }) => {
     const result = resultFixture(stage)
-    verifyNativeStage(stage, result, receiptFixture)
-    for (let index = 0; index < result.cases.length; index++)
-      assert.throws(() =>
-        verifyNativeStage(
-          stage,
-          { ...result, cases: result.cases.filter((_row, at) => at !== index) },
-          receiptFixture,
-        ),
-      )
-    for (const cases of invalidCases(stage))
-      assert.throws(() => verifyNativeStage(stage, { ...result, cases }, receiptFixture))
+    assertCasesRejected(stage, result, caseOmissions(result.cases).concat(invalidCases(stage)))
     for (const changes of [
       { rootBrowserSuiteComplete: true },
       { cleanup: {} },
@@ -222,14 +207,9 @@ test.each(suites)(
 )
 
 test('launcher and saved-result verifier list all three stages in the same order', async () => {
-  const source = await readFile(new URL('../ios-browser-verify.ts', import.meta.url), 'utf8')
-  const usage = source.match(
-    /Usage: node scripts\/ios-browser\/ios-browser-verify\.ts ([^ ]+) /,
-  )?.[1]
-  assert(usage)
-  assert.equal(usage, nativeUsage.split('--stage ')[1]?.split(' --udid')[0])
+  const usage = await verifierUsageStages()
   for (const { stage } of suites) {
-    assert(usage.split('|').includes(stage))
+    assert(usage.includes(stage))
     assert.throws(() =>
       parseNativeArguments([
         '--stage',
