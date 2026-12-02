@@ -24,7 +24,7 @@ export const nativeSourceHashes = {
   'ui-declarations': '584ceefab74d950490fb69b6573b8bd095dfa4486badf3b34f4d4c0a7de9dec4',
   'output-timing': 'bf0c2d070b92cb9f069c23b0ae1f806ed3e8a3034a86ee292109ce29146b2e15',
   'mac-keybindings': '39e5e56d97a3ef3ca7e153dea5e07b02208ccb42c82f891717dc5b891a575464',
-  'ghostty-keymap': '7ef02f9e9e292b4274d67967d31d254afff35acb9aa13f38ed812d167e68b780',
+  'ghostty-keymap': 'd724190310a07fbece20a0e6b30913f4c6810ede92755a70c735b85488b17bee',
   'dom-appearance': 'e8a24dfb18a1ffb105254f7bb17557a5d528286567f1706f855c30bbe90b2286',
   'mounted-scroll': 'f35318fbe0a070112b37b635646a45c52373f25012daee717931d5e1fb657dc0',
   'canvas-theme-cache': '6b84137d0b0c083257806bf61c94b0aae0de816e3877f1313615e8822b711163',
