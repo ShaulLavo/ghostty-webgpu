@@ -15,7 +15,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const stage = 'ghostty-keymap'
 const selected = nativeStage(stage)
 
-test('keymap selects all 13 original cases, parameter rows, events, hooks and clocks', async () => {
+test('keymap selects all 15 original cases, parameter rows, events, hooks and clocks', async () => {
   const request = parseNativeArguments([
     '--stage',
     stage,
@@ -38,6 +38,8 @@ test('keymap selects all 13 original cases, parameter rows, events, hooks and cl
       'reads the screen-reader flag before each event and preserves browser defaults',
       'allows an empty replacement keymap and keeps appended bindings',
       'clears history and rows above the cursor while preserving the prompt and modes',
+      'routes the clear key to a host clear instead of the built-in one',
+      'does not call the host clear on the alternate screen',
       'leaves alternate-screen content and selection intact even with an unconditional clear binding',
       'scrolls by pages and to history edges on mac',
       'scrolls by pages and to history edges on linux',
@@ -47,7 +49,7 @@ test('keymap selects all 13 original cases, parameter rows, events, hooks and cl
       'matches the default clear binding after a queued alternate-screen exit',
     ],
   )
-  assert.equal(new Set(selected.expected.map((row) => row.sourceKey)).size, 13)
+  assert.equal(new Set(selected.expected.map((row) => row.sourceKey)).size, 15)
   assert(selected.expected.every((row) => row.timeoutMs === 15000 && row.retries === 0))
   const source = await readFile(selected.file, 'utf8')
   assert(source.includes("describe.each(['legacy', 'kitty'] as const)"))
@@ -57,7 +59,7 @@ test('keymap selects all 13 original cases, parameter rows, events, hooks and cl
   assert(source.includes('for (const cleanup of cleanups.splice(0).reverse()) cleanup()'))
   assert(source.includes('vi.restoreAllMocks()'))
   assert(source.includes('afterAll(() => runtime.dispose())'))
-  assert.equal(source.match(/\bexpect\(/g)?.length, 34)
+  assert.equal(source.match(/\bexpect\(/g)?.length, 39)
   assert.equal(source.match(/page\.|userEvent\.|expect\.poll\(/g), null)
 })
 
