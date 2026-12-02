@@ -94,7 +94,11 @@ export function caseTamperings(cases: StageCases): unknown[] {
     cases.concat(cases.slice(0, 1)),
     cases.map((row) => ({ ...row, expected: { ...row.expected, timeoutMs: 20000 } })),
     cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })),
-    cases.map((row) => ({ ...row, actualId: 'repeated' })),
+    cases.map((row) => ({
+      ...row,
+      actualId: 'repeated',
+      outcome: { ...row.outcome, id: 'repeated' },
+    })),
     cases.map((row) => ({ ...row, outcome: { ...row.outcome, state: 'fail' } })),
   ]
 }

@@ -6,11 +6,16 @@ import { realpathSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sourceInventory } from '../fixtures/ios-browser/source-inventory.ts'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { nativeStage } from './ios-browser-stages.ts'
 import { nativeSourceHashes, verifyNativeSource } from './ios-browser-source.ts'
 import { frameworkRelease, checkFrameworkArchive } from './ios-browser-dependency.ts'
 import { isNativeStage } from './ios-browser-options.ts'
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...actual, readFile: vi.fn(actual.readFile) }
+})
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const require = createRequire(import.meta.url)
@@ -28,6 +33,20 @@ test('every native source key points at its original test registration', async (
       assert.match(lines[Number(line) - 1] ?? '', /\b(?:it|test)(?:\.|\()/, row.sourceKey)
     }
   }
+})
+
+test('the launcher wrapper rejects changed bytes read from the selected source file', async () => {
+  const selected = nativeStage('synthetic')
+  const original = await readFile(selected.file)
+  const reads = vi.mocked(readFile)
+  reads.mockImplementationOnce(async () => Buffer.concat([original, Buffer.from('\n')]))
+  try {
+    await assert.rejects(verifyNativeSource('synthetic'), /Native manifest source changed/)
+    assert.deepEqual(reads.mock.lastCall, [selected.file])
+  } finally {
+    reads.mockReset()
+  }
+  await verifyNativeSource('synthetic')
 })
 
 test('the published test-tool dependency stays dev-only, locked, and singly resolved', async () => {
