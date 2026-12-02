@@ -44,11 +44,6 @@ export interface TerminalCommandOptions {
   readonly terminal: TerminalCommandTarget
   readonly clipboard?: TerminalClipboard
   readonly hasSelection?: () => boolean
-  /**
-   * Replaces the built-in scrollback clear for `terminal.clear`. Hosts that keep their own copy
-   * of the output (a replay buffer, a transcript) pass this so the key clears that copy too. Like
-   * the built-in, it is not called while the alternate screen is active.
-   */
   readonly clear?: () => unknown
   readonly signal: AbortSignal
   readonly onError: (cause: unknown, operation: TerminalCommandId) => void
