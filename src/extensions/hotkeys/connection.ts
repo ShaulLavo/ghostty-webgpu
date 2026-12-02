@@ -9,6 +9,8 @@ import type { TerminalClipboard, TerminalCommandId } from './commands.js'
 
 export type TerminalHotkeysOptions = TerminalHotkeyOwnership & {
   readonly clipboard?: TerminalClipboard
+  /** Replaces the built-in scrollback clear for `terminal.clear` (see `TerminalCommandOptions`). */
+  readonly clear?: () => unknown
   readonly screenReaderMode?: () => boolean
   readonly onError?: (cause: unknown, operation: TerminalCommandId) => void
 }

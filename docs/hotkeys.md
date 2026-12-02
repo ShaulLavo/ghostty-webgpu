@@ -47,6 +47,8 @@ attachTerminalHotkeys(terminal, {
 
 `keymap: []` replaces the defaults with an empty map. `bindings` still appends to that replacement.
 
+`terminal.clear` scrolls the screen above the prompt into history and drops the history. A host that keeps its own copy of the output, such as a replay buffer, passes `clear: () => …` to run its own clear instead. The callback is skipped on the alternate screen, like the built-in.
+
 For screen-reader integration, pass `screenReaderMode: () => enabled`. Share the same predicate with `inputHooks.screenReaderMode` when constructing a host from a session. The five Mac text bindings match only while that predicate is false. Browser defaults remain governed by core's screen-reader input hook.
 
 ## Share a host dispatcher

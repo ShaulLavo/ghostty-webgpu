@@ -139,6 +139,29 @@ it('clears history and rows above the cursor while preserving the prompt and mod
   expect(f.terminal.readLines(0, 1)[0]?.text.trim()).toBe('prompt> typing')
 })
 
+it('routes the clear key to a host clear instead of the built-in one', async () => {
+  const cleared: string[] = []
+  const f = await fixture({ mode: 'standalone', clear: () => cleared.push('host') })
+  f.terminal.write(Array.from({ length: 40 }, (_, index) => `history ${index}\r\n`).join(''))
+  const total = f.terminal.geometry().scrollbar.total
+  expect(f.stroke({ key: 'k', code: 'KeyK', metaKey: true }).defaultPrevented).toBe(true)
+  expect(cleared).toEqual(['host'])
+  expect(f.terminal.geometry().scrollbar.total).toBe(total)
+})
+
+it('does not call the host clear on the alternate screen', async () => {
+  const cleared: string[] = []
+  const f = await fixture({
+    mode: 'standalone',
+    keymap: [{ keys: 'Meta+K', command: 'terminal.clear', context: 'Terminal' }],
+    clear: () => cleared.push('host'),
+  })
+  f.terminal.write('\x1b[?1049halt\r\napplication')
+  f.stroke({ key: 'k', code: 'KeyK', metaKey: true })
+  expect(cleared).toEqual([])
+  expect(f.terminal.readLines(0, 1)[0]?.text.trim()).toBe('alt')
+})
+
 it('leaves alternate-screen content and selection intact even with an unconditional clear binding', async () => {
   const f = await fixture({
     mode: 'standalone',

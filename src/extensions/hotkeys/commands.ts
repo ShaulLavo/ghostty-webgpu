@@ -44,6 +44,12 @@ export interface TerminalCommandOptions {
   readonly terminal: TerminalCommandTarget
   readonly clipboard?: TerminalClipboard
   readonly hasSelection?: () => boolean
+  /**
+   * Replaces the built-in scrollback clear for `terminal.clear`. Hosts that keep their own copy
+   * of the output (a replay buffer, a transcript) pass this so the key clears that copy too. Like
+   * the built-in, it is not called while the alternate screen is active.
+   */
+  readonly clear?: () => unknown
   readonly signal: AbortSignal
   readonly onError: (cause: unknown, operation: TerminalCommandId) => void
   readonly sendKeystroke: CommandHandler<KeyboardEvent>
@@ -87,13 +93,15 @@ export function createTerminalCommands(
     if (options.signal.aborted || text === undefined) return
     await terminal.sendGeneratedInput({ type: 'paste', data: text })
   }
-  function clear(): void {
+  function clear(): unknown {
     const { cursor } = terminal.writeAndReadGeometry('')
-    if (terminal.inputModes.alternateScreen) return
+    if (terminal.inputModes.alternateScreen) return undefined
+    if (options.clear) return options.clear()
     const row = cursor.y
     terminal.clearSelection()
     const move = row > 0 ? `\x1b[${row}S\x1b[${row}A` : ''
     terminal.write(`${move}\x1b[3J`)
+    return undefined
   }
   const copyAction = once('terminal.copy', copy)
   return {
