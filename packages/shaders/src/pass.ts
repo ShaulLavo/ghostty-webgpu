@@ -22,6 +22,25 @@ export interface ShaderOutputSize {
   readonly width: number
 }
 
+function resizeOutputCanvas(
+  canvas: HTMLCanvasElement,
+  disposed: boolean,
+  size: ShaderOutputSize,
+): void {
+  if (disposed) return
+  if (canvas.width === size.width && canvas.height === size.height) return
+  canvas.width = size.width
+  canvas.height = size.height
+}
+
+function canCaptureCanvas(
+  disposed: boolean,
+  source: HTMLCanvasElement,
+  canvas: HTMLCanvasElement,
+): boolean {
+  return !disposed && source.width > 0 && source.height > 0 && canvas.width > 0 && canvas.height > 0
+}
+
 function requireResource<T>(value: T | null, name: string): T {
   if (value === null) throw new ShaderAddonError('gpu', `Could not create ${name}`)
   return value
@@ -115,21 +134,11 @@ export class WebGpuShaderPass implements ShaderPass {
   }
 
   resize(size: ShaderOutputSize): void {
-    if (this.#disposed) return
-    if (this.#canvas.width === size.width && this.#canvas.height === size.height) return
-    this.#canvas.width = size.width
-    this.#canvas.height = size.height
+    resizeOutputCanvas(this.#canvas, this.#disposed, size)
   }
 
   capture(source: HTMLCanvasElement): void {
-    if (
-      this.#disposed ||
-      source.width === 0 ||
-      source.height === 0 ||
-      this.#canvas.width === 0 ||
-      this.#canvas.height === 0
-    )
-      return
+    if (!canCaptureCanvas(this.#disposed, source, this.#canvas)) return
     const textures = this.#texturesFor(source.width, source.height)
     this.#device.queue.copyExternalImageToTexture(
       { source, flipY: true },
@@ -296,21 +305,11 @@ export class WebGlShaderPass implements ShaderPass {
   }
 
   resize(size: ShaderOutputSize): void {
-    if (this.#disposed) return
-    if (this.#canvas.width === size.width && this.#canvas.height === size.height) return
-    this.#canvas.width = size.width
-    this.#canvas.height = size.height
+    resizeOutputCanvas(this.#canvas, this.#disposed, size)
   }
 
   capture(source: HTMLCanvasElement): void {
-    if (
-      this.#disposed ||
-      source.width === 0 ||
-      source.height === 0 ||
-      this.#canvas.width === 0 ||
-      this.#canvas.height === 0
-    )
-      return
+    if (!canCaptureCanvas(this.#disposed, source, this.#canvas)) return
     const gl = this.#gl
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, this.#texture)

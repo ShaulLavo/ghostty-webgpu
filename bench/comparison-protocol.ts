@@ -56,7 +56,7 @@ export async function pacedBurst(
   return intervals
 }
 
-export interface ParserCell {
+interface ParserCell {
   text: string
   bold: boolean
   underline: boolean

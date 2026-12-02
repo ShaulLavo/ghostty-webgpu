@@ -12,8 +12,8 @@ import {
   fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
-  safeRendererInteger,
 } from './config.js'
+import { addOverlayRows, cursorEquals } from './gpu-frame.js'
 import { ligatureCursor, renderCursorState, type InactiveCursorStyle } from './cursor.js'
 import type { CanonicalRendererTheme, CursorState, RendererTheme } from './instances/types.js'
 import type { RendererGridSize, RenderStateSource, WebGpuTerminalRendererOptions } from './types.js'
@@ -39,19 +39,6 @@ export interface RowRendererSurface {
   ): void
   resize(font: TerminalFittedFont, grid: RendererGridSize): void
   setTheme(theme: CanonicalRendererTheme): RowThemeInvalidation
-}
-
-function cursorSnapshotsEqual(left: RenderCursorSnapshot, right: RenderCursorSnapshot): boolean {
-  if (left.blinking !== right.blinking) return false
-  if (left.passwordInput !== right.passwordInput) return false
-  if (left.style !== right.style) return false
-  if (left.visible !== right.visible) return false
-  if (!left.viewport || !right.viewport) return left.viewport === right.viewport
-  return (
-    left.viewport.wideTail === right.viewport.wideTail &&
-    left.viewport.x === right.viewport.x &&
-    left.viewport.y === right.viewport.y
-  )
 }
 
 export class RowTerminalRenderer {
@@ -155,13 +142,7 @@ export class RowTerminalRenderer {
   }
 
   refreshRows(startRow: number, endRow: number): void {
-    const start = safeRendererInteger('startRow', startRow)
-    const end = safeRendererInteger('endRow', endRow)
-    if (start > end) throw new RangeError('startRow must not exceed endRow')
-    if (end >= this.grid.rows) {
-      throw new RangeError('endRow must be less than the renderer row count')
-    }
-    for (let row = start; row <= end; row += 1) this.overlayRows.add(row)
+    addOverlayRows(this.overlayRows, this.grid.rows, startRow, endRow)
     this.scheduler.schedule()
   }
 
@@ -394,7 +375,7 @@ export class RowTerminalRenderer {
 
   private updateCursor(cursor: RenderCursorSnapshot): void {
     const previous = this.cursor
-    if (previous && cursorSnapshotsEqual(previous, cursor)) return
+    if (previous && cursorEquals(previous, cursor)) return
     this.addCursorRow(previous)
     this.addCursorRow(cursor)
     this.cursor = cursor

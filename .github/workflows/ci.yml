@@ -36,6 +36,7 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       # Checkout trusts the workspace only in its temporary HOME.
       - name: Trust the workspace for subsequent Git commands
@@ -118,7 +119,9 @@ jobs:
           finished_ms="$(date +%s%3N)"
           echo "Playwright browser setup duration_ms=$((finished_ms - started_ms))"
       - name: Build and check all packages
-        run: bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run format:check
+        env:
+          JSCPD_BASE_REF: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'HEAD^1' || '' }}
+        run: bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run check:unused && bun run check:duplicates && bun run format:check
       - name: Unit tests
         run: bun run test:unit
       - name: Renderer fallback smoke

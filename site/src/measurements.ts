@@ -1,7 +1,5 @@
 import snapshot from '../../docs/benchmarks/mac-m1-2026-10-10/scores.json'
 
-const evidence = 'https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/benchmarks'
-
 interface MeasurementScore {
   readonly renderer: string
   readonly workload: string
@@ -168,9 +166,3 @@ export const benchTabs: readonly BenchTab[] = [
       'No write-to-screen or keystroke-to-screen latency numbers exist for the current release.',
   },
 ]
-
-export const benchLinks = {
-  results: 'https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/benchmarks.md',
-  recompute: `${evidence}/mac-m1-2026-10-10/README.md#recompute-without-a-browser`,
-  recomputeCommand: 'node docs/benchmarks/mac-m1-2026-10-10/verify.mjs',
-}

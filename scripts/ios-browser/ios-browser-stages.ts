@@ -89,7 +89,7 @@ import {
   readlineLayoutFile,
 } from './stages/ios-browser-text-cases.ts'
 
-export const frameworkStageFile = fileURLToPath(
+const frameworkStageFile = fileURLToPath(
   new URL('../ios-browser-stage.browser.test.ts', import.meta.url),
 )
 const frameworkStageCases = [

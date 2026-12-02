@@ -12,6 +12,7 @@ import { DeviceOwner, type DeviceLease } from './device-owner.js'
 import { createGhosttyError } from '../../core/error.js'
 import { captureRenderAcknowledgement } from '../shared/displayed-frame.js'
 import {
+  addOverlayRows,
   captureGpuFrame,
   collectRowsToRebuild,
   createConfiguredZigFrameBuilder,
@@ -39,7 +40,6 @@ import {
   fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
-  safeRendererInteger,
 } from '../shared/config.js'
 import { type CanonicalRendererTheme, type RendererTheme } from '../shared/instances/types.js'
 import { RenderScheduler, seedBlinkPhase, type BlinkPhase } from '../shared/scheduler.js'
@@ -330,12 +330,7 @@ export class WebGpuTerminalRenderer {
   }
 
   refreshRows(startRow: number, endRow: number): void {
-    const start = safeRendererInteger('startRow', startRow)
-    const end = safeRendererInteger('endRow', endRow)
-    if (start > end) throw new RangeError('startRow must not exceed endRow')
-    if (end >= this.grid.rows)
-      throw new RangeError('endRow must be less than the renderer row count')
-    for (let row = start; row <= end; row += 1) this.overlayRows.add(row)
+    addOverlayRows(this.overlayRows, this.grid.rows, startRow, endRow)
     this.scheduler.schedule()
   }
 

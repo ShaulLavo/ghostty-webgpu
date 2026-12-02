@@ -158,19 +158,29 @@ function validateRgb(value: unknown, label: string): NativeRgb {
   return color as unknown as NativeRgb
 }
 
-function objectValue(value: unknown, label: string): JsonObject {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} is not an object`)
+export function objectValue(
+  value: unknown,
+  label: string,
+  onError: (message: string) => never = fail,
+): JsonObject {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    onError(`${label} is not an object`)
   const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) fail(`${label} is not a JSON object`)
+  if (prototype !== Object.prototype && prototype !== null) onError(`${label} is not a JSON object`)
   return value as JsonObject
 }
 
-function exactKeys(value: JsonObject, expected: readonly string[], label: string): void {
+export function exactKeys(
+  value: JsonObject,
+  expected: readonly string[],
+  label: string,
+  onError: (message: string) => never = fail,
+): void {
   const actual = Object.keys(value).sort()
   const sortedExpected = expected.toSorted()
-  if (actual.length !== sortedExpected.length) fail(`${label} keys do not match`)
+  if (actual.length !== sortedExpected.length) onError(`${label} keys do not match`)
   for (let index = 0; index < actual.length; index += 1) {
-    if (actual[index] !== sortedExpected[index]) fail(`${label} keys do not match`)
+    if (actual[index] !== sortedExpected[index]) onError(`${label} keys do not match`)
   }
 }
 

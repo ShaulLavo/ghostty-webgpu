@@ -2,9 +2,9 @@
 // terminal that takes over, so both draw the same cells. Plain JavaScript: the inline copy runs before any bundle.
 
 // Below about 3 CSS pixels a dot is a smudge; narrower screens show fewer cells, sampled from the scene.
-export const MIN_CELL = 3
+const MIN_CELL = 3
 // Above about 4 CSS pixels the dots read as polka dots; wider screens show more cells, blended from the scene.
-export const MAX_CELL = 4
+const MAX_CELL = 4
 // The terminal keeps a 1px scrollbar gutter on the right; the grid leaves it out too.
 export const SCROLLBAR = 1
 // A wide window crops the 2:1 picture to this share of the viewport's height, so the page starts above the fold.

@@ -33,7 +33,7 @@ const pools = new WeakMap<TerminalWorkerPool, PoolState>()
 const byteSources = new WeakMap<object, number>()
 let nextByteSource = 0
 
-export function createTerminalWorker(url: string | URL | undefined): Worker {
+function createTerminalWorker(url: string | URL | undefined): Worker {
   if (url !== undefined) return new Worker(url, { type: 'module' })
   return new Worker(new URL('./entry.js', import.meta.url), { type: 'module' })
 }

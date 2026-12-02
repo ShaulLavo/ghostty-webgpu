@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import type { IncomingMessage, ServerResponse } from 'node:http'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { isAbsolute, resolve } from 'node:path'
 import { createVitest } from 'vitest/node'
@@ -15,6 +14,7 @@ import { ReportingNodeOwner } from './ios-browser-reporting-owner.ts'
 import {
   ReportingFixtureController,
   parseReportingState,
+  realmAsset,
   type ReportingMode,
 } from './ios-browser-reporting-controller.ts'
 import { reportingSyntheticNames, reportingFullName } from '../../ios-browser-reporting-manifest.ts'
@@ -265,30 +265,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.error(error)
     return 2
   })
-
-function realmAsset(
-  request: IncomingMessage,
-  response: ServerResponse,
-  next: (error?: unknown) => void,
-): void {
-  if (request.url === '/__ghostty_reporting_realm.html') {
-    response.setHeader('Content-Type', 'text/html')
-    response.end('<!doctype html><html><head></head><body></body></html>')
-    return
-  }
-  if (request.url !== '/__ghostty_reporting_bootstrap.js') {
-    next()
-    return
-  }
-  response.setHeader('Content-Type', 'application/javascript')
-  const path = fileURLToPath(
-    new URL(
-      './framework-bootstrap.js',
-      import.meta.resolve('waffle/testing/page-runner/framework'),
-    ),
-  )
-  void readFile(path, 'utf8').then((script) => response.end(script), next)
-}
 
 type Execution = {
   host: FrameworkHost

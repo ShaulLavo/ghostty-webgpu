@@ -1,7 +1,7 @@
 import { nerdFontConstraint } from './nerd-font-constraints.js'
 
-export type GlyphConstraintSize = 'cover' | 'fit' | 'fit_cover1' | 'none' | 'stretch'
-export type GlyphConstraintAlign = 'center' | 'center1' | 'end' | 'none' | 'start'
+type GlyphConstraintSize = 'cover' | 'fit' | 'fit_cover1' | 'none' | 'stretch'
+type GlyphConstraintAlign = 'center' | 'center1' | 'end' | 'none' | 'start'
 
 export interface GlyphConstraint {
   alignHorizontal: GlyphConstraintAlign

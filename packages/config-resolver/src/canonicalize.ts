@@ -22,10 +22,6 @@ export function canonicalObjectSha256(value: unknown): string {
   return createHash('sha256').update(canonicalObjectBytes(value)).digest('hex')
 }
 
-export function sha256Bytes(value: Uint8Array): string {
-  return createHash('sha256').update(value).digest('hex')
-}
-
 function canonicalValue(value: unknown, state: CanonicalState): string {
   countValue(state)
   if (value === null) return 'null'

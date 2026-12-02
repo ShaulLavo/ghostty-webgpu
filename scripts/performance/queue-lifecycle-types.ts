@@ -26,7 +26,7 @@ export interface LifecycleResult {
   restores: number
 }
 
-export interface LifecycleHarness {
+interface LifecycleHarness {
   run(name: LifecycleCase): Promise<LifecycleResult>
 }
 

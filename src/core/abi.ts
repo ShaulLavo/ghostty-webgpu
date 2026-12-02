@@ -222,24 +222,6 @@ export const enum PhysicalKey {
   Paste = 175,
 }
 
-export const enum KeyEncoderOption {
-  CursorKeyApplication = 1,
-  KeypadKeyApplication = 2,
-  IgnoreKeypadWithNumLock = 3,
-  AltEscapePrefix = 4,
-  ModifyOtherKeysState2 = 5,
-  KittyFlags = 6,
-  MacOsOptionAsAlt = 7,
-  BackarrowKeyMode = 8,
-}
-
-export const enum OptionAsAlt {
-  False = 0,
-  True = 1,
-  Left = 2,
-  Right = 3,
-}
-
 export const enum MouseAction {
   Press = 0,
   Release = 1,
@@ -259,22 +241,6 @@ export const enum MouseButton {
   Nine = 9,
   Ten = 10,
   Eleven = 11,
-}
-
-export const enum MouseTrackingMode {
-  None = 0,
-  X10 = 1,
-  Normal = 2,
-  Button = 3,
-  Any = 4,
-}
-
-export const enum MouseFormat {
-  X10 = 0,
-  Utf8 = 1,
-  Sgr = 2,
-  Urxvt = 3,
-  SgrPixels = 4,
 }
 
 export const enum MouseEncoderOption {
@@ -344,16 +310,12 @@ export const enum FormatterOption {
 
 export const enum SelectionOrder {
   Forward = 0,
-  Reverse = 1,
-  MirroredForward = 2,
-  MirroredReverse = 3,
 }
 
 export const enum SelectionGestureBehavior {
   Cell = 0,
   Word = 1,
   Line = 2,
-  Output = 3,
 }
 
 export const enum SelectionGestureAutoscroll {
@@ -495,21 +457,7 @@ export const enum RenderStateData {
   Rows = 2,
   Dirty = 3,
   RowIterator = 4,
-  ColorBackground = 5,
-  ColorForeground = 6,
-  ColorCursor = 7,
-  ColorCursorHasValue = 8,
-  ColorPalette = 9,
-  CursorVisualStyle = 10,
-  CursorVisible = 11,
-  CursorBlinking = 12,
-  CursorPasswordInput = 13,
-  CursorViewportHasValue = 14,
-  CursorViewportX = 15,
-  CursorViewportY = 16,
-  CursorViewportWideTail = 17,
   Cursor = 18,
-  Colors = 19,
 }
 
 export const enum RenderStateCursorVisualStyle {
@@ -525,9 +473,7 @@ export const enum RenderStateOption {
 
 export const enum RenderStateRowData {
   Dirty = 1,
-  Raw = 2,
   Cells = 3,
-  Selection = 4,
 }
 
 export const enum RenderStateRowOption {
@@ -553,9 +499,7 @@ export const enum RenderStateDirty {
 }
 
 export const enum SystemOption {
-  Userdata = 1,
   DecodePng = 2,
-  Log = 3,
 }
 
 export interface GhosttyWasmExports extends WebAssembly.Exports {
@@ -838,13 +782,13 @@ export interface BridgeFunctions {
   bridge_patch_frame(frame: number): number
 }
 
-export interface AbiField {
+interface AbiField {
   offset: number
   size: number
   type: string
 }
 
-export interface AbiTypeDescriptor {
+interface AbiTypeDescriptor {
   align: number
   kind: string
   size: number
@@ -860,7 +804,7 @@ export type AbiLayouts = Record<string, AbiTypeDescriptor>
 /** Schema version of `ghostty_type_json` this binding layer understands. */
 export const ABI_SCHEMA_VERSION = 1
 
-export interface AbiTarget {
+interface AbiTarget {
   endian: string
   environment: string
   max_alignment: number

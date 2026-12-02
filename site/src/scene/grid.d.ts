@@ -1,5 +1,3 @@
-export declare const MIN_CELL: number
-export declare const MAX_CELL: number
 export declare const SCROLLBAR: number
 export declare function sceneGrid(
   width: number,

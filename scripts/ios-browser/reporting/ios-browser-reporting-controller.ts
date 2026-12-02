@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import type {
   CollectorObservation,
   CollectorDelivery,
   TesterTraceCapture,
   FrameworkTask,
 } from 'waffle/testing/page-runner/framework'
+
+export function realmAsset(
+  request: IncomingMessage,
+  response: ServerResponse,
+  next: (error?: unknown) => void,
+): void {
+  if (request.url === '/__ghostty_reporting_realm.html') {
+    response.setHeader('Content-Type', 'text/html')
+    response.end('<!doctype html><html><head></head><body></body></html>')
+    return
+  }
+  if (request.url !== '/__ghostty_reporting_bootstrap.js') {
+    next()
+    return
+  }
+  response.setHeader('Content-Type', 'application/javascript')
+  const path = fileURLToPath(
+    new URL(
+      './framework-bootstrap.js',
+      import.meta.resolve('waffle/testing/page-runner/framework'),
+    ),
+  )
+  void readFile(path, 'utf8').then((script) => response.end(script), next)
+}
 
 export type ReportingMode = 'matrix' | 'flush' | 'errors' | 'capacity' | 'malformed'
 export type ReportingState = {
