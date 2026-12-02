@@ -134,7 +134,7 @@ describe.each(['main', 'worker'] as const)('%s packaged native selection', (mode
     await eventually(() => terminal.submittedFrame?.selection !== undefined)
     await page.screenshot({
       element: terminal.element!,
-      path: `packaged-${mode}-pointer-selection.png`,
+      path: `.artifacts/packaged-${mode}-pointer-selection.png`,
     })
     expect(await terminal.selectionCoordinates()).toBeDefined()
     expect((await terminal.readLines(0, await terminal.lineCount()))[0]?.text).toContain(
@@ -213,7 +213,7 @@ it.each(['main', 'worker'] as const)(
     expect(copied).toBe('activated')
     await page.screenshot({
       element: terminal.element!,
-      path: `packaged-${mode}-selection-copy.png`,
+      path: `.artifacts/packaged-${mode}-selection-copy.png`,
     })
   },
   15000,
