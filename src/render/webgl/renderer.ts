@@ -2,10 +2,11 @@ import type { RowBidiMapper } from '../../bidi/row.js'
 import { loadBidiMapper } from '../../bidi/loader.js'
 import { createGhosttyError } from '../../core/error.js'
 import {
+  addOverlayRows,
   captureGpuFrame,
   collectRowsToRebuild,
-  createConfiguredZigFrameBuilder,
   cursorEquals,
+  replaceZigFrameBuilder,
   synchronizeCursorBlink,
 } from '../shared/gpu-frame.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
@@ -29,7 +30,6 @@ import {
   fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
-  safeRendererInteger,
 } from '../shared/config.js'
 import { renderCursorState, type InactiveCursorStyle, ligatureCursor } from '../shared/cursor.js'
 import type { CanonicalRendererTheme, RendererTheme } from '../shared/instances/types.js'
@@ -244,12 +244,7 @@ export class WebGlTerminalRenderer {
   }
 
   refreshRows(startRow: number, endRow: number): void {
-    const start = safeRendererInteger('startRow', startRow)
-    const end = safeRendererInteger('endRow', endRow)
-    if (start > end) throw new RangeError('startRow must not exceed endRow')
-    if (end >= this.grid.rows)
-      throw new RangeError('endRow must be less than the renderer row count')
-    for (let row = start; row <= end; row += 1) this.overlayRows.add(row)
+    addOverlayRows(this.overlayRows, this.grid.rows, startRow, endRow)
     this.schedule()
   }
 
@@ -471,8 +466,8 @@ export class WebGlTerminalRenderer {
     let builder = this.zigBuilder
     if (!builder || builder.columns !== this.grid.columns || builder.rows !== this.grid.rows) {
       this.zigBuilder = undefined
-      builder?.dispose()
-      builder = createConfiguredZigFrameBuilder(
+      builder = replaceZigFrameBuilder(
+        builder,
         this.renderState,
         this.renderState.createFrameBuilder,
         this.grid,

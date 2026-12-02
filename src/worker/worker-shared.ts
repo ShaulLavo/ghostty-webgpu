@@ -19,7 +19,7 @@ interface WorkerClockScope {
   clearTimeout(handle: number): void
 }
 
-export function workerClock(scope: WorkerClockScope): RenderSchedulerClock {
+function workerClock(scope: WorkerClockScope): RenderSchedulerClock {
   return {
     requestFrame: (callback) => scope.requestAnimationFrame(callback),
     cancelFrame: (handle) => scope.cancelAnimationFrame(handle),

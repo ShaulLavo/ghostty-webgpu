@@ -220,7 +220,7 @@ function writeBidiRow(
   }
 }
 
-export function paintedBidiCursor(
+function paintedBidiCursor(
   mapper: RowBidiMapper | undefined,
   source: { readRows(options: { rows: ReadonlySet<number> }): readonly RenderRow[] },
   cursor: CursorState | undefined,

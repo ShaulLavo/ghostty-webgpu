@@ -5,7 +5,7 @@ import { PNG } from 'pngjs'
 export const smokeViewport = Object.freeze({ width: 320, height: 440 })
 const grid = Object.freeze({ left: 16, top: 16, cell: 24, columns: 8, rows: 8 })
 
-export class PresentationSmokeError extends Error {
+class PresentationSmokeError extends Error {
   constructor(code, evidence) {
     super(code)
     this.name = 'PresentationSmokeError'

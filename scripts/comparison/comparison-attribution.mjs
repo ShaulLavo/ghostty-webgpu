@@ -363,7 +363,7 @@ export function validateArtifact(artifact) {
   }
 }
 
-export async function analyze(directory) {
+async function analyze(directory) {
   const contents = await readFile(join(directory, 'comparison.json'))
   const artifact = JSON.parse(contents)
   const fileHashes = { 'comparison.json': sha256(contents) }

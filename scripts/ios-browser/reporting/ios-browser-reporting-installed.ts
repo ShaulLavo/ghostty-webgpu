@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { once } from 'node:events'
-import { readFile, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, type Page, type Frame, type BrowserContext, type Route } from 'playwright'
@@ -13,6 +12,7 @@ import { attachedGhosttyProvider, ghosttyFrameworkPlugin } from '../ios-browser.
 import { reportingSyntheticNames, reportingFullName } from '../../ios-browser-reporting-manifest.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { runFrameworkNode, joinFrameworkExecution } from '../ios-browser-node.ts'
+import { realmAsset } from './ios-browser-reporting-controller.ts'
 
 type Mode = 'matrix' | 'errors' | 'flush' | 'capacity' | 'malformed'
 function modeFromArguments(): Mode {
@@ -301,30 +301,6 @@ function ownedPlugin(): Plugin {
     },
   }
 }
-function realmAsset(
-  request: IncomingMessage,
-  response: ServerResponse,
-  next: (error?: unknown) => void,
-): void {
-  if (request.url === '/__ghostty_reporting_realm.html') {
-    response.setHeader('Content-Type', 'text/html')
-    response.end('<!doctype html><html><head></head><body></body></html>')
-    return
-  }
-  if (request.url !== '/__ghostty_reporting_bootstrap.js') {
-    next()
-    return
-  }
-  response.setHeader('Content-Type', 'application/javascript')
-  const path = fileURLToPath(
-    new URL(
-      './framework-bootstrap.js',
-      import.meta.resolve('waffle/testing/page-runner/framework'),
-    ),
-  )
-  void readFile(path, 'utf8').then((script) => response.end(script), next)
-}
-
 function installTrace(): void {
   Reflect.set(globalThis, '__reportingBodies', [])
   Reflect.set(globalThis, '__reportingHooks', [])

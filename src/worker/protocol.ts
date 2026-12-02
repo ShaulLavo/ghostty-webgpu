@@ -49,7 +49,7 @@ export interface WorkerState {
   readonly backend?: 'webgpu' | 'webgl2'
 }
 /** Wire state: the appearance travels only when its identity changed since the last message. */
-export type WorkerStateUpdate = Omit<WorkerState, 'appearance'> & {
+type WorkerStateUpdate = Omit<WorkerState, 'appearance'> & {
   readonly appearance?: TerminalAppearance
 }
 export interface WorkerSubmission extends WorkerWatermarks {

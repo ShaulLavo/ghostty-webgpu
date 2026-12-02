@@ -3,11 +3,37 @@ import type { RowBidiMapper } from '../../bidi/row.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { RenderCursorSnapshot, RenderRow } from '../../core/types.js'
 import type { ZigFrameBuilder } from '../../core/zig-frame.js'
+import { safeRendererInteger } from './config.js'
 import { renderCursorState, type InactiveCursorStyle } from './cursor.js'
 import type { FrameObserver, PreparedFrame } from './frame-observer.js'
 import type { LigatureFinder } from './ligatures/finder.js'
 import type { RenderScheduler } from './scheduler.js'
 import type { RendererGridSize, RenderStateSource } from './types.js'
+
+export function addOverlayRows(
+  overlayRows: Set<number>,
+  rowCount: number,
+  startRow: number,
+  endRow: number,
+): void {
+  const start = safeRendererInteger('startRow', startRow)
+  const end = safeRendererInteger('endRow', endRow)
+  if (start > end) throw new RangeError('startRow must not exceed endRow')
+  if (end >= rowCount) throw new RangeError('endRow must be less than the renderer row count')
+  for (let row = start; row <= end; row += 1) overlayRows.add(row)
+}
+
+export function replaceZigFrameBuilder(
+  previous: ZigFrameBuilder | undefined,
+  renderState: RenderStateSource,
+  createFrameBuilder: NonNullable<RenderStateSource['createFrameBuilder']>,
+  grid: RendererGridSize,
+  ligatures: LigatureFinder | undefined,
+  bidi: RowBidiMapper | undefined,
+): ZigFrameBuilder {
+  previous?.dispose()
+  return createConfiguredZigFrameBuilder(renderState, createFrameBuilder, grid, ligatures, bidi)
+}
 
 export function cursorEquals(left: RenderCursorSnapshot, right: RenderCursorSnapshot): boolean {
   if (left.blinking !== right.blinking) return false
@@ -89,7 +115,7 @@ export function captureGpuFrame(
   )
 }
 
-export function createConfiguredZigFrameBuilder(
+function createConfiguredZigFrameBuilder(
   renderState: RenderStateSource,
   createFrameBuilder: NonNullable<RenderStateSource['createFrameBuilder']>,
   grid: RendererGridSize,

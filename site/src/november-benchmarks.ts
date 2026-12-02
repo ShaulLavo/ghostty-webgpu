@@ -3,7 +3,7 @@ import results from '../../docs/benchmarks/2026-11-24/results.json'
 type CellValue = number | string
 type Host = 'pc' | 'mac'
 type Metric = 'cpu' | 'energy'
-export type Verdict = 'win' | 'even' | 'loss'
+type Verdict = 'win' | 'even' | 'loss'
 
 interface RawSpeedRow {
   readonly workload: string
@@ -33,7 +33,7 @@ interface Pick {
   readonly value: number
 }
 
-export interface StandingSummary {
+interface StandingSummary {
   readonly wins: number
   readonly even: number
   readonly losses: number
@@ -41,7 +41,7 @@ export interface StandingSummary {
   readonly median: number
 }
 
-export interface FiveWayRow {
+interface FiveWayRow {
   readonly workload: string
   readonly label: string
   readonly terminals: number
@@ -57,7 +57,7 @@ export interface FiveWayRow {
   readonly verdict: Verdict
 }
 
-export interface BundleLoadRow {
+interface BundleLoadRow {
   readonly app: string
   readonly label: string
   readonly ours: boolean
@@ -69,7 +69,7 @@ export interface BundleLoadRow {
   readonly macFast4g: number
 }
 
-export interface FiveWayTab {
+interface FiveWayTab {
   readonly kind: 'five-way'
   readonly id: string
   readonly label: string
@@ -80,7 +80,7 @@ export interface FiveWayTab {
   readonly rows: readonly FiveWayRow[]
 }
 
-export interface BundleTab {
+interface BundleTab {
   readonly kind: 'bundle'
   readonly id: 'bundle'
   readonly label: string

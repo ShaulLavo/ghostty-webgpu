@@ -15,7 +15,6 @@ export {
   displayedRows,
   capturedSubmission,
   captureSubmission,
-  type DisplayedRows,
   captureRenderAcknowledgement,
   observeDisplayedFrame,
   retainDisplayedFrame,

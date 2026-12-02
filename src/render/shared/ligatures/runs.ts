@@ -2,7 +2,7 @@ import type { RenderCell } from '../../../core/types.js'
 import type { LigatureFinder, LigatureRange } from './finder.js'
 
 // Native Ghostty and Rio keep these pairs apart: one narrow glyph would damage the cell grid.
-export function latinPairBreak(previous: number, next: number): boolean {
+function latinPairBreak(previous: number, next: number): boolean {
   if (previous === 0x66) return next === 0x69 || next === 0x6c
   return previous === 0x73 && next === 0x74
 }

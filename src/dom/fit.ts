@@ -18,7 +18,7 @@ import {
   type TerminalElementPaddingInput,
 } from './elements.js'
 
-export { calculateTerminalFittedFont, fittedFontEquals, gridEquals, paddingEquals }
+export { calculateTerminalFittedFont, fittedFontEquals, gridEquals }
 export type { TerminalFitFont, TerminalFitGrid, TerminalFontMeasurement }
 
 export interface TerminalFitResult {

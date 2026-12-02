@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "fingerprints": {
+    "642c4e62f8cfc398": 1
+  },
+  "reasons": {
+    "642c4e62f8cfc398": "RowTerminalRenderer and WebGpuTerminalRenderer both implement the same small cursor/focus setter interface methods; extracting an inheritance layer for 5 trivial delegations is not worth the indirection."
+  }
+}

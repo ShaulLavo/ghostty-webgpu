@@ -117,8 +117,19 @@ export function submittedFrame(
     rowPatches.push(owned)
     return owned
   })
-  const viewport = input.snapshot.cursor.viewport
   return Object.freeze({
+    ...freezeFrameHeader(previous, input),
+    rows: Object.freeze(rows),
+    rowPatches: Object.freeze(rowPatches),
+  })
+}
+
+function freezeFrameHeader(
+  previous: TerminalSubmittedSnapshot | undefined,
+  input: TerminalSubmission,
+) {
+  const viewport = input.snapshot.cursor.viewport
+  return {
     frame: (previous?.frame ?? 0) + 1,
     nativeRevision: input.nativeRevision,
     snapshotVersion: input.snapshotVersion,
@@ -142,9 +153,7 @@ export function submittedFrame(
         })
       : undefined,
     scrollbar: Object.freeze({ ...input.scrollbar }),
-    rows: Object.freeze(rows),
-    rowPatches: Object.freeze(rowPatches),
-  })
+  }
 }
 
 function retainedSubmittedFrame(
@@ -171,31 +180,8 @@ function retainedSubmittedFrame(
     rowPatches = Object.freeze(patches)
   }
   if (!input.previousTextRows) materialize()
-  const viewport = input.snapshot.cursor.viewport
   return Object.freeze({
-    frame: (previous?.frame ?? 0) + 1,
-    nativeRevision: input.nativeRevision,
-    snapshotVersion: input.snapshotVersion,
-    layout: input.layout,
-    grid: Object.freeze({ ...input.grid }),
-    font: input.font,
-    padding: Object.freeze({ ...input.padding }),
-    theme: input.theme,
-    cursor: Object.freeze({
-      ...input.snapshot.cursor,
-      viewport: viewport ? Object.freeze({ ...viewport }) : undefined,
-    }),
-    paintedCursor: input.snapshot.paintedCursor
-      ? Object.freeze({ ...input.snapshot.paintedCursor })
-      : undefined,
-    selection: input.selection
-      ? Object.freeze({
-          ...input.selection,
-          start: Object.freeze({ ...input.selection.start }),
-          end: Object.freeze({ ...input.selection.end }),
-        })
-      : undefined,
-    scrollbar: Object.freeze({ ...input.scrollbar }),
+    ...freezeFrameHeader(previous, input),
     get rows() {
       materialize()
       return rows!

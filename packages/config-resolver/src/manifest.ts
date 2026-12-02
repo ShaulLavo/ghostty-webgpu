@@ -3,9 +3,9 @@ import { constants, type Stats } from 'node:fs'
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isDeepStrictEqual } from 'node:util'
 
 import { canonicalObjectBytes } from './canonicalize.js'
+import { exactKeys as assertExactKeys, objectValue as assertObjectValue } from './schema.js'
 import {
   NATIVE_RESOLVER_TARGETS,
   normalizeVersion,
@@ -357,16 +357,11 @@ function relativePathValue(value: unknown, label: string): void {
 }
 
 function objectValue(value: unknown, label: string): JsonObject {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${label} is not an object`)
-  const prototype = Object.getPrototypeOf(value)
-  if (prototype !== Object.prototype && prototype !== null) fail(`${label} is not a JSON object`)
-  return value as JsonObject
+  return assertObjectValue(value, label, fail)
 }
 
 function exactKeys(value: JsonObject, expected: readonly string[], label: string): void {
-  const actual = Object.keys(value).sort()
-  const sortedExpected = expected.toSorted()
-  if (!isDeepStrictEqual(actual, sortedExpected)) fail(`${label} keys do not match`)
+  assertExactKeys(value, expected, label, fail)
 }
 
 function integerValue(value: unknown, minimum: number, maximum: number, label: string): void {
