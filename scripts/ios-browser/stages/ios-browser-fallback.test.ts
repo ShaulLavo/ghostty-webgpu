@@ -1,33 +1,26 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { test, vi } from 'vitest'
-import { nativeUsage, parseNativeArguments } from '../ios-browser-options.ts'
+import { test } from 'vitest'
 import { verifyNativeSource } from '../ios-browser-source.ts'
 import { nativeStage } from '../ios-browser-stages.ts'
 import { verifyNativeStage } from '../ios-browser-verify.ts'
 import { resultFixture, receiptFixture } from '../../fixtures/ios-browser/result-fixture.ts'
-
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
-})
+import {
+  parseStageRun,
+  replaceEach,
+  assertSourceChangesRejected,
+  assertCasesRejected,
+  caseOmissions,
+  caseTamperings,
+  assertListedInHelp,
+} from '../../fixtures/ios-browser/stage-contract.ts'
 
 const stage = 'managed-fallback'
 const selected = nativeStage(stage)
 
 test('managed fallback selects the complete context-loss original and both termination rows', async () => {
-  const request = parseNativeArguments([
-    '--stage',
-    stage,
-    '--udid',
-    '00000000-0000-0000-0000-000000000000',
-    '--result',
-    '/not-executed/managed-fallback.json',
-  ])
-  assert.equal(request.kind, 'run')
-  if (request.kind !== 'run') throw new Error('Expected an explicit run request')
-  assert.equal(request.options.stage, stage)
+  parseStageRun(stage)
   assert.equal(
     selected.file,
     fileURLToPath(new URL('../../../src/render/tests/fallback.browser.test.ts', import.meta.url)),
@@ -69,37 +62,19 @@ test('fallback source identity preserves native attachment, browser loss, paint,
     ['for (const renderer of renderers) renderer.dispose()', 'renderers.clear()'],
     ['for (const canvas of canvases) canvas.remove()', 'canvases.clear()'],
   ]
-  for (const [before, after] of replacements) {
-    const changed = source.replace(before, after)
-    assert.notEqual(changed, source, before)
-    vi.mocked(readFile).mockResolvedValueOnce(Buffer.from(changed))
-    await assert.rejects(verifyNativeSource(stage), /Native manifest source changed/)
-  }
-  await verifyNativeSource(stage)
+  await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })
 
 test('fallback saved-result validation rejects omitted branches, duplicate cases and changed options', () => {
   const result = resultFixture(stage)
-  verifyNativeStage(stage, result, receiptFixture)
-  const missing: readonly unknown[] = Array.from(result.cases, (_row, index) =>
-    result.cases.filter((_item, at) => at !== index),
+  assertCasesRejected(
+    stage,
+    result,
+    caseOmissions(result.cases).concat(caseTamperings(result.cases)),
   )
-  const altered = [
-    result.cases.concat(result.cases.slice(0, 1)),
-    result.cases.map((row) => ({ ...row, expected: { ...row.expected, timeoutMs: 20000 } })),
-    result.cases.map((row) => ({ ...row, outcome: { ...row.outcome, retryCount: 1 } })),
-  ]
-  for (const cases of missing.concat(altered))
-    assert.throws(() => verifyNativeStage(stage, { ...result, cases }, receiptFixture))
   assert.throws(() => verifyNativeStage(stage, resultFixture('ui-declarations'), receiptFixture))
 })
 
 test('fallback appears in launcher and saved-result verifier help', async () => {
-  const verifier = await readFile(new URL('../ios-browser-verify.ts', import.meta.url), 'utf8')
-  const usage = verifier.match(
-    /Usage: node scripts\/ios-browser\/ios-browser-verify\.ts ([^ ]+) /,
-  )?.[1]
-  assert(usage)
-  assert.equal(usage, nativeUsage.split('--stage ')[1]?.split(' --udid')[0])
-  assert(usage.split('|').includes(stage))
+  await assertListedInHelp(stage)
 })
