@@ -47,16 +47,11 @@ import type { CommittedPointerLayout } from '../pointer.js'
 import { createTerminalScrollbar, type TerminalScrollbarClock } from '../scrollbar.js'
 import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuTerminalOptions } from '../types.js'
+import { deferred } from '../../tests/deferred.js'
 
 const decoder = new TextDecoder()
 const escape = '\u001b'
 const cleanups: Array<() => void> = []
-
-interface Deferred<T> {
-  readonly promise: Promise<T>
-  reject(cause: unknown): void
-  resolve(value: T): void
-}
 
 interface LinkHarness {
   readonly canvas: HTMLCanvasElement
@@ -174,16 +169,6 @@ afterEach(() => {
 afterAll(() => {
   runtime.dispose()
 })
-
-function deferred<T>(): Deferred<T> {
-  let rejectValue: (cause: unknown) => void = () => {}
-  let resolveValue: (value: T) => void = () => {}
-  const promise = new Promise<T>((resolve, reject) => {
-    rejectValue = reject
-    resolveValue = resolve
-  })
-  return { promise, reject: rejectValue, resolve: resolveValue }
-}
 
 async function createSession<TEvent = Event>(
   options: TerminalSessionOptions<TEvent> = {},

@@ -6,19 +6,12 @@ import {
   type TerminalSelectionClock,
   type TerminalSelectionProjection,
 } from '../selection.js'
+import { deferred } from '../../tests/deferred.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup()
 })
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
 
 function clock() {
   const timers = new Map<number, () => void>()
@@ -47,87 +40,81 @@ const outside: TerminalSelectionProjection = {
   viewport: { x: 3, y: 2 },
 }
 
+type NativeRelease = ReturnType<NativeSelectionHistory['selectionRelease']>
+
+// Drives the controller against real native selection history; `routeRelease` decides when the
+// native release runs. A pinned identity keeps the revision from creation so later writes go stale.
+async function nativeSelectionHarness(
+  routeRelease: (release: () => NativeRelease) => NativeRelease | Promise<NativeRelease>,
+  identity: 'pinned' | 'live' = 'pinned',
+) {
+  const session = await TerminalSession.create({ appearance: { grid: { columns: 8, rows: 3 } } })
+  cleanups.push(() => session.dispose())
+  session.write('hello')
+  const native = new NativeSelectionHistory(session, () => ({ generation: 1, layout: 1 }))
+  const pinned = { generation: 1, layout: 1, revision: session.revision }
+  let resets = 0
+  const controller = createTerminalSelectionController({
+    clock: clock(),
+    getIdentity: () => (identity === 'pinned' ? pinned : { ...pinned, revision: session.revision }),
+    session: {
+      resetSelectionGesture: () => {
+        resets++
+        native.resetSelectionGesture()
+      },
+      selectionAutoscrollTick: (input, expected) => native.selectionAutoscrollTick(input, expected),
+      selectionDrag: (input, expected) => native.selectionDrag(input, expected),
+      selectionPress: (input, expected) => native.selectionPress(input, expected),
+      selectionRelease: (input, expected) =>
+        routeRelease(() => native.selectionRelease(input, expected)),
+    },
+  })
+  cleanups.push(() => controller.dispose())
+  return {
+    session,
+    native,
+    controller,
+    get resets() {
+      return resets
+    },
+  }
+}
+
 describe('native selection delayed acknowledgements', () => {
   it.each(['main', 'delayed'] as const)(
     'resets the native gesture after a stale %s release',
     async (actor) => {
-      const session = await TerminalSession.create({
-        appearance: { grid: { columns: 8, rows: 3 } },
-      })
-      cleanups.push(() => session.dispose())
-      session.write('hello')
-      const native = new NativeSelectionHistory(session, () => ({ generation: 1, layout: 1 }))
-      const identity = { generation: 1, layout: 1, revision: session.revision }
-      let resets = 0
-      const controller = createTerminalSelectionController({
-        clock: clock(),
-        getIdentity: () => identity,
-        session: {
-          resetSelectionGesture: () => {
-            resets++
-            native.resetSelectionGesture()
-          },
-          selectionAutoscrollTick: (input, expected) =>
-            native.selectionAutoscrollTick(input, expected),
-          selectionDrag: (input, expected) => native.selectionDrag(input, expected),
-          selectionPress: (input, expected) => native.selectionPress(input, expected),
-          selectionRelease: (input, expected) =>
-            actor === 'main'
-              ? native.selectionRelease(input, expected)
-              : Promise.resolve().then(() => native.selectionRelease(input, expected)),
-        },
-      })
-      cleanups.push(() => controller.dispose())
+      const harness = await nativeSelectionHarness((release) =>
+        actor === 'main' ? release() : Promise.resolve().then(release),
+      )
+      const { session, controller } = harness
       await controller.press(projection)
       session.write('changed')
       await expect(async () => controller.release(projection)).rejects.toThrow('identity changed')
       expect(controller.active).toBe(false)
-      expect(resets).toBe(1)
+      expect(harness.resets).toBe(1)
     },
   )
 
   it.each(['cancel', 'dispose'] as const)(
     'resets the native gesture when %s interrupts a pending release',
     async (interrupt) => {
-      const session = await TerminalSession.create({
-        appearance: { grid: { columns: 8, rows: 3 } },
-      })
-      cleanups.push(() => session.dispose())
-      session.write('hello')
-      const native = new NativeSelectionHistory(session, () => ({ generation: 1, layout: 1 }))
-      const identity = { generation: 1, layout: 1, revision: session.revision }
       const gate = deferred<void>()
-      let resets = 0
-      const controller = createTerminalSelectionController({
-        clock: clock(),
-        getIdentity: () => identity,
-        session: {
-          resetSelectionGesture: () => {
-            resets++
-            native.resetSelectionGesture()
-          },
-          selectionAutoscrollTick: (input, expected) =>
-            native.selectionAutoscrollTick(input, expected),
-          selectionDrag: (input, expected) => native.selectionDrag(input, expected),
-          selectionPress: (input, expected) => native.selectionPress(input, expected),
-          selectionRelease: (input, expected) =>
-            gate.promise.then(() => native.selectionRelease(input, expected)),
-        },
-      })
-      cleanups.push(() => controller.dispose())
+      const harness = await nativeSelectionHarness((release) => gate.promise.then(release))
+      const { session, native, controller } = harness
       await controller.press(projection)
       session.write('changed')
       const pending = controller.release(projection)
       const rejection = expect(pending).rejects.toThrow('identity changed')
       expect(controller.active).toBe(false)
       controller[interrupt]()
-      const resetsAtInterruption = resets
+      const resetsAtInterruption = harness.resets
       controller[interrupt]()
       gate.resolve()
       await rejection
       const afterCancelDrag = native.selectionDrag({ ...outside, rectangle: false })
       expect(resetsAtInterruption).toBe(1)
-      expect(resets).toBe(1)
+      expect(harness.resets).toBe(1)
       expect(afterCancelDrag.selectionInstalled).toBe(false)
       expect(controller.active).toBe(false)
     },
@@ -136,31 +123,9 @@ describe('native selection delayed acknowledgements', () => {
   it.each(['release', 'cancel'] as const)(
     'keeps a newer native gesture after %s when an older release rejects',
     async (previous) => {
-      const session = await TerminalSession.create({
-        appearance: { grid: { columns: 8, rows: 3 } },
-      })
-      cleanups.push(() => session.dispose())
-      session.write('hello')
-      const native = new NativeSelectionHistory(session, () => ({ generation: 1, layout: 1 }))
       const gate = deferred<void>()
-      let resets = 0
-      const controller = createTerminalSelectionController({
-        clock: clock(),
-        getIdentity: () => ({ generation: 1, layout: 1, revision: session.revision }),
-        session: {
-          resetSelectionGesture: () => {
-            resets++
-            native.resetSelectionGesture()
-          },
-          selectionAutoscrollTick: (input, expected) =>
-            native.selectionAutoscrollTick(input, expected),
-          selectionDrag: (input, expected) => native.selectionDrag(input, expected),
-          selectionPress: (input, expected) => native.selectionPress(input, expected),
-          selectionRelease: (input, expected) =>
-            gate.promise.then(() => native.selectionRelease(input, expected)),
-        },
-      })
-      cleanups.push(() => controller.dispose())
+      const harness = await nativeSelectionHarness((release) => gate.promise.then(release), 'live')
+      const { session, controller } = harness
       await controller.press(projection)
       const pending = controller.release(projection)
       const rejection = expect(pending).rejects.toThrow('identity changed')
@@ -170,7 +135,7 @@ describe('native selection delayed acknowledgements', () => {
       gate.resolve()
       await rejection
       expect(controller.active).toBe(true)
-      expect(resets).toBe(previous === 'cancel' ? 1 : 0)
+      expect(harness.resets).toBe(previous === 'cancel' ? 1 : 0)
       const update = await controller.drag(outside, { captured: true, rectangle: false })
       expect(update?.selectionInstalled).toBe(true)
     },

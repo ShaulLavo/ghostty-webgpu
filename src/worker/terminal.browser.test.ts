@@ -1478,23 +1478,29 @@ it('owns explicit font bytes and selects supported WebGL when auto has no WebGPU
   expect(Array.from(document.fonts).some((face) => face.family === byteFamily)).toBe(false)
 })
 
-it('forwards release after a pending press when host input becomes disabled', async () => {
-  let disabled = false
+// Worker WebGL terminal in kitty keyboard mode 11 whose host input can be disabled mid-gesture.
+async function kittyTerminalWithInputGate() {
+  const input = { disabled: false }
   await requireWorkerWebGl()
   const terminal = await WorkerTerminal.create({
     backend: 'webgl',
     fonts: [{ family, source: { url: fontUrl } }],
-    inputHooks: { inputDisabled: () => disabled },
+    inputHooks: { inputDisabled: () => input.disabled },
   })
   active.push(terminal)
   await terminal.open(container())
   await terminal.write('\x1b[>11u')
   const output: string[] = []
   terminal.onData(({ bytes: data }) => output.push(new TextDecoder().decode(data)))
+  return { terminal, input, output }
+}
+
+it('forwards release after a pending press when host input becomes disabled', async () => {
+  const { terminal, input, output } = await kittyTerminalWithInputGate()
   terminal.textarea!.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }),
   )
-  disabled = true
+  input.disabled = true
   terminal.textarea!.dispatchEvent(
     new KeyboardEvent('keyup', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }),
   )
@@ -1623,18 +1629,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review correction parity
 it.each(['pending', 'current', 'older'] as const)(
   'review correction preserves release ownership with %s key ACKs',
   async (ack) => {
-    let disabled = false
-    await requireWorkerWebGl()
-    const terminal = await WorkerTerminal.create({
-      backend: 'webgl',
-      fonts: [{ family, source: { url: fontUrl } }],
-      inputHooks: { inputDisabled: () => disabled },
-    })
-    active.push(terminal)
-    await terminal.open(container())
-    await terminal.write('\x1b[>11u')
-    const output: string[] = []
-    terminal.onData(({ bytes: data }) => output.push(new TextDecoder().decode(data)))
+    const { terminal, input, output } = await kittyTerminalWithInputGate()
     const send = (type: 'keydown' | 'keyup') =>
       terminal.textarea!.dispatchEvent(
         new KeyboardEvent(type, { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }),
@@ -1642,7 +1637,7 @@ it.each(['pending', 'current', 'older'] as const)(
     if (ack !== 'older') {
       send('keydown')
       if (ack === 'current') await terminal.readLines(0, 1)
-      disabled = true
+      input.disabled = true
       send('keyup')
       await terminal.readLines(0, 1)
       expect(output).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
@@ -1672,7 +1667,7 @@ it.each(['pending', 'current', 'older'] as const)(
       })
       await firstFence
       await olderAck
-      disabled = true
+      input.disabled = true
       send('keyup')
       channel.port1.postMessage({
         ...identity,

@@ -14,6 +14,7 @@ import { GhosttyTerminal, Terminal as MainTerminal } from '../../../dist/index.j
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
+import { deferred } from '../../tests/deferred.js'
 
 const family = 'PackagedLinksTest'
 const fontUrl = testFontUrl
@@ -72,6 +73,28 @@ async function open(
   roots.push(root)
   await terminal.open(root)
   return { root, terminal }
+}
+
+// Registers a provider whose row-0 link resolves only after `gate` opens.
+function gatedRowZeroLink(terminal: TerminalApi) {
+  const gate = deferred<void>()
+  const state = { gate, started: false, activations: 0 }
+  terminal.registerLinkProvider({
+    provideLinks: async (_line, row) => {
+      if (row !== 0) return []
+      state.started = true
+      await gate.promise
+      return [
+        {
+          range: { start: 0, end: 9 },
+          activate: () => {
+            state.activations += 1
+          },
+        },
+      ]
+    },
+  })
+  return state
 }
 
 describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
@@ -257,14 +280,6 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     expect(provideLinks).toHaveBeenCalledExactlyOnceWith(expect.any(Object), 0, undefined)
   }, 20_000)
 })
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
-    resolve = complete
-  })
-  return { promise, resolve }
-}
 
 function move(terminal: TerminalApi, column = 0) {
   const canvas = terminal.canvas!
@@ -964,32 +979,15 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
 
   it('keeps a pending provider click current while hover moves', async () => {
     const { root, terminal } = await open(mode, () => {})
-    const gate = deferred<void>()
-    let started = false
-    let activations = 0
-    terminal.registerLinkProvider({
-      provideLinks: async (_line, row) => {
-        if (row !== 0) return []
-        started = true
-        await gate.promise
-        return [
-          {
-            range: { start: 0, end: 9 },
-            activate: () => {
-              activations += 1
-            },
-          },
-        ]
-      },
-    })
+    const provider = gatedRowZeroLink(terminal)
     await preparePointerLink(root, terminal, 'Host label')
     const changed = await heldLinkClick(root, terminal, async () => {
-      await expect.poll(() => started).toBe(true)
+      await expect.poll(() => provider.started).toBe(true)
       move(terminal, 5)
-      gate.resolve()
+      provider.gate.resolve()
     })
     expect(changed).toBe(true)
-    await expect.poll(() => activations).toBe(1)
+    await expect.poll(() => provider.activations).toBe(1)
   }, 20_000)
 
   it.each(['blur', 'dispose'] as const)(
@@ -1036,30 +1034,13 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
 
   it('keeps a released provider click when the pointer leaves', async () => {
     const { root, terminal } = await open(mode, () => {})
-    const gate = deferred<void>()
-    let started = false
-    let activations = 0
-    terminal.registerLinkProvider({
-      provideLinks: async (_line, row) => {
-        if (row !== 0) return []
-        started = true
-        await gate.promise
-        return [
-          {
-            range: { start: 0, end: 9 },
-            activate: () => {
-              activations += 1
-            },
-          },
-        ]
-      },
-    })
+    const provider = gatedRowZeroLink(terminal)
     await preparePointerLink(root, terminal, 'Host label')
     await clickLink(terminal)
-    await expect.poll(() => started).toBe(true)
+    await expect.poll(() => provider.started).toBe(true)
     terminal.canvas!.dispatchEvent(new PointerEvent('pointerleave'))
-    gate.resolve()
-    await expect.poll(() => activations).toBe(1)
+    provider.gate.resolve()
+    await expect.poll(() => provider.activations).toBe(1)
     await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
   }, 20_000)
 

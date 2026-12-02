@@ -21,6 +21,7 @@ import { TerminalSession } from '../../term/session.js'
 import { createDomLinkController, type DomLinkSession } from '../links.js'
 import type { CommittedPointerLayout } from '../pointer.js'
 import { Terminal } from '../terminal.js'
+import { deferred } from '../../tests/deferred.js'
 
 let runtime: GhosttyRuntime
 const cleanups: Array<() => void> = []
@@ -34,14 +35,6 @@ afterEach(() => {
 })
 
 afterAll(() => runtime.dispose())
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
-    resolve = complete
-  })
-  return { promise, resolve }
-}
 
 function localLinks(
   session: TerminalSession<Event>,

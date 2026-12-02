@@ -1,28 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { parseSync } from 'oxc-parser'
 import { expect, it } from 'vitest'
+import { distDir, staticImportClosure } from '../tests/dist-graph.js'
 
-const distDir = fileURLToPath(new URL('../../dist/', import.meta.url))
 const workerDir = resolve(distDir, 'worker')
 
 function staticClosure(entry: string): string[] {
-  const pending = new Set([resolve(workerDir, entry)])
-  for (const file of pending) {
-    const source = readFileSync(file, 'utf8')
-    const { errors, module } = parseSync(file, source)
-    expect(errors, file).toEqual([])
-    const imports = module.staticImports.map(({ moduleRequest }) => moduleRequest.value)
-    const reexports = module.staticExports.flatMap(({ entries }) =>
-      entries.map(({ moduleRequest }) => moduleRequest?.value),
-    )
-    for (const specifier of reexports.concat(imports)) {
-      if (!specifier?.startsWith('.')) continue
-      pending.add(resolve(dirname(file), specifier))
-    }
-  }
-  return Array.from(pending)
+  return staticImportClosure(resolve(workerDir, entry))
 }
 
 function dynamicChunkFiles(entry: string): string[] {
