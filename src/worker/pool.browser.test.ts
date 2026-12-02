@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
 import { requireWebGpu } from '../render/tests/webgpu-capability.js'
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../tests/fonts.js'
 import { Terminal, TerminalWorkerPool } from '../../dist/worker/index.js'
 import type { TerminalOutputReady } from './protocol.js'
+import { fillShare } from '../render/tests/fill-share.js'
 
 const family = 'PooledWorkerTest'
 const active: Terminal[] = []
@@ -137,23 +137,6 @@ describe.each(['webgl', 'webgpu'] as const)('%s pooled workers', (backend) => {
     await eventually(shown(terminal, 'fresh worker'))
   })
 })
-
-async function fillShare(element: Element, rgb: readonly number[]): Promise<number> {
-  const image = new Image()
-  image.src = `data:image/png;base64,${await page.screenshot({ element, save: false, scale: 'css' })}`
-  await image.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
-  const context = canvas.getContext('2d')!
-  context.drawImage(image, 0, 0)
-  const data = context.getImageData(0, 0, canvas.width, canvas.height).data
-  let matching = 0
-  for (let offset = 0; offset < data.length; offset += 4) {
-    if (rgb.every((value, channel) => Math.abs(data[offset + channel]! - value) <= 4)) matching++
-  }
-  return matching / (data.length / 4)
-}
 
 describe.each(['webgl', 'webgpu'] as const)('%s pooled worker pixels', (backend) => {
   it('composites every terminal sharing a worker after each write', async () => {

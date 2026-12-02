@@ -1,10 +1,10 @@
 import { afterEach, expect, it } from 'vitest'
-import { page } from 'vitest/browser'
 import { Terminal } from '../../../dist/index.js'
 import { WebGpuTerminalRenderer } from '../../../dist/render/webgpu/renderer.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { requireWebGpu } from './webgpu-capability.js'
+import { fillShare } from './fill-share.js'
 
 const family = 'OversizedCanvasTest'
 const assets = {
@@ -36,23 +36,6 @@ async function open(columns: number, width: number): Promise<TerminalApi> {
   roots.push(root)
   await terminal.open(root)
   return terminal
-}
-
-async function fillShare(element: Element, rgb: readonly number[]): Promise<number> {
-  const image = new Image()
-  image.src = `data:image/png;base64,${await page.screenshot({ element, save: false, scale: 'css' })}`
-  await image.decode()
-  const canvas = document.createElement('canvas')
-  canvas.width = image.naturalWidth
-  canvas.height = image.naturalHeight
-  const context = canvas.getContext('2d')!
-  context.drawImage(image, 0, 0)
-  const data = context.getImageData(0, 0, canvas.width, canvas.height).data
-  let matching = 0
-  for (let offset = 0; offset < data.length; offset += 4) {
-    if (rgb.every((value, channel) => Math.abs(data[offset + channel]! - value) <= 4)) matching++
-  }
-  return matching / (data.length / 4)
 }
 
 // Terminals on one device share a queue submit; one invalid canvas texture would void them all.

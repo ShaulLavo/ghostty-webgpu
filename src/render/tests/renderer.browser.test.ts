@@ -25,7 +25,9 @@ import {
   type WebGpuTerminalRendererOptions,
 } from '../shared/types.js'
 import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
+import type { GhosttyTerminal } from '../../core/terminal.js'
 import type { RenderSchedulerClock } from '../shared/scheduler.js'
+import { paintedTextRecorder } from './painted-text.js'
 
 const devices = new Set<GPUDevice>()
 const renderers = new Set<WebGpuTerminalRenderer>()
@@ -1438,20 +1440,11 @@ it.each(['onFrame', 'onRowsPainted'] as const)(
     const state = runtime.createRenderState(terminal)
     const clock = new FakeClock()
     terminal.write('\x1b[?25lfirst')
-    let write = false
-    const textByRow = new Map<number, string>()
-    const onPaint = (frame: RendererFrameSnapshot | readonly RenderRow[]) => {
-      const rows = 'rows' in frame ? frame.rows : frame
-      for (const row of rows) {
-        const text = 'text' in row ? row.text : row.cells.map((cell) => cell.text).join('')
-        textByRow.set(row.y, text.trimEnd())
-      }
-      if (!write) return
-      write = false
+    const { textByRow, arm, onPaint } = paintedTextRecorder(() => {
       terminal.write('\x1b[2;1Hsecond\x1b[1;6H')
       state.update()
       renderer.notifyWrite()
-    }
+    })
     const renderer = await createRenderer({
       canvas: new OffscreenCanvas(1, 1),
       columns: 8,
@@ -1466,7 +1459,7 @@ it.each(['onFrame', 'onRowsPainted'] as const)(
       clock.flushFrame()
       expect(textByRow.get(0)).toBe('first')
       expect(textByRow.get(1)).toBe('')
-      write = true
+      arm()
       terminal.write('\x1b[1;1Halter')
       renderer.notifyWrite()
       clock.flushFrame()
@@ -1740,7 +1733,15 @@ it.each([
   },
 )
 
-it('draws row-map changes even when cell and glyph records stay unchanged', async () => {
+// A native 24x3 renderer over three identical `steady` rows with the first frame already painted.
+async function withSteadyRows(
+  check: (fixture: {
+    terminal: GhosttyTerminal
+    renderer: WebGpuTerminalRenderer
+    clock: FakeClock
+    canvas: HTMLCanvasElement
+  }) => Promise<void>,
+): Promise<void> {
   const runtime = await GhosttyRuntime.create()
   const terminal = runtime.createTerminal({ columns: 24, rows: 3 })
   const state = runtime.createRenderState(terminal)
@@ -1757,6 +1758,18 @@ it('draws row-map changes even when cell and glyph records stay unchanged', asyn
   })
   try {
     clock.flushFrame()
+    await check({ terminal, renderer, clock, canvas })
+  } finally {
+    renderer.dispose()
+    state.dispose()
+    terminal.dispose()
+    runtime.dispose()
+    canvas.remove()
+  }
+}
+
+it('draws row-map changes even when cell and glyph records stay unchanged', async () => {
+  await withSteadyRows(async ({ terminal, renderer, clock }) => {
     terminal.write('\r\nsteady')
     renderer.notifyWrite()
     clock.flushFrame()
@@ -1767,32 +1780,11 @@ it('draws row-map changes even when cell and glyph records stay unchanged', asyn
     expect(renderer.metrics.instanceUploadOperations).toBe(before.instanceUploadOperations)
     expect(renderer.metrics.uploadedBytes).toBeGreaterThan(before.uploadedBytes)
     expect(renderer.metrics.submittedFrames).toBe(before.submittedFrames + 1)
-  } finally {
-    renderer.dispose()
-    state.dispose()
-    terminal.dispose()
-    runtime.dispose()
-    canvas.remove()
-  }
+  })
 })
 
 it('retains identical GPU records when output scrolls the viewport', async () => {
-  const runtime = await GhosttyRuntime.create()
-  const terminal = runtime.createTerminal({ columns: 24, rows: 3 })
-  const state = runtime.createRenderState(terminal)
-  const clock = new FakeClock()
-  const canvas = createCanvas()
-  terminal.write('\x1b[?25lsteady\r\nsteady\r\nsteady')
-  const renderer = await createRenderer({
-    canvas,
-    columns: 24,
-    rows: 3,
-    font: fittedFont(),
-    renderState: state,
-    schedulerClock: clock,
-  })
-  try {
-    clock.flushFrame()
+  await withSteadyRows(async ({ terminal, renderer, clock, canvas }) => {
     const beforePixels = await renderer.capturePixels()
     let uploadedBytes = renderer.metrics.uploadedBytes
     let uploadOperations = renderer.metrics.instanceUploadOperations
@@ -1833,13 +1825,7 @@ it('retains identical GPU records when output scrolls the viewport', async () =>
       path: '../../../.artifacts/webgpu-scroll-refresh.png',
       scale: 'css',
     })
-  } finally {
-    renderer.dispose()
-    state.dispose()
-    terminal.dispose()
-    runtime.dispose()
-    canvas.remove()
-  }
+  })
 })
 
 it('submits both default surfaces before callbacks can reenter a peer terminal', async () => {
@@ -2174,71 +2160,18 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
   canvases.forEach((canvas) => canvas.remove())
 })
 
-it.each([false, true])(
-  'settles peer work before an unchanged update callback, damaged=%s',
-  async (damaged) => {
-    const runtime = await GhosttyRuntime.create()
-    const terminals = [
-      runtime.createTerminal({ columns: 8, rows: 1 }),
-      runtime.createTerminal({ columns: 8, rows: 1 }),
-    ]
-    const states = terminals.map((terminal) => runtime.createRenderState(terminal))
-    const canvases = [createCanvas(), createCanvas()]
-    const text: string[] = []
-    let armed = false
-    let painted: WebGpuTerminalRenderer | undefined
-    terminals.forEach((terminal) => terminal.write('\x1b[?25lstart'))
-    const mutatePeer = () => {
-      if (!armed || !painted) return
-      armed = false
-      terminals[0]!.write('\r\x1b[2Kinner')
-      states[0]!.update()
-      painted.notifyWrite()
-    }
-    const pair = await Promise.all(
-      states.map((state, index) =>
-        createRenderer({
-          canvas: canvases[index]!,
-          columns: 8,
-          rows: 1,
-          font: fittedFont(),
-          renderState: state,
-          deviceFactory: undefined,
-          onTextFrame:
-            index === 0
-              ? (snapshot) => {
-                  text.push(snapshot.rows[0]!.text.trimEnd())
-                }
-              : undefined,
-          onFrame: index === 1 && damaged ? mutatePeer : undefined,
-          onCleanUpdate: index === 1 && !damaged ? mutatePeer : undefined,
-        }),
-      ),
-    )
-    painted = pair[0]!
-    try {
-      await expect
-        .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
-        .toBe(true)
-      text.length = 0
-      armed = true
-      terminals[0]!.write('\r\x1b[2Kouter')
-      pair[0]!.notifyWrite()
-      if (damaged) terminals[1]!.write('\rstart')
-      pair[1]!.schedule()
-      await expect.poll(() => text.length).toBe(2)
-      expect(text).toEqual(['outer', 'inner'])
-    } finally {
-      pair.forEach((renderer) => renderer.dispose())
-      states.forEach((state) => state.dispose())
-      terminals.forEach((terminal) => terminal.dispose())
-      runtime.dispose()
-      canvases.forEach((canvas) => canvas.remove())
-    }
-  },
-)
-
-it('flushes accepted peer work before an error callback mutates its native state', async () => {
+// Two 8x1 native renderers showing `start`; renderer 0 reports its text. Once armed, the
+// callbacks `peerOptions` attaches to renderer 1 rewrite terminal 0 to `inner` exactly once.
+async function withTextPeers(
+  peerOptions: (mutateFirst: () => void) => Partial<WebGpuTerminalRendererOptions>,
+  check: (peers: {
+    terminals: GhosttyTerminal[]
+    pair: WebGpuTerminalRenderer[]
+    canvases: HTMLCanvasElement[]
+    text: string[]
+    arm(): void
+  }) => Promise<void>,
+): Promise<void> {
   const runtime = await GhosttyRuntime.create()
   const terminals = [
     runtime.createTerminal({ columns: 8, rows: 1 }),
@@ -2250,6 +2183,13 @@ it('flushes accepted peer work before an error callback mutates its native state
   let armed = false
   let painted: WebGpuTerminalRenderer | undefined
   terminals.forEach((terminal) => terminal.write('\x1b[?25lstart'))
+  const mutateFirst = () => {
+    if (!armed || !painted) return
+    armed = false
+    terminals[0]!.write('\r\x1b[2Kinner')
+    states[0]!.update()
+    painted.notifyWrite()
+  }
   const pair = await Promise.all(
     states.map((state, index) =>
       createRenderer({
@@ -2265,36 +2205,17 @@ it('flushes accepted peer work before an error callback mutates its native state
                 text.push(snapshot.rows[0]!.text.trimEnd())
               }
             : undefined,
-        onError:
-          index === 1
-            ? () => {
-                if (!armed || !painted) return
-                armed = false
-                terminals[0]!.write('\r\x1b[2Kinner')
-                states[0]!.update()
-                painted.notifyWrite()
-              }
-            : undefined,
+        ...(index === 1 ? peerOptions(mutateFirst) : {}),
       }),
     ),
   )
   painted = pair[0]!
-  const context = canvases[1]!.getContext('webgpu')!
   try {
     await expect
       .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
       .toBe(true)
     text.length = 0
-    const acquire = vi.spyOn(context, 'getCurrentTexture').mockImplementationOnce(() => {
-      throw new TypeError('injected peer acquisition failure')
-    })
-    armed = true
-    terminals[0]!.write('\r\x1b[2Kouter')
-    terminals[1]!.write('\r\x1b[2Kerror')
-    pair.forEach((renderer) => renderer.notifyWrite())
-    await expect.poll(() => text.length).toBe(2)
-    expect(text).toEqual(['outer', 'inner'])
-    acquire.mockRestore()
+    await check({ terminals, pair, canvases, text, arm: () => (armed = true) })
   } finally {
     pair.forEach((renderer) => renderer.dispose())
     states.forEach((state) => state.dispose())
@@ -2302,6 +2223,43 @@ it('flushes accepted peer work before an error callback mutates its native state
     runtime.dispose()
     canvases.forEach((canvas) => canvas.remove())
   }
+}
+
+it.each([false, true])(
+  'settles peer work before an unchanged update callback, damaged=%s',
+  async (damaged) => {
+    await withTextPeers(
+      (mutateFirst) => (damaged ? { onFrame: mutateFirst } : { onCleanUpdate: mutateFirst }),
+      async ({ terminals, pair, text, arm }) => {
+        arm()
+        terminals[0]!.write('\r\x1b[2Kouter')
+        pair[0]!.notifyWrite()
+        if (damaged) terminals[1]!.write('\rstart')
+        pair[1]!.schedule()
+        await expect.poll(() => text.length).toBe(2)
+        expect(text).toEqual(['outer', 'inner'])
+      },
+    )
+  },
+)
+
+it('flushes accepted peer work before an error callback mutates its native state', async () => {
+  await withTextPeers(
+    (mutateFirst) => ({ onError: mutateFirst }),
+    async ({ terminals, pair, canvases, text, arm }) => {
+      const context = canvases[1]!.getContext('webgpu')!
+      const acquire = vi.spyOn(context, 'getCurrentTexture').mockImplementationOnce(() => {
+        throw new TypeError('injected peer acquisition failure')
+      })
+      arm()
+      terminals[0]!.write('\r\x1b[2Kouter')
+      terminals[1]!.write('\r\x1b[2Kerror')
+      pair.forEach((renderer) => renderer.notifyWrite())
+      await expect.poll(() => text.length).toBe(2)
+      expect(text).toEqual(['outer', 'inner'])
+      acquire.mockRestore()
+    },
+  )
 })
 
 it('submits an encoded surface before a reentrant font change resizes and configures its canvas', async () => {
