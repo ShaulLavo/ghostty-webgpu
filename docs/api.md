@@ -59,20 +59,28 @@ runtime.dispose()
 `serializeState()` on `GhosttyTerminal` or `TerminalSession` returns the whole terminal as bytes in
 upstream Ghostty's snapshot format. That covers both screens and their scrollback, the cursor and
 saved cursor, modes and saved modes, the scrolling region, tabstops, charsets, the per-screen Kitty
-keyboard stacks, title and working directory. Pass the bytes as `state` to `createTerminal()` or
-`TerminalSession.create()` to get an equivalent terminal. The grid defaults to the snapshot's;
-naming `columns` or `rows` resizes after the restore.
+keyboard stacks, colors, default cursor style, scrollback budgets, cell size, title and working
+directory. Pass the bytes as `state` to `createTerminal()` or `TerminalSession.create()` to get an
+equivalent terminal. Grid, colors, cursor and scrollback default to the snapshot's; options you
+name, such as `columns` or a session `theme`, override them.
 
-- Restoring replays nothing, so it never answers a query or rings the bell a second time.
-  To keep one party answering queries, create the restored view without `writePty` or drop its
-  `origin: 'reply'` data.
-- A sequence still unfinished at the cut, such as a CSI or OSC split across writes, travels in
-  the snapshot. Write the bytes that arrive after `serializeState()` to the restored terminal and
-  the sequence completes there exactly once.
+- Restoring replays nothing and changes nothing the snapshot carries, so it never answers a query,
+  sends a size report or rings the bell a second time. To keep one party answering queries, create
+  the restored view without `writePty` or drop its `origin: 'reply'` data.
+- Create the source with `serializable: true` to cut while a sequence is unfinished. It keeps up to
+  4 KiB of the pending sequence, which travels in the snapshot: write the bytes that arrive after
+  `serializeState()` to the restored terminal and the sequence completes there exactly once.
+  Without the option, or for a longer sequence, `serializeState()` throws until the parser is back
+  in ground; retry after the next write.
+- `serializeState()` also throws while a custom OSC the source subscribes to is unfinished, so its
+  `customOSC` event fires exactly once, on the source.
+- Not carried: the selection, the viewport scroll position, and the history behind
+  `workingDirectoryAt()`, which answers only the current directory after a restore.
 - The format is versioned by the wasm build. Bytes from another build or format version throw a
   `GhosttyError` instead of restoring.
 
 ```ts
+const session = await TerminalSession.create({ serializable: true })
 const state = session.serializeState()
 const view = runtime.createTerminal({ state })
 pty.onData((bytes) => {

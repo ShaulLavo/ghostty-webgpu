@@ -16,7 +16,15 @@ import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import { readSelectionText } from './native-text.js'
 import type { GhosttyRuntime } from './runtime.js'
-import { decodeTerminalState, encodeTerminalState, trackContinuation } from './terminal-state.js'
+import {
+  continuationLimitBytes,
+  decodeTerminalState,
+  encodeTerminalState,
+  pendingCustomOsc,
+  readCursorDefaults,
+  snapshotContinuation,
+  trackContinuation,
+} from './terminal-state.js'
 import {
   readWorkingDirectory,
   WorkingDirectoryHistory,
@@ -54,6 +62,15 @@ const defaultSize: TerminalSize = {
   cellWidth: 8,
   columns: 80,
   rows: 24,
+}
+
+function sameSize(first: TerminalSize, second: TerminalSize): boolean {
+  return (
+    first.columns === second.columns &&
+    first.rows === second.rows &&
+    first.cellWidth === second.cellWidth &&
+    first.cellHeight === second.cellHeight
+  )
 }
 
 function validateDimension(name: string, value: number, maximum: number): number {
@@ -224,6 +241,7 @@ export class GhosttyTerminal {
   private readonly renderHoldListeners = new Set<(held: boolean) => void>()
   private renderHoldTimer?: ReturnType<typeof setTimeout>
   private disposed = false
+  private readonly serializable: boolean
   private handleValue: number
   private sizeValue: TerminalSize
   private scrollbarLayout?: ScrollbarAbi
@@ -242,8 +260,9 @@ export class GhosttyTerminal {
     this.resources.ensureActive()
     this.effects = options.effects ?? {}
     this.sizeValue = normalizeTerminalSize(options)
+    this.serializable = options.serializable === true
     this.handleValue = options.state
-      ? decodeTerminalState(this.resources, options.state)
+      ? decodeTerminalState(this.resources, options.state, this.serializable)
       : this.createHandle()
     this.directoryHistory = new WorkingDirectoryHistory(
       this.handleValue,
@@ -252,8 +271,9 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
-      if (options.state) this.sizeValue = this.restoredSize(options)
-      else trackContinuation(this.resources, this.handleValue)
+      // A restore applies size overrides before effects exist, so it can't emit a size report.
+      if (options.state) this.adoptRestoredState(options, options.state)
+      else if (this.serializable) trackContinuation(this.resources, this.handleValue)
       this.resources.bridge.registerTerminal(
         this.handleValue,
         this.effects,
@@ -261,8 +281,8 @@ export class GhosttyTerminal {
         (held) => this.setRenderHeld(held),
         (bytes) => this.reportWorkingDirectory(readWorkingDirectory(bytes)),
       )
-      this.resize(this.sizeValue)
-      if (options.state) this.reportWorkingDirectory(readWorkingDirectory(this.nativePwd()))
+      if (options.state) this.resumeRestoredState()
+      else this.resize(this.sizeValue)
       this.resources.track(this)
     } catch (cause) {
       this.resources.bridge.unregisterTerminal(this.handleValue)
@@ -273,14 +293,40 @@ export class GhosttyTerminal {
 
   /**
    * Encodes the complete terminal state: both screens with scrollback, cursor and saved cursor,
-   * modes and saved modes, per-screen Kitty keyboard stacks, and any escape sequence still
+   * modes and saved modes, per-screen Kitty keyboard stacks, colors, and an escape sequence still
    * unfinished. Pass it as `state` to a terminal on the same wasm build to restore it; restoring
    * replays nothing, so it never answers a query again. Bytes written to this terminal after the
    * call belong after the state, and an unfinished sequence completes once, in the restored one.
+   * Throws while a sequence is unfinished unless the terminal is `serializable` and the sequence
+   * fits 4 KiB, and while a subscribed custom OSC is unfinished; retry after the next write.
    */
   serializeState(): Uint8Array {
     this.ensureActive()
-    return encodeTerminalState(this.resources, this.handleValue)
+    let state: Uint8Array
+    try {
+      state = encodeTerminalState(this.resources, this.handleValue)
+    } catch (cause) {
+      if (this.readBoolean(TerminalData.VtGround, 'VT_GROUND')) throw cause
+      throw createGhosttyError(
+        'terminal.serializeState',
+        `The parser is mid-sequence and its input is untracked; create the terminal with serializable for sequences up to ${continuationLimitBytes} bytes, or retry after the next write`,
+        cause,
+      )
+    }
+    this.assertNoPendingCustomOsc(state)
+    return state
+  }
+
+  // A restored parser would rebuild the OSC before the view subscribes, losing its observation.
+  private assertNoPendingCustomOsc(state: Uint8Array): void {
+    const subscribed = this.resources.bridge.customOscNumbers(this.handleValue)
+    if (subscribed.length === 0) return
+    const number = pendingCustomOsc(snapshotContinuation(state), subscribed)
+    if (number === undefined) return
+    throw createGhosttyError(
+      'terminal.serializeState',
+      `Subscribed OSC ${number} is unfinished; retry after the next write`,
+    )
   }
 
   get renderHeld(): boolean {
@@ -377,12 +423,36 @@ export class GhosttyTerminal {
     })
   }
 
-  private restoredSize(options: TerminalOptions): TerminalSize {
-    return normalizeTerminalSize({
-      ...options,
-      columns: options.columns ?? this.readUint16(TerminalData.Columns, 'COLUMNS'),
-      rows: options.rows ?? this.readUint16(TerminalData.Rows, 'ROWS'),
+  private adoptRestoredState(options: TerminalOptions, state: Uint8Array): void {
+    const cursor = readCursorDefaults(state)
+    this.defaultCursorStyleValue = cursor.style
+    this.defaultCursorBlinkValue = cursor.blink
+    const restored = this.restoredSize()
+    this.sizeValue = normalizeTerminalSize({
+      cellHeight: options.cellHeight ?? restored.cellHeight,
+      cellWidth: options.cellWidth ?? restored.cellWidth,
+      columns: options.columns ?? restored.columns,
+      rows: options.rows ?? restored.rows,
     })
+    if (!sameSize(restored, this.sizeValue)) this.resize(this.sizeValue)
+  }
+
+  private resumeRestoredState(): void {
+    this.reportWorkingDirectory(readWorkingDirectory(this.nativePwd()))
+    if (this.isModeEnabled(TerminalMode.SynchronizedOutput)) this.setRenderHeld(true)
+  }
+
+  private restoredSize(): TerminalSize {
+    const columns = this.readUint16(TerminalData.Columns, 'COLUMNS')
+    const rows = this.readUint16(TerminalData.Rows, 'ROWS')
+    const width = this.readUint32(TerminalData.WidthPixels, 'WIDTH_PX')
+    const height = this.readUint32(TerminalData.HeightPixels, 'HEIGHT_PX')
+    return {
+      cellHeight: Math.floor(height / rows) || defaultSize.cellHeight,
+      cellWidth: Math.floor(width / columns) || defaultSize.cellWidth,
+      columns,
+      rows,
+    }
   }
 
   private nativePwd(): Uint8Array {

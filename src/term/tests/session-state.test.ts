@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { TerminalSession } from '../session.js'
 import type { TerminalSessionOptions } from '../types.js'
 
+const decoder = new TextDecoder()
+
 const sessions: TerminalSession[] = []
 
 afterEach(() => {
@@ -47,5 +49,52 @@ describe('TerminalSession state', () => {
       'e grid narro',
       'ws',
     ])
+  })
+
+  it('keeps the restored colors, cursor defaults and scrollback budget', async () => {
+    const base = await createSession()
+    const theme = { ...base.appearance.theme, foreground: { b: 0x38, g: 0x22, r: 0x0c } }
+    const source = await createSession({
+      appearance: { cursor: { blink: true, style: 'bar' }, scrollbackLimit: 15, theme },
+    })
+    const view = await createSession({ state: source.serializeState() })
+    const replies: string[] = []
+    view.on('data', ({ bytes }) => replies.push(decoder.decode(bytes)))
+    view.write('\u001b]10;?\u0007')
+
+    expect(replies.join('')).toContain('rgb:0c0c/2222/3838')
+    expect(view.appearance.theme.foreground).toEqual(theme.foreground)
+    expect(view.appearance.cursor).toEqual({ blink: true, style: 'bar' })
+    expect(view.appearance.scrollbackLimit).toBe(source.appearance.scrollbackLimit)
+    expect(view.appearance.scrollbackLimit).not.toBeUndefined()
+  })
+
+  it('lets explicit appearance options override the restored state', async () => {
+    const source = await createSession({ appearance: { cursor: { style: 'bar' } } })
+    const view = await createSession({
+      appearance: { cursor: { style: 'underline' }, scrollbackLimit: 40 },
+      state: source.serializeState(),
+    })
+
+    expect(view.appearance.cursor.style).toBe('underline')
+    expect(view.appearance.scrollbackLimit).toBe(40)
+  })
+
+  it('delivers a custom OSC split across a snapshot attempt exactly once', async () => {
+    const source = await createSession({ serializable: true })
+    source.subscribeCustomOsc(7400)
+    const payloads: string[] = []
+    source.on('customOSC', ({ payload }) => payloads.push(decoder.decode(payload)))
+    source.write('\u001b]7400;status=bu')
+    expect(() => source.serializeState()).toThrow(/OSC 7400 is unfinished/)
+    source.write('sy\u0007')
+    const view = await createSession({ serializable: true, state: source.serializeState() })
+    view.subscribeCustomOsc(7400)
+    const restored: string[] = []
+    view.on('customOSC', ({ payload }) => restored.push(decoder.decode(payload)))
+    view.write('more')
+
+    expect(payloads).toEqual(['status=busy'])
+    expect(restored).toEqual([])
   })
 })

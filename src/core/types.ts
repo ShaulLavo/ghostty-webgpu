@@ -163,10 +163,12 @@ export interface ReadLinesOptions {
 export interface TerminalOptions {
   cellHeight?: number
   cellWidth?: number
-  /** Defaults to the restored state's grid when `state` is set. */
+  /** Size fields default to the restored state's when `state` is set. */
   columns?: number
   effects?: TerminalEffects
   rows?: number
+  /** Track up to 4 KiB of unfinished input so `serializeState()` can cut mid-sequence. */
+  serializable?: boolean
   /** Bytes from `serializeState()` on the same wasm build. Other bytes throw instead of restoring. */
   state?: Uint8Array
 }

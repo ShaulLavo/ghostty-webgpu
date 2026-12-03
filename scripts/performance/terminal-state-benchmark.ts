@@ -1,5 +1,5 @@
-// Headless core costs that serializeState adds or depends on: sustained VT throughput (continuation
-// tracking runs on every write), memory per terminal, and encode/restore time and size.
+// Headless core costs that serializeState adds or depends on: sustained VT throughput with and
+// without `serializable` continuation tracking, memory per terminal, and encode/restore cost.
 // Usage: bun scripts/performance/terminal-state-benchmark.ts [--runs 7]
 import { GhosttyRuntime } from '../../src/core/runtime.js'
 import type { GhosttyTerminal } from '../../src/core/terminal.js'
@@ -37,12 +37,15 @@ function unlimited(terminal: GhosttyTerminal): void {
   terminal.setScrollbackByteLimit(undefined)
 }
 
-async function throughput(): Promise<{ mibPerSecond: number; runs: number[] }> {
+async function throughput(
+  serializable: boolean,
+): Promise<{ mibPerSecond: number; runs: number[] }> {
   const bytes = workload(200_000, 120)
   const samples: number[] = []
   for (let run = 0; run < runs; run += 1) {
     const runtime = await GhosttyRuntime.create()
-    const terminal = runtime.createTerminal({ columns: 120, rows: 40 })
+    const options = { columns: 120, rows: 40, ...(serializable ? { serializable } : {}) }
+    const terminal = runtime.createTerminal(options)
     const start = performance.now()
     feed(terminal, bytes)
     const seconds = (performance.now() - start) / 1000
@@ -106,6 +109,7 @@ async function stateCost(columns: number, rows: number): Promise<StateResult | u
 const results = {
   memoryPerTerminal: await memoryPerTerminal(),
   serializeState: [await stateCost(80, 24), await stateCost(200, 60)],
-  throughput: await throughput(),
+  throughput: await throughput(false),
+  throughputSerializable: await throughput(true),
 }
 console.log(JSON.stringify(results, null, 2))

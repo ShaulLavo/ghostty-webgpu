@@ -471,30 +471,60 @@ function applyTheme(terminal: GhosttyTerminal, theme: TerminalTheme): void {
   terminal.setDefaultPalette(theme.palette)
 }
 
+type CreationOptions = Pick<TerminalSessionOptions, 'appearance' | 'serializable' | 'state'>
+
 // A restored session keeps the snapshot's grid unless the caller names one.
 function nativeTerminalOptions(
-  options: Pick<TerminalSessionOptions, 'appearance' | 'state'>,
+  options: CreationOptions,
   effects: TerminalEffects,
 ): TerminalOptions {
   const requested = options.appearance?.grid
   const size = nativeGrid(normalizeGrid(defaultGrid, requested))
-  if (!options.state) return { ...size, effects }
+  const serializable = options.serializable
+  if (!options.state) return { ...size, effects, serializable }
   return {
-    cellHeight: size.cellHeight,
-    cellWidth: size.cellWidth,
+    cellHeight: requested?.cellHeight === undefined ? undefined : size.cellHeight,
+    cellWidth: requested?.cellWidth === undefined ? undefined : size.cellWidth,
     columns: requested?.columns,
     effects,
     rows: requested?.rows,
+    serializable,
     state: options.state,
   }
 }
 
-function applyInitialAppearance(terminal: GhosttyTerminal, appearance: TerminalAppearance): void {
-  applyTheme(terminal, appearance.theme)
-  terminal.setDefaultCursorStyle(appearance.cursor.style)
-  terminal.setDefaultCursorBlink(appearance.cursor.blink)
-  terminal.setScrollbackLimit(appearance.scrollbackLimit)
-  terminal.setScrollbackByteLimit(appearance.scrollbackByteLimit)
+function sessionGrid(
+  terminal: GhosttyTerminal,
+  requested: Partial<TerminalGrid> = {},
+): TerminalGrid {
+  const { cellHeight, cellWidth, columns, rows } = terminal.size
+  const pixelRatio = requested.pixelRatio ?? defaultGrid.pixelRatio
+  return normalizeGrid(defaultGrid, {
+    cellHeight: requested.cellHeight ?? cellHeight / pixelRatio,
+    cellWidth: requested.cellWidth ?? cellWidth / pixelRatio,
+    columns,
+    pixelRatio,
+    rows,
+  })
+}
+
+// A restored terminal already holds its colors, cursor defaults and scrollback budgets.
+function applyInitialAppearance(
+  terminal: GhosttyTerminal,
+  appearance: TerminalAppearance,
+  options: CreationOptions,
+): void {
+  const requested = options.appearance ?? {}
+  const restored = options.state !== undefined
+  if (!restored || requested.theme) applyTheme(terminal, appearance.theme)
+  if (!restored || requested.cursor) {
+    terminal.setDefaultCursorStyle(appearance.cursor.style)
+    terminal.setDefaultCursorBlink(appearance.cursor.blink)
+  }
+  if (!restored || requested.scrollbackLimit !== undefined)
+    terminal.setScrollbackLimit(appearance.scrollbackLimit)
+  if (!restored || requested.scrollbackByteLimit !== undefined)
+    terminal.setScrollbackByteLimit(appearance.scrollbackByteLimit)
 }
 
 function readScrollSnapshot(terminal: GhosttyTerminal): TerminalScrollEvent {
@@ -683,10 +713,9 @@ export class TerminalSession<TEvent = unknown> {
         nativeTerminalOptions(options, effectState.effects),
       )
       partial.terminal = terminal
-      const { columns, rows } = terminal.size
-      const grid = normalizeGrid(defaultGrid, { ...options.appearance?.grid, columns, rows })
+      const grid = sessionGrid(terminal, options.appearance?.grid)
       const appearance = createAppearance(terminal, grid, options.appearance)
-      applyInitialAppearance(terminal, appearance)
+      applyInitialAppearance(terminal, appearance, options)
       const renderState = lease.runtime.createRenderState(terminal)
       partial.renderState = renderState
       const key = new GhosttyKeyEncoder(terminal)

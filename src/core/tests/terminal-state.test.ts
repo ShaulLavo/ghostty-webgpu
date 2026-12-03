@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyRuntime } from '../runtime.js'
+import { createRuntimeWithExports } from './runtime-fixture.js'
 import type { GhosttyTerminal } from '../terminal.js'
 import type { TerminalOptions } from '../types.js'
 
@@ -36,6 +37,7 @@ async function probed(options: TerminalOptions = {}): Promise<Probed> {
   const native = await ensureRuntime()
   const replies: string[] = []
   const terminal = native.createTerminal({
+    serializable: true,
     ...options,
     effects: { writePty: (bytes) => replies.push(decoder.decode(bytes)) },
   })
@@ -183,24 +185,160 @@ describe('serializeState', () => {
     expect(decoder.decode(state.subarray(0, 8))).toBe('GHOSTSNP')
     const future = Uint8Array.from(state)
     future[8] = 0xff
-    await expect(restore({ ...source, terminal: fakeSource(future) })).rejects.toThrow(
-      /ghostty_snapshot_decoder_decode/,
-    )
-    const truncated = state.subarray(0, state.length - 1)
-    await expect(restore({ ...source, terminal: fakeSource(truncated) })).rejects.toThrow(
-      /ghostty_snapshot_decoder_decode/,
-    )
-    await expect(
-      probed({ state: new TextEncoder().encode('\u001b[2Jnot a snapshot') }),
-    ).rejects.toThrow(/ghostty_snapshot_decoder_decode/)
+    const garbage = new TextEncoder().encode('\u001b[2Jnot a snapshot')
+    const native = await ensureRuntime()
+    for (const bad of [future, state.subarray(0, state.length - 1), garbage]) {
+      expect(() => native.createTerminal({ state: bad })).toThrow(/ghostty_snapshot_decoder_decode/)
+    }
     // A failed restore leaves the runtime usable.
     expect(observe(await restore(source))).toEqual(observe(source))
   })
 })
 
-function fakeSource(state: Uint8Array): GhosttyTerminal {
-  return { serializeState: () => state } as unknown as GhosttyTerminal
-}
+describe('restoring leaves the snapshot state alone', () => {
+  it('emits no in-band size report, with or without a new grid', async () => {
+    const source = await probed({ columns: 20, rows: 4 })
+    source.terminal.write('\u001b[?2048h')
+    source.replies.length = 0
+    const same = await restore(source)
+    const resized = await restore(source, { columns: 30 })
+    expect(same.replies).toEqual([])
+    expect(resized.replies).toEqual([])
+    expect(answer(resized, '\u001b[?2048$p')).toBe('\u001b[?2048;1$y')
+    // The mode is live: the next resize after creation reports.
+    resized.replies.length = 0
+    resized.terminal.resize({ columns: 31 })
+    expect(resized.replies.join('').startsWith('\u001b[48;4;31;')).toBe(true)
+  })
+
+  it('keeps synchronized output held', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b[?2026hframe')
+    const restored = await restore(source)
+    expect(restored.terminal.renderHeld).toBe(true)
+    expect(answer(restored, '\u001b[?2026$p')).toBe('\u001b[?2026;1$y')
+    restored.terminal.write('\u001b[?2026l')
+    expect(restored.terminal.renderHeld).toBe(false)
+  })
+
+  it('keeps the cell size the source had', async () => {
+    const source = await probed({ cellHeight: 18, cellWidth: 9, columns: 20, rows: 4 })
+    const same = await restore(source)
+    const narrow = await restore(source, { columns: 10 })
+    expect(same.terminal.size).toMatchObject({ cellHeight: 18, cellWidth: 9, columns: 20 })
+    expect(narrow.terminal.size).toMatchObject({ cellHeight: 18, cellWidth: 9, columns: 10 })
+    expect(answer(same, '\u001b[16t')).toBe(answer(source, '\u001b[16t'))
+  })
+
+  it('keeps the default cursor style and blink', async () => {
+    const source = await probed()
+    source.terminal.setDefaultCursorStyle('underline')
+    source.terminal.setDefaultCursorBlink(true)
+    const restored = await restore(source)
+    expect(restored.terminal.defaultCursorStyle).toBe('underline')
+    expect(restored.terminal.defaultCursorBlink).toBe(true)
+    expect(answer(restored, '\u001b[0 q\u001bP$q q\u001b\\')).toBe(
+      answer(source, '\u001b[0 q\u001bP$q q\u001b\\'),
+    )
+  })
+})
+
+describe('serializeState input tracking', () => {
+  it('refuses a mid-sequence cut on a terminal that does not track input', async () => {
+    const source = await probed({ serializable: false })
+    source.terminal.write('\u001b]0;ti')
+    expect(() => source.terminal.serializeState()).toThrow(/mid-sequence/)
+    source.terminal.write('tle\u0007')
+    const restored = await restore(source)
+    expect(restored.terminal.title).toBe('title')
+  })
+
+  it('tracks up to 4 KiB of unfinished input and recovers once the parser reaches ground', async () => {
+    const source = await probed()
+    source.terminal.write(`\u001b]0;${'x'.repeat(4096)}`)
+    expect(() => source.terminal.serializeState()).toThrow(/mid-sequence/)
+    source.terminal.write('\u0007')
+    expect(observe(await restore(source))).toEqual(observe(source))
+    source.terminal.write(`\u001b]0;${'y'.repeat(4000)}`)
+    const restored = await restore(source)
+    source.terminal.write('\u0007')
+    restored.terminal.write('\u0007')
+    expect(restored.terminal.title).toBe(source.terminal.title)
+  })
+})
+
+describe('serializeState and custom OSC subscriptions', () => {
+  it('refuses a cut inside a subscribed OSC until it finishes', async () => {
+    const source = await probed()
+    const seen: string[] = []
+    source.terminal.subscribeCustomOsc(7400, 1, ({ payload }) => seen.push(decoder.decode(payload)))
+    for (const pending of ['\u001b]7', '\u001b]740', '0;status=bu']) {
+      source.terminal.write(pending)
+      expect(() => source.terminal.serializeState()).toThrow(/OSC 7400 is unfinished/)
+    }
+    source.terminal.write('sy\u0007')
+    expect(seen).toEqual(['status=busy'])
+    expect(source.terminal.serializeState().length).toBeGreaterThan(0)
+  })
+
+  it('still cuts inside an OSC nobody subscribed to', async () => {
+    const source = await probed()
+    source.terminal.subscribeCustomOsc(7400, 1, () => {})
+    source.terminal.write('\u001b]7401;x')
+    const restored = await restore(source)
+    restored.terminal.write('\u0007after')
+    expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('after')
+  })
+})
+
+describe('serializeState native buffers', () => {
+  it('frees the encoded snapshot when copying it out fails', async () => {
+    const freed: number[] = []
+    let failNextCopy = false
+    runtime = await createRuntimeWithExports('ghostty_snapshot_encode_alloc', (exports) => {
+      const encode = exports.ghostty_snapshot_encode_alloc as (...args: number[]) => number
+      const free = exports.ghostty_free as (...args: number[]) => void
+      return {
+        ...exports,
+        ghostty_free(allocator: number, pointer: number, length: number) {
+          freed.push(length)
+          free(allocator, pointer, length)
+        },
+        ghostty_snapshot_encode_alloc(...args: number[]) {
+          failNextCopy = true
+          return encode(...args)
+        },
+      }
+    })
+    const memory = runtime.memory
+    const bytes = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(memory), 'bytes')!.get!
+    vi.spyOn(memory, 'bytes', 'get').mockImplementation(() => {
+      if (!failNextCopy) return bytes.call(memory) as Uint8Array
+      failNextCopy = false
+      throw new RangeError('out of memory')
+    })
+    const source = await probed()
+    source.terminal.write('text')
+    expect(() => source.terminal.serializeState()).toThrow(/out of memory/)
+    vi.restoreAllMocks()
+    const size = source.terminal.serializeState().length
+    expect(freed.filter((length) => length === size)).toHaveLength(2)
+  })
+
+  it('frees the staged snapshot when decoding cannot allocate', async () => {
+    const source = await probed()
+    const state = source.terminal.serializeState()
+    const memory = runtime!.memory
+    const freeBytes = vi.spyOn(memory, 'freeBytes')
+    vi.spyOn(memory, 'allocateOpaque').mockImplementationOnce(() => {
+      throw new RangeError('out of memory')
+    })
+    expect(() => runtime!.createTerminal({ state })).toThrow(/out of memory/)
+    expect(freeBytes).toHaveBeenCalledWith(expect.objectContaining({ length: state.length }))
+    vi.restoreAllMocks()
+    expect(observe(await restore(source))).toEqual(observe(source))
+  })
+})
 
 describe('serializeState while output is in flight', () => {
   const stream = [

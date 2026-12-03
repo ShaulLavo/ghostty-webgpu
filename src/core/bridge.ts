@@ -296,6 +296,10 @@ export class CallbackBridge {
     }
   }
 
+  customOscNumbers(terminal: number): readonly number[] {
+    return Array.from(this.targets.get(terminal)?.customOsc.keys() ?? [])
+  }
+
   private configureCustomOsc(terminal: number, enabled: boolean): void {
     const limit = this.memory.allocate(4)
     try {
