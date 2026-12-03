@@ -309,9 +309,7 @@ export class GhosttyTerminal {
     this.sizeValue = normalizeTerminalSize(options)
     const serializable = options.serializable === true
     this.continuationBytes = serializable ? continuationLimitBytes : scalarContinuationBytes
-    const restored = options.state
-      ? decodeTerminalState(this.resources, options.state, this.continuationBytes)
-      : undefined
+    const restored = options.state ? decodeTerminalState(this.resources, options.state) : undefined
     this.handleValue = restored?.handle ?? this.createHandle()
     this.directoryHistory = new WorkingDirectoryHistory(
       this.handleValue,
@@ -320,11 +318,10 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
-      // A restore whose continuation fits this terminal's cap keeps it in a tracker the decoder
-      // already set up; any other terminal starts tracking here. A restore applies size overrides before effects exist, so it can't
-      // emit a size report.
-      if (!restored?.retained)
-        trackContinuation(this.resources, this.handleValue, this.continuationBytes)
+      // Starts tracking, or narrows a restored tracker: upstream keeps the decoded continuation when
+      // it fits this cap and marks it unavailable until ground when it doesn't. A restore applies
+      // size overrides before effects exist, so it can't emit a size report.
+      trackContinuation(this.resources, this.handleValue, this.continuationBytes)
       if (restored) this.adoptRestoredState(options, restored.header)
       this.resources.bridge.registerTerminal(
         this.handleValue,
@@ -372,7 +369,6 @@ export class GhosttyTerminal {
     }
     this.assertNoPendingCustomOsc(continuation)
     return encodeTerminalState(this.resources, this.handleValue, {
-      continuationBytes: continuation.length,
       cursor: { blink: this.defaultCursorBlinkValue, style: this.defaultCursorStyleValue },
       size: this.sizeValue,
     })
@@ -1058,13 +1054,18 @@ export class GhosttyTerminal {
   /** The bytes of an unfinished UTF-8 scalar when that is all the parser holds. */
   private pendingScalar(): Uint8Array | undefined {
     // Longer or untracked continuations are escape sequences, never a single scalar.
-    const bytes = readContinuation(this.resources, this.handleValue, scalarContinuationBytes)
+    const bytes = this.continuation(scalarContinuationBytes)
     return bytes && isUnfinishedScalar(bytes) ? bytes : undefined
   }
 
-  /** The parser's unfinished input from the one native tracker; undefined when unavailable. */
-  private continuation(): Uint8Array | undefined {
-    return readContinuation(this.resources, this.handleValue, this.continuationBytes)
+  /**
+   * The parser's unfinished input from the one native tracker, read by both clear and snapshots.
+   * Undefined when unavailable: longer than `capacity`, untracked, or stale after an interrupted
+   * feed until a write ends at ground or a reset.
+   */
+  private continuation(capacity = this.continuationBytes): Uint8Array | undefined {
+    if (this.interrupted) return undefined
+    return readContinuation(this.resources, this.handleValue, capacity)
   }
 
   private createHandle(): number {

@@ -217,7 +217,6 @@ describe('serializeState', () => {
       [14, 0], // cell height
       [18, 9], // cursor style
       [19, 2], // cursor blink
-      [21, 0x20], // continuation bytes past the 4 KiB cap
     ]
     for (const [offset, value] of corruptions) {
       const corrupt = Uint8Array.from(state)
@@ -325,6 +324,29 @@ describe('restoring leaves the snapshot state alone', () => {
       probe.terminal.write('kept')
     }
     expect(restored.terminal.readLines(0, 3)).toEqual(source.terminal.readLines(0, 3))
+  })
+
+  it('lets no state header value disable the tracker clear() needs', async () => {
+    const source = await probed({ columns: 10, rows: 3, serializable: false })
+    source.terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
+    const state = source.terminal.serializeState()
+    const native = await ensureRuntime()
+    // The native snapshot owns the pending bytes; the header may only add size and cursor.
+    for (let offset = 0; offset < stateHeaderBytes; offset += 1) {
+      for (const value of [0x05, 0xff]) {
+        const tampered = Uint8Array.from(state)
+        tampered[offset] = value
+        let restored: GhosttyTerminal
+        try {
+          restored = native.createTerminal({ state: tampered })
+        } catch (error) {
+          expect(error, `byte ${offset}`).toBeInstanceOf(GhosttyError)
+          continue
+        }
+        expect(restored.tryClear(), `byte ${offset} = ${value}`).toBe(true)
+        restored.dispose()
+      }
+    }
   })
 
   it('keeps the default cursor style and blink', async () => {
@@ -454,6 +476,28 @@ describe('serializeState deferrals', () => {
     expect(() => terminal.write('\u0007')).toThrow(/bell handler/)
     terminal.reset()
     expect(deferral(() => terminal.serializeState())).toBeUndefined()
+  })
+
+  it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
+    const native = await ensureRuntime()
+    let failing = true
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          if (failing) throw new Error('bell handler')
+        },
+      },
+    })
+    terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
+    // The scalar breaks, a CSI starts, and BEL throws before the tracker records any of it.
+    expect(() => terminal.write(Uint8Array.of(0x97, 0x1b, 0x5b, 0x07))).toThrow(/bell handler/)
+    expect(terminal.tryClear()).toBe(false)
+    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
+    failing = false
+    terminal.write('m')
+    expect(terminal.tryClear()).toBe(true)
+    terminal.write('kept')
+    expect(terminal.readLines(0, 1)[0]?.text).toBe('kept')
   })
 
   it('passes encoder failures through instead of calling them deferrals', async () => {
