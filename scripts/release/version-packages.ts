@@ -1,4 +1,4 @@
-import parse from '@changesets/parse'
+import { parseChangesetFile } from '@changesets/parse'
 import { execFileSync } from 'node:child_process'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -40,7 +40,7 @@ function defaultRun(command: string, args: readonly string[], cwd: string): void
 /** Parses with Changesets' own parser so every changeset the CLI accepts is accepted here. */
 export function parseChangeset(id: string, source: string): Changeset {
   try {
-    const { releases, summary } = parse(source)
+    const { releases, summary } = parseChangesetFile(source)
     return { releases: new Map(Array.from(releases, ({ name, type }) => [name, type])), summary }
   } catch (error) {
     throw new Error(`Changeset ${id}: ${error instanceof Error ? error.message : String(error)}`, {
@@ -87,8 +87,6 @@ interface RootSplit {
   readonly changes: readonly RootChange[]
   /** Changesets still naming workspace packages, which `changeset version` must consume. */
   readonly remaining: number
-  /** Puts back every changeset this split rewrote or deleted. */
-  readonly restore: () => Promise<void>
 }
 
 /** Removes the root package from every changeset and returns the root changes it carried. */
@@ -102,20 +100,17 @@ async function takeRootChanges(root: string, rootName: string): Promise<RootSpli
   const changesets = await Promise.all(
     files.map(async (file) => {
       const path = join(directory, file)
-      const source = await readFile(path, 'utf8')
-      return { path, source, changeset: parseChangeset(file, source) }
+      return { path, changeset: parseChangeset(file, await readFile(path, 'utf8')) }
     }),
   )
   const changes: RootChange[] = []
-  const originals: { readonly path: string; readonly source: string }[] = []
   let remaining = 0
-  for (const { path, source, changeset } of changesets) {
+  for (const { path, changeset } of changesets) {
     const bump = changeset.releases.get(rootName)
     if (bump === undefined) {
       remaining += 1
       continue
     }
-    originals.push({ path, source })
     if (bump !== 'none') changes.push({ bump, summary: changeset.summary })
     const releases = new Map(changeset.releases)
     releases.delete(rootName)
@@ -126,10 +121,7 @@ async function takeRootChanges(root: string, rootName: string): Promise<RootSpli
     remaining += 1
     await writeFile(path, formatChangeset({ releases, summary: changeset.summary }))
   }
-  const restore = async (): Promise<void> => {
-    await Promise.all(originals.map(({ path, source }) => writeFile(path, source)))
-  }
-  return { changes, remaining, restore }
+  return { changes, remaining }
 }
 
 async function releaseRoot(root: string, changes: readonly RootChange[]): Promise<void> {
@@ -154,21 +146,29 @@ async function releaseRoot(root: string, changes: readonly RootChange[]): Promis
   await writeFile(changelogPath, next)
 }
 
+/**
+ * Changesets writes package files one by one, so a failed run leaves a half-versioned tree that a
+ * second run would bump again. Refusing anything but a clean checkout makes every run start from
+ * the committed changesets, as the Release workflow's fresh checkout always does.
+ */
+function assertCleanCheckout(root: string): void {
+  const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' })
+  if (status.trim() === '') return
+  throw new Error(
+    `release:version needs a clean checkout; commit or discard these changes first:\n${status}`,
+  )
+}
+
 export async function versionPackages(dependencies: VersionDependencies = {}): Promise<void> {
   const root = dependencies.root ?? defaultRoot
   const run = dependencies.run ?? defaultRun
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
     name: string
   }
-  const { changes, remaining, restore } = await takeRootChanges(root, manifest.name)
-  try {
-    // `changeset version` exits 1 when no changesets are left, as after a root-only release.
-    if (remaining > 0) run('bunx', ['changeset', 'version'], root)
-  } catch (error) {
-    // Put the root entries back so a retry after fixing the workspace changesets still releases the root.
-    await restore()
-    throw error
-  }
+  assertCleanCheckout(root)
+  const { changes, remaining } = await takeRootChanges(root, manifest.name)
+  // `changeset version` exits 1 when no changesets are left, as after a root-only release.
+  if (remaining > 0) run('bunx', ['changeset', 'version'], root)
   // Changesets may rewrite root dependency ranges, so the root bump reads package.json afterwards.
   await releaseRoot(root, changes)
   run('bun', ['install', '--lockfile-only'], root)

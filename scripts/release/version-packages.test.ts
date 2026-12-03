@@ -26,6 +26,19 @@ async function changesetFiles(): Promise<string[]> {
   return files.filter((file) => file.endsWith('.md')).sort()
 }
 
+function git(...args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid'].concat(args),
+    { cwd: root, encoding: 'utf8' },
+  )
+}
+
+function commitAll(): void {
+  git('add', '-A')
+  git('commit', '-q', '--allow-empty', '-m', 'fixture')
+}
+
 /** Runs the real Changesets CLI and skips the lockfile refresh, which needs a registry. */
 async function version(): Promise<string[][]> {
   const calls: string[][] = []
@@ -71,6 +84,8 @@ beforeEach(async () => {
     updateInternalDependencies: 'patch',
     ignore: [],
   })
+  git('init', '-q')
+  commitAll()
 })
 
 afterEach(async () => {
@@ -98,6 +113,7 @@ test('versions a root-only changeset without Changesets and consumes it', async 
     "---\n'ghostty-webgpu': patch\n---\n\nLet hosts replace the clear action.\nSecond line.\n",
   )
 
+  commitAll()
   const calls = await version()
 
   expect(calls).toEqual([['bun', 'install', '--lockfile-only']])
@@ -116,6 +132,7 @@ test('splits a mixed changeset so Changesets versions the workspace package and 
   )
   await writeChangeset('root-feature', '---\n"ghostty-webgpu": minor\n---\n\nNew root API.\n')
   await writeChangeset('addon-only', "---\n'@ghostty-webgpu/addon': patch\n---\n\nAddon fix.\n")
+  commitAll()
 
   await version()
 
@@ -130,6 +147,7 @@ test('splits a mixed changeset so Changesets versions the workspace package and 
 
 test('leaves workspace-only changesets to Changesets and the root untouched', async () => {
   await writeChangeset('addon-only', "---\n'@ghostty-webgpu/addon': patch\n---\n\nAddon fix.\n")
+  commitAll()
 
   await version()
 
@@ -140,6 +158,7 @@ test('leaves workspace-only changesets to Changesets and the root untouched', as
 
 test('rejects malformed changesets before touching any file', async () => {
   await writeChangeset('bad', "---\n'ghostty-webgpu': huge\n---\n\nNope.\n")
+  commitAll()
   await expect(version()).rejects.toThrow(/invalid version type "huge"/)
   expect((await readJson(join(root, 'package.json'))).version).toBe('0.3.38')
   expect(await changesetFiles()).toEqual(['bad.md'])
@@ -151,6 +170,7 @@ test('accepts any frontmatter YAML the Changesets parser accepts', async () => {
     'commented',
     "---\nghostty-webgpu : minor # root note\n'@ghostty-webgpu/addon': patch # addon note\n---\n\nCommented.\n",
   )
+  commitAll()
 
   await version()
 
@@ -159,25 +179,42 @@ test('accepts any frontmatter YAML the Changesets parser accepts', async () => {
   expect(await changesetFiles()).toEqual([])
 })
 
-test('restores root entries when Changesets fails, so a retry still releases the root', async () => {
-  const rootSource = "---\n'ghostty-webgpu': patch\n---\n\nRoot fix.\n"
-  const mixedSource = "---\n'ghostty-webgpu': minor\n'@ghostty-webgpu/adon': patch\n---\n\nTypo.\n"
-  await writeChangeset('root-fix', rootSource)
-  await writeChangeset('typo', mixedSource)
+test('refuses a dirty checkout, so a run after a partial Changesets failure cannot double-bump', async () => {
+  await writeChangeset(
+    'mixed',
+    "---\n'ghostty-webgpu': minor\n'@ghostty-webgpu/addon': patch\n---\n\nShared.\n",
+  )
+  commitAll()
+  // A late failure: Changesets writes the addon bump, then the run dies before finishing.
+  await expect(
+    versionPackages({
+      root,
+      run: (_command, args, cwd) => {
+        execFileSync(changesetBin, args.slice(1), { cwd, stdio: 'pipe' })
+        throw new Error('late failure')
+      },
+    }),
+  ).rejects.toThrow(/late failure/)
+  expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
 
-  await expect(version()).rejects.toThrow(/adon which is not in the workspace/)
-  expect(await readFile(join(root, '.changeset/root-fix.md'), 'utf8')).toBe(rootSource)
-  expect(await readFile(join(root, '.changeset/typo.md'), 'utf8')).toBe(mixedSource)
-  expect((await readJson(join(root, 'package.json'))).version).toBe('0.3.38')
+  await expect(version()).rejects.toThrow(/needs a clean checkout/)
 
-  await writeChangeset('typo', mixedSource.replace('adon', 'addon'))
+  expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
+
+  git('checkout', '-q', '--', '.')
+  git('clean', '-qfd')
   await version()
 
   expect((await readJson(join(root, 'package.json'))).version).toBe('0.4.0')
   expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
-  expect(await readFile(join(root, 'CHANGELOG.md'), 'utf8')).toContain(
-    '## 0.4.0\n\n### Minor Changes\n\n- Typo.\n\n### Patch Changes\n\n- Root fix.\n',
-  )
+  expect(await changesetFiles()).toEqual([])
+})
+
+test('refuses uncommitted changesets before touching any file', async () => {
+  await writeChangeset('root-fix', "---\n'ghostty-webgpu': patch\n---\n\nRoot fix.\n")
+  await expect(version()).rejects.toThrow(/needs a clean checkout/)
+  expect(await changesetFiles()).toEqual(['root-fix.md'])
+  expect((await readJson(join(root, 'package.json'))).version).toBe('0.3.38')
 })
 
 test('parses, bumps and formats like Changesets', () => {
