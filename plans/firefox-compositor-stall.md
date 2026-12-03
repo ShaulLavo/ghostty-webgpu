@@ -16,6 +16,14 @@ canvas geometry in `src/worker/terminal.browser.test.ts`, and `main returns to t
 same file. Those tests now have hang caps above the stall. A user who disposes a worker terminal and
 opens another one in Firefox could see the same 10 s freeze. It has not been reported outside CI.
 
+The stall can also fail a worker terminal outright. With the test caps raised, 2 of 64 loaded runs
+of `src/worker/terminal.browser.test.ts` failed on the product's own 15 s `workerOperationTimeout`
+(`src/worker/protocol.ts`): once on `open` in the canvas geometry test, once on `dispose` in
+`webgl cancels opening authority explicitly`. The CI geometry failure ran 20 s and hit the 15 s test
+cap while `open` was still pending, so caps alone do not fix that test. Either the operation
+timeout must cover a stall plus loaded startup, or `open` and `dispose` must stop waiting on
+anything frame-paced while the refresh driver is stalled.
+
 ## Evidence
 
 All runs used the CI Playwright image (`v1.63.0-noble`) with Firefox under `xvfb-run -a` and
@@ -54,5 +62,8 @@ Inside the full held-output file, at 64 runs each: no `loseContext()` 1/64, canv
    ready-to-file entry in `/work/reports/upstream-bugs/README.md`.
 2. Check whether hardware WebGL (not llvmpipe) and an unloaded machine still show it, to judge
    whether real users can hit it.
-3. If a teardown order avoids it in the standalone page, change `TerminalHost.dispose()` and add a
+3. Find what the worker's `open` and `dispose` replies wait on during a stall (worker
+   `requestAnimationFrame` through `frameCoordinator`, OffscreenCanvas commits, or plain CPU
+   starvation), then decide with the owner whether to change that path or `workerOperationTimeout`.
+4. If a teardown order avoids it in the standalone page, change `TerminalHost.dispose()` and add a
    Firefox regression test for worker teardown followed by a new terminal.
