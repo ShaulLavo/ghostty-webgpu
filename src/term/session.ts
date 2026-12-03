@@ -990,7 +990,8 @@ export class TerminalSession<TEvent = unknown> {
    */
   clear(): TerminalMutationResult {
     return this.runOperation(() => {
-      if (this.terminal.canClear) return this.clearNow()
+      const cleared = this.clearNow()
+      if (cleared) return cleared
       this.pendingClearBytes ??= pendingClearLimitBytes
       return this.mutationResult()
     })
@@ -1378,21 +1379,19 @@ export class TerminalSession<TEvent = unknown> {
       return false
     }
     const bytes = typeof data === 'string' ? encoder.encode(data) : data
-    let cleared = false
+    // Read before writing: a callback during the write may detach the caller's buffer.
+    const length = bytes.length
     let movedContent = false
+    let cleared = false
     this.runVtWrite(() => {
-      const consumed = this.terminal.writeUntilGround(bytes.subarray(0, budget))
-      if (consumed === undefined) {
-        this.terminal.write(bytes.subarray(budget))
-        this.spendPendingClear(Math.min(budget, bytes.length))
-        return
-      }
-      this.pendingClearBytes = undefined
-      cleared = true
-      movedContent = this.clearTerminal()
-      this.terminal.write(bytes.subarray(consumed))
+      cleared = this.terminal.writeThroughGround(bytes, budget, () => {
+        this.pendingClearBytes = undefined
+        movedContent = this.clearTerminal() === true
+      })
+      if (!cleared) this.spendPendingClear(Math.min(budget, length))
     })
-    if (cleared) this.selection.reset()
+    if (!cleared) return false
+    this.selection.reset()
     return movedContent
   }
 
@@ -1414,18 +1413,19 @@ export class TerminalSession<TEvent = unknown> {
     })
   }
 
-  private clearTerminal(): boolean {
+  /** Whether the clear moved content, or undefined when the parser is mid-sequence. */
+  private clearTerminal(): boolean | undefined {
     const movedContent = this.terminal.scrollbackLength > 0 || this.terminal.cursor.y > 0
-    this.terminal.clear()
-    return movedContent
+    return this.terminal.tryClear() ? movedContent : undefined
   }
 
-  private clearNow(): TerminalMutationResult {
+  private clearNow(): TerminalMutationResult | undefined {
     const hadSelection = this.selection.hasSelection
-    let forceScroll = false
+    let forceScroll: boolean | undefined
     this.runVtWrite(() => {
       forceScroll = this.clearTerminal()
     })
+    if (forceScroll === undefined) return undefined
     this.selection.reset()
     this.invalidateLinks()
     this.revisionValue += 1

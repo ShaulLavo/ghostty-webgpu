@@ -776,34 +776,25 @@ export class GhosttyTerminal {
   }
 
   /**
-   * Writes only up to the byte that returns the parser to ground and returns how many bytes that
-   * took, or `undefined` when all of them were written without reaching ground.
+   * Writes `value`, calling `atGround` between the bytes the moment the parser returns to ground
+   * within the first `limit` bytes. Returns whether that happened. The input is staged once before
+   * parsing, so callbacks that run mid-write cannot change or detach what is left to write.
    */
-  writeUntilGround(value: Uint8Array): number | undefined {
+  writeThroughGround(value: Uint8Array, limit: number, atGround: () => void): boolean {
     this.ensureActive()
-    if (value.length === 0) return this.vtGround ? 0 : undefined
-    const memory = this.resources.memory
-    const layout = requireLayout(this.resources.layouts, 'GhosttyTerminalWriteStop')
-    const out = memory.allocate(layout.size)
-    let result: number = GhosttyResult.InvalidValue
-    try {
-      memory.bytes.fill(0, out, out + layout.size)
-      memory.view.setUint32(out + fieldOffset(layout, 'size'), layout.size, true)
-      memory.withBytes(value, (pointer, length) => {
-        result = this.resources.exports.ghostty_terminal_vt_write_until(
-          this.handleValue,
-          pointer,
-          length,
-          TerminalBoundary.Ground,
-          out,
-        )
-      })
-      if (result === GhosttyResult.NoValue) return undefined
-      assertGhosttyResult('ghostty_terminal_vt_write_until', result)
-      return memory.view.getUint32(out + fieldOffset(layout, 'consumed'), true)
-    } finally {
-      memory.free(out, layout.size)
-    }
+    let reached = false
+    this.resources.memory.withBytes(value, (pointer, length) => {
+      const window = Math.min(length, limit)
+      const consumed = this.writeRangeUntilGround(pointer, window)
+      if (consumed === undefined) {
+        this.writeInput(pointer + window, length - window)
+        return
+      }
+      reached = true
+      atGround()
+      this.writeInput(pointer + consumed, length - consumed)
+    })
+    return reached
   }
 
   resize(size: Partial<TerminalSize>): void {
@@ -824,20 +815,22 @@ export class GhosttyTerminal {
     this.resources.bridge.updateTerminalSize(this.handleValue, next)
   }
 
-  /** True at ground, or when the only unfinished input is a UTF-8 scalar, which `clear` replays. */
-  get canClear(): boolean {
-    return this.vtGround || this.pendingScalar() !== undefined
+  clear(): void {
+    if (this.tryClear()) return
+    throw createGhosttyError(
+      'terminal.clear',
+      'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
+    )
   }
 
-  clear(): void {
+  /**
+   * Clears like `clear` and returns true at ground, or when the only unfinished input is a UTF-8
+   * scalar, which is replayed after the clear. Returns false and writes nothing mid-sequence.
+   */
+  tryClear(): boolean {
     this.ensureActive()
     const scalar = this.vtGround ? emptyBytes : this.pendingScalar()
-    if (!scalar) {
-      throw createGhosttyError(
-        'terminal.clear',
-        'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
-      )
-    }
+    if (!scalar) return false
     // NUL ends the unfinished scalar as U+FFFD before the clear; the replay lets it finish after.
     if (scalar.length > 0) this.write(nul)
     // E3 removes the moved rows; final CUP resolves home under the preserved origin and margins.
@@ -845,6 +838,7 @@ export class GhosttyTerminal {
     if (scalar.length > 0) this.write(scalar)
     this.directoryHistory.resetPositions()
     this.clearSelection()
+    return true
   }
 
   reset(): void {
@@ -864,6 +858,29 @@ export class GhosttyTerminal {
     this.resources.untrack(this)
     this.disposed = true
     this.handleValue = 0
+  }
+
+  /** Bytes consumed through the one that returned the parser to ground, if any did. */
+  private writeRangeUntilGround(pointer: number, length: number): number | undefined {
+    if (length === 0) return undefined
+    const memory = this.resources.memory
+    const layout = requireLayout(this.resources.layouts, 'GhosttyTerminalWriteStop')
+    const out = memory.allocate(layout.size)
+    try {
+      memory.view.setUint32(out + fieldOffset(layout, 'size'), layout.size, true)
+      const result = this.resources.exports.ghostty_terminal_vt_write_until(
+        this.handleValue,
+        pointer,
+        length,
+        TerminalBoundary.Ground,
+        out,
+      )
+      if (result === GhosttyResult.NoValue) return undefined
+      assertGhosttyResult('ghostty_terminal_vt_write_until', result)
+      return memory.view.getUint32(out + fieldOffset(layout, 'consumed'), true)
+    } finally {
+      memory.free(out, layout.size)
+    }
   }
 
   /** The bytes of an unfinished UTF-8 scalar when that is all the parser holds. */

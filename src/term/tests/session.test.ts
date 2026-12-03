@@ -1587,6 +1587,26 @@ describe('TerminalSession', () => {
     expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['next'])
   })
 
+  it('keeps the rest of a write when a clipboard callback mutates and detaches its buffer', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('old\u001b]52;c;QUJD')
+    session.clear()
+    const input = new TextEncoder().encode('\u0007ABC')
+    const writes: string[] = []
+    session.setClipboardWritePolicy((write) => {
+      writes.push(decoder.decode(write.contents[0]!.data))
+      input.fill(0x58)
+      structuredClone(input.buffer, { transfer: [input.buffer] })
+      return 'success'
+    })
+
+    session.write(input)
+
+    expect(writes).toEqual(['ABC'])
+    expect(input.byteLength).toBe(0)
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['ABC'])
+  })
+
   it('applies a deferred clear inside writeAndReadGeometry', async () => {
     const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
     session.write('one\r\ntwo\u001b[')

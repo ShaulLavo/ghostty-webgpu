@@ -468,13 +468,12 @@ describe('VT corpus rendering', () => {
     terminal.write('ser\u0007')
     expect(terminal.title).toBe('parser')
     terminal.write(Uint8Array.of(0xf0))
-    expect(terminal.canClear).toBe(true)
-    terminal.clear()
+    expect(terminal.tryClear()).toBe(true)
     expect(renderState.snapshot().rows.map(rowText)).toEqual(['     ', '     '])
     terminal.write(Uint8Array.of(0x9f, 0x98, 0x84))
     expect(renderState.snapshot().rows[0]!.cells[0]!.text).toBe('\u{1F604}')
     terminal.write('\u001b[3')
-    expect(terminal.canClear).toBe(false)
+    expect(terminal.tryClear()).toBe(false)
     expect(() => terminal.clear()).toThrow(
       'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
     )
@@ -482,26 +481,58 @@ describe('VT corpus rendering', () => {
     terminal.dispose()
   })
 
-  it('writes only up to the ground boundary through the native stream', async () => {
+  it('runs a callback where the native stream returns to ground', async () => {
     runtime = await GhosttyRuntime.create()
     const terminal = runtime.createTerminal({ columns: 8, rows: 2 })
     const renderState = runtime.createRenderState(terminal)
     const bytes = (value: string) => new TextEncoder().encode(value)
+    const marks: string[] = []
+    const mark = () => marks.push(rowText(renderState.snapshot().rows[0]!).trimEnd())
 
-    expect(terminal.writeUntilGround(bytes('abc'))).toBe(0)
+    expect(terminal.writeThroughGround(bytes('abc'), 8, mark)).toBe(true)
+    expect(marks).toEqual([''])
     terminal.write('\u001b[31')
-    expect(terminal.writeUntilGround(bytes('mABC'))).toBe(1)
-    expect(terminal.vtGround).toBe(true)
-    expect(renderState.snapshot().rows.map(rowText)[0]).toBe('        ')
+    expect(terminal.writeThroughGround(bytes('mABC'), 8, mark)).toBe(true)
+    expect(marks).toEqual(['', 'abc'])
+    expect(rowText(renderState.snapshot().rows[0]!).trimEnd()).toBe('abcABC')
     terminal.write('\u001b[')
-    expect(terminal.writeUntilGround(bytes('12;'))).toBeUndefined()
+    expect(terminal.writeThroughGround(bytes('12;'), 8, mark)).toBe(false)
     expect(terminal.vtGround).toBe(false)
-    expect(terminal.writeUntilGround(new Uint8Array())).toBeUndefined()
+    expect(terminal.writeThroughGround(new Uint8Array(), 8, mark)).toBe(false)
+    // Past the limit the rest is written without a callback, even where it reaches ground.
+    expect(terminal.writeThroughGround(bytes('1mD'), 1, mark)).toBe(false)
+    expect(terminal.vtGround).toBe(true)
+    expect(marks).toHaveLength(2)
 
     terminal.reset()
     terminal.write('H')
     terminal.write(Uint8Array.of(0xe2, 0x82))
-    expect(terminal.canClear).toBe(true)
+    expect(terminal.tryClear()).toBe(true)
+    renderState.dispose()
+    terminal.dispose()
+  })
+
+  it('stages a view of linear memory before allocating the write stop', async () => {
+    runtime = await GhosttyRuntime.create()
+    const memory = runtime.memory
+    const terminal = runtime.createTerminal({ columns: 8, rows: 2 })
+    terminal.write('\u001b]0;')
+    const pointer = memory.allocate(4)
+    memory.bytes.set(new TextEncoder().encode('\u0007abc'), pointer)
+    const input = memory.bytes.subarray(pointer, pointer + 4)
+    const allocateRaw = memory.allocateRaw.bind(memory)
+    const wasm = runtime.exports.memory
+    const allocate = vi.spyOn(memory, 'allocateRaw').mockImplementation((length) => {
+      // Force the growth that detaches every existing view of linear memory.
+      wasm.grow(1)
+      return allocateRaw(length)
+    })
+    const reached = terminal.writeThroughGround(input, 4, () => undefined)
+    allocate.mockRestore()
+    memory.free(pointer, 4)
+    expect(reached).toBe(true)
+    const renderState = runtime.createRenderState(terminal)
+    expect(rowText(renderState.snapshot().rows[0]!).trimEnd()).toBe('abc')
     renderState.dispose()
     terminal.dispose()
   })
