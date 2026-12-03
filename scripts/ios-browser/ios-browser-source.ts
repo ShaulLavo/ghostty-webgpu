@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,7 +56,7 @@ export const nativeSourceHashes = {
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
 } satisfies Record<NativeStage, string>
 
-// Non-production files reached from stage originals, pinned by repository path alongside them.
+// Test-owned files reached from stage originals, pinned by repository path alongside them.
 export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'bench/comparison-fixtures.ts':
     '3b1ac9fd005cfca5886d643ddf005e2eab8c79d6aa801d4aeccd5c1e7604496a',
@@ -116,29 +116,59 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const parsedExtensions = /\.(?:[cm]?[jt]sx?)$/
+const parsed = new Map<string, { source: string; imports: string[] }>()
 
-/** Production `src` code (the code under test), its built `dist`, and packages stay unpinned. */
-function isUnpinned(path: string): boolean {
-  if (/^(?:\.\.|dist|packages|node_modules)\//.test(path)) return true
-  return path.startsWith('src/') && !/(?:^|\/)tests\//.test(path) && !path.endsWith('.test.ts')
+/** Test-owned anywhere in the repository and its workspace packages, built `dist/` included. */
+function isTestOwned(path: string): boolean {
+  return (
+    /(?:^|\/)(?:tests|fixtures)\//.test(path) ||
+    /(?:^|\/)(?:scripts|bench)\//.test(path) ||
+    /\.test\.[^/]+$/.test(path)
+  )
 }
 
-/** Pinned files reachable from `entry` through static and literal dynamic imports. */
+/**
+ * Test-owned files reachable from `entry`. The walk follows every local file, production code
+ * included, and stops only at installed dependencies and built-ins; only test-owned files are pinned.
+ * Threat model: the pin guards checked-in test helpers against accidental drift. Hand-placed files
+ * in gitignored build output are out of scope.
+ */
 export async function nativePinnedImports(entry: string): Promise<string[]> {
-  const found = new Set<string>()
+  const seen = new Set([relative(root, entry)])
   const pending = [entry]
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-    if (!parsedExtensions.test(file)) continue
-    for (const path of moduleImports(file, await readFile(file, 'utf8'))) {
-      if (isUnpinned(path) || found.has(path) || root + path === entry) continue
-      found.add(path)
+    for (const path of await moduleImports(file)) {
+      if (seen.has(path) || /^\.\.\/|(?:^|\/)node_modules\//.test(path)) continue
+      seen.add(path)
       pending.push(root + path)
     }
   }
-  return Array.from(found).sort()
+  seen.delete(relative(root, entry))
+  return Array.from(seen).filter(isTestOwned).sort()
 }
 
-function moduleImports(file: string, source: string): string[] {
+async function moduleImports(file: string): Promise<string[]> {
+  if (!parsedExtensions.test(file)) return []
+  const source = await readSource(file)
+  if (source === undefined) return []
+  const cached = parsed.get(file)
+  if (cached?.source === source) return cached.imports
+  const imports = parseImports(file, source)
+  parsed.set(file, { source, imports })
+  return imports
+}
+
+// An unbuilt production file is a leaf; a missing test-owned file still fails its pin check.
+async function readSource(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch (cause) {
+    if (isTestOwned(relative(root, file))) throw cause
+    return undefined
+  }
+}
+
+function parseImports(file: string, source: string): string[] {
   const { errors, module } = parseSync(file, source)
   if (errors.length) throw new Error(`Cannot parse native manifest source: ${file}`)
   const specifiers = module.staticImports
@@ -151,7 +181,7 @@ function moduleImports(file: string, source: string): string[] {
         literalSpecifier(source.slice(moduleRequest.start, moduleRequest.end)),
       ),
     )
-  return specifiers.flatMap((specifier) => repositoryPath(file, specifier))
+  return specifiers.flatMap((specifier) => localPaths(file, specifier))
 }
 
 function literalSpecifier(expression: string): string[] {
@@ -159,14 +189,62 @@ function literalSpecifier(expression: string): string[] {
   return literal ? [literal[2]!] : []
 }
 
-// Relative and Vite root-relative specifiers name repository files; packages do not.
-function repositoryPath(file: string, specifier: string): string[] {
+// Relative, Vite root-relative and workspace-package specifiers name repository files.
+function localPaths(file: string, specifier: string): string[] {
   const bare = specifier.replace(/\?.*$/, '')
-  if (!bare.startsWith('.') && !bare.startsWith('/')) return []
-  const absolute = bare.startsWith('/') ? join(root, bare) : join(dirname(file), bare)
-  const typed =
-    absolute.endsWith('.js') && !existsSync(absolute) ? absolute.slice(0, -3) + '.ts' : absolute
-  return [relative(root, typed)]
+  if (bare.startsWith('/')) return [repositoryPath(join(root, bare))]
+  if (bare.startsWith('.')) return [repositoryPath(join(dirname(file), bare))]
+  return workspaceTargets(bare).map((target) => repositoryPath(target))
+}
+
+// Specifiers keep their `.js` spelling unless only the TypeScript source exists.
+function repositoryPath(absolute: string): string {
+  const source = absolute.slice(0, -3) + '.ts'
+  const typed = absolute.endsWith('.js') && !existsSync(absolute) && existsSync(source)
+  return relative(root, typed ? source : absolute)
+}
+
+const workspaces = workspacePackages()
+
+function workspacePackages(): Map<string, string> {
+  const manifest = readManifest(root)
+  const packages = new Map([[manifest.name, root]])
+  for (const pattern of manifest.workspaces.packages) {
+    const directories = pattern.endsWith('/*')
+      ? readdirSync(join(root, pattern.slice(0, -2)), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join(root, pattern.slice(0, -2), entry.name))
+      : [join(root, pattern)]
+    for (const directory of directories) packages.set(readManifest(directory).name, directory + '/')
+  }
+  return packages
+}
+
+function readManifest(directory: string) {
+  return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
+    name: string
+    exports?: Record<string, unknown>
+    workspaces: { packages: string[] }
+  }
+}
+
+// Every non-type export condition of a workspace subpath; other bare specifiers are dependencies.
+function workspaceTargets(specifier: string): string[] {
+  const name = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/')
+  const directory = workspaces.get(name)
+  if (!directory) return []
+  const subpath = '.' + specifier.slice(name.length)
+  const targets = exportTargets(readManifest(directory).exports?.[subpath])
+  if (!targets.length) throw new Error(`Cannot resolve workspace import: ${specifier}`)
+  return targets.map((target) => join(directory, target))
+}
+
+function exportTargets(entry: unknown): string[] {
+  if (typeof entry === 'string') return [entry]
+  if (!entry || typeof entry !== 'object') return []
+  return Object.entries(entry).flatMap(([condition, target]) =>
+    condition.startsWith('types') ? [] : exportTargets(target),
+  )
 }
 
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
@@ -181,7 +259,7 @@ export function verifyNativeHelperBytes(helper: string, bytes: string | Uint8Arr
   throw new Error(`Native manifest helper changed: ${helper}`)
 }
 
-/** Checks every non-production file `entry` reaches against its pin. */
+/** Checks every test-owned file `entry` reaches against its pin. */
 export async function verifyNativeHelpers(entry: string): Promise<void> {
   for (const helper of await nativePinnedImports(entry))
     verifyNativeHelperBytes(helper, await readFile(root + helper))

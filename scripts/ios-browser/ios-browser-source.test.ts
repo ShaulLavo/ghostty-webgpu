@@ -56,7 +56,7 @@ test('the launcher wrapper rejects changed bytes read from the selected source f
   await verifyNativeSource('synthetic')
 })
 
-test('every non-production file a stage original reaches is pinned, and every pin is reached', async () => {
+test('every test-owned file a stage original reaches is pinned, and every pin is reached', async () => {
   const reached = new Set<string>()
   for (const stage of Object.keys(nativeSourceHashes)) {
     assert(isNativeStage(stage))
@@ -85,36 +85,62 @@ test('a changed cancellation assertion inside the shared helper rejects both wri
   await verifyNativeSource('worker-write-queue')
 })
 
-test('a stage original that imports an unpinned helper fails the helper check', async () => {
+const gutted = 'export async function expectCancelled() {}\n'
+const unpinnedHelperCases = [
+  {
+    name: 'a relative src tests/ helper',
+    importLine: "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
+    helper: 'src/tests/write-queue-assertions.js',
+    files: {},
+  },
+  {
+    name: 'a Vite root-relative dynamic import',
+    importLine: "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
+    helper: 'src/tests/write-queue-assertions.js',
+    files: {},
+  },
+  {
+    name: 'a scripts/fixtures helper',
+    importLine:
+      "import { expectCancelled } from '../../../scripts/fixtures/ios-browser/write-queue-assertions.js'",
+    helper: 'scripts/fixtures/ios-browser/write-queue-assertions.js',
+    files: {},
+  },
+  {
+    name: 'a workspace package tests/ helper',
+    importLine:
+      "import { expectCancelled } from '../../../packages/shaders/src/tests/write-queue-assertions.js'",
+    helper: 'packages/shaders/src/tests/write-queue-assertions.js',
+    files: {},
+  },
+  {
+    name: 'a tests/ helper reached only through production src',
+    importLine: "import { expectCancelled } from '../write-queue-bridge.js'",
+    helper: 'src/dom/tests/write-queue-assertions.js',
+    files: {
+      'src/dom/write-queue-bridge.js':
+        "export { expectCancelled } from './tests/write-queue-assertions.js'\n",
+    },
+  },
+  {
+    name: 'a built dist tests/ helper',
+    importLine: "import { expectCancelled } from '../../../dist/tests/write-queue-assertions.js'",
+    helper: 'dist/tests/write-queue-assertions.js',
+    files: {},
+  },
+] as const
+
+test.each(unpinnedHelperCases)('$name fails the helper check as not pinned', async (row) => {
   const entry = nativeStage('write-queue').file
   const original = await readFile(entry, 'utf8')
-  const gutted = 'export async function expectCancelled(): Promise<void> {}\n'
-  for (const [importLine, helper] of [
-    [
-      "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
-      'src/tests/write-queue-assertions.ts',
-    ],
-    [
-      "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
-      'src/tests/write-queue-assertions.ts',
-    ],
-    [
-      "import { expectCancelled } from '../../../scripts/fixtures/ios-browser/write-queue-assertions.js'",
-      'scripts/fixtures/ios-browser/write-queue-assertions.ts',
-    ],
-  ] as const) {
-    const files = new Map([
-      [entry, `${original}\n${importLine}\n`],
-      [join(root, helper), gutted],
-    ])
-    await withReplacedFiles(files, async () => {
-      await assert.rejects(
-        verifyNativeHelpers(entry),
-        { message: `Native manifest helper is not pinned: ${helper}` },
-        importLine,
-      )
+  const files = new Map<string, string>([[entry, `${original}\n${row.importLine}\n`]])
+  const sources = Object.entries<string>(row.files).concat([[row.helper, gutted]])
+  for (const [path, source] of sources) files.set(join(root, path), source)
+  await withReplacedFiles(files, async () => {
+    await assert.rejects(verifyNativeHelpers(entry), {
+      message: `Native manifest helper is not pinned: ${row.helper}`,
     })
-  }
+  })
   await verifyNativeHelpers(entry)
 })
 

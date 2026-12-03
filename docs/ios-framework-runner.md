@@ -16,7 +16,7 @@ Run the synthetic stage first. Supply a new absolute result path in an existing 
 bun run test:browser --native-ios --stage synthetic --udid "$SIMULATOR_UUID" --result "$RESULT_DIRECTORY/synthetic.json"
 ```
 
-The other supported stages are `viewport`, the complete five-case saved-viewport file, `bulk-snapshot`, the complete one-case bulk-snapshot file, and `font-resources`, the complete five-case font-resource file. The font stage expands both original retirement parameters and uses the checked-in replacement WOFF2 plus the original invalid data URL. It needs no additional provider operation. Each stage has an independent manifest. Source hashes cover each stage file and every file it reaches through imports except production `src` code, built `dist` and packages, and reject changed or unpinned files before allocation. There is no arbitrary file or name filter on this route.
+The other supported stages are `viewport`, the complete five-case saved-viewport file, `bulk-snapshot`, the complete one-case bulk-snapshot file, and `font-resources`, the complete five-case font-resource file. The font stage expands both original retirement parameters and uses the checked-in replacement WOFF2 plus the original invalid data URL. It needs no additional provider operation. Each stage has an independent manifest. Source hashes cover each stage file and every test-owned file it reaches through imports (under `tests/`, `fixtures/`, `scripts/` or `bench/`, or named `*.test.*`). The walk follows production code, workspace packages and built `dist/` and stops only at installed dependencies. Changed or unpinned files are rejected before allocation. There is no arbitrary file or name filter on this route.
 
 The equivalent explicit source command is:
 
