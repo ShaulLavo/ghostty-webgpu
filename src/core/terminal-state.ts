@@ -14,7 +14,8 @@ interface NativeState {
 
 /** Keeps the bytes of an unfinished sequence so a snapshot can carry the parser mid-sequence. */
 export function trackContinuation(native: NativeState, terminal: number): void {
-  const pointer = native.memory.borrow(4)
+  // Not the shared scratch: creating a terminal must leave its cold allocation to the first write.
+  const pointer = native.memory.allocate(4)
   try {
     native.memory.view.setUint32(pointer, continuationLimitBytes, true)
     assertGhosttyResult(
@@ -22,7 +23,7 @@ export function trackContinuation(native: NativeState, terminal: number): void {
       native.exports.ghostty_terminal_set(terminal, TerminalOption.ContinuationMaxBytes, pointer),
     )
   } finally {
-    native.memory.release(pointer, 4)
+    native.memory.free(pointer, 4)
   }
 }
 
