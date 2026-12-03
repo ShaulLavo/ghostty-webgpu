@@ -18,35 +18,23 @@ function currentHost(): SuiteHost {
   return { shared: true, interfaces: interfaceNames(readFileSync('/proc/net/dev', 'utf8')) }
 }
 
-function shellWord(word: string): string {
-  if (/^[\w./:=@-]+$/.test(word)) return word
-  return `'${word.replaceAll("'", `'\\''`)}'`
-}
-
-type Env = Readonly<Record<string, string | undefined>>
-
-// Engine and selection settings may have been set inline, so a copied command has to repeat them.
-function withSettings(command: readonly string[], env: Env): readonly string[] {
-  const settings = Object.entries(env)
-    .filter(([name]) => /^(GHOSTTY|PLAYWRIGHT)_/.test(name))
-    .map(([name, value]) => `${name}=${value}`)
-  if (settings.length === 0) return command
-  return ['env'].concat(settings.toSorted(), command)
-}
+// The caller's own command is never rebuilt: inline settings are not visible from here, and
+// echoing the environment could print secrets. The runner passes the environment through.
+const prefix = `bun ${runner} --host local --class browser --net loopback browser-tests -- env`
 
 // Chromium aborts in-flight requests, loopback ones included, when any host address changes.
-export function requireLoopback(
-  suite: string,
-  command: readonly string[],
-  host: SuiteHost = currentHost(),
-  env: Env = process.env,
-): void {
+export function requireLoopback(suite: string, host: SuiteHost = currentHost()): void {
   if (!host.shared) return
   const outside = host.interfaces.filter((name) => name !== 'lo')
   if (outside.length === 0) return
   throw new Error(
-    `${suite} needs a loopback-only network on this host, but can see ${outside.join(', ')}.\n` +
-      `Run it as: bun ${runner} --host local --class browser --net loopback ${suite} -- ` +
-      withSettings(command, env).map(shellWord).join(' '),
+    [
+      `${suite} needs a loopback-only network on this host, but can see ${outside.join(', ')}.`,
+      "Other jobs' containers change interfaces here, and Chromium then aborts its requests.",
+      'Put this in front of your own command line, unchanged, inline VAR=value settings included:',
+      `  ${prefix}`,
+      'For example, `bun run test:browser` becomes:',
+      `  ${prefix} bun run test:browser`,
+    ].join('\n'),
   )
 }

@@ -14,27 +14,34 @@ test('reads every interface, including ones that carry no traffic', () => {
   assert.deepEqual(interfaceNames(table), ['lo', 'docker0'])
 })
 
-test('refuses a shared host whose network other jobs can change, with a command to copy', () => {
-  const host = { shared: true, interfaces: interfaceNames(table) }
-  assert.throws(() => requireLoopback('suite-name', ['bun', 'a file.ts', "-t=it's"], host, {}), {
-    message:
-      'suite-name needs a loopback-only network on this host, but can see docker0.\n' +
-      'Run it as: bun /work/heavy-runner/current/run.js --host local --class browser ' +
-      "--net loopback suite-name -- bun 'a file.ts' '-t=it'\\''s'",
+const shared = { shared: true, interfaces: interfaceNames(table) }
+const prefix =
+  'bun /work/heavy-runner/current/run.js --host local --class browser ' +
+  '--net loopback browser-tests -- env'
+
+test('refuses a shared host, with a prefix for the command of the caller', () => {
+  assert.throws(() => requireLoopback('suite-name', shared), {
+    message: [
+      'suite-name needs a loopback-only network on this host, but can see docker0.',
+      "Other jobs' containers change interfaces here, and Chromium then aborts its requests.",
+      'Put this in front of your own command line, unchanged, inline VAR=value settings included:',
+      `  ${prefix}`,
+      'For example, `bun run test:browser` becomes:',
+      `  ${prefix} bun run test:browser`,
+    ].join('\n'),
   })
 })
 
-test('keeps inline engine and selection settings in the command to copy', () => {
-  const host = { shared: true, interfaces: interfaceNames(table) }
-  vi.stubEnv('GHOSTTY_BROWSER_ENGINE', 'webkit')
-  vi.stubEnv('PLAYWRIGHT_BROWSERS_PATH', '/tmp/some browsers')
+test('prints no environment values in the refusal', () => {
+  vi.stubEnv('GHOSTTY_TOKEN', 'secret')
+  vi.stubEnv('PLAYWRIGHT_TOKEN', 'secret')
+  vi.stubEnv('WAYLAND_DISPLAY', 'secret')
   try {
     assert.throws(
-      () => requireLoopback('test:browser', ['bun', 'run', 'test:browser'], host),
+      () => requireLoopback('suite-name', shared),
       (error: Error) => {
-        const copied = error.message.slice(error.message.indexOf('--net loopback'))
-        assert.match(copied, / -- env .*GHOSTTY_BROWSER_ENGINE=webkit .*bun run test:browser$/)
-        assert.match(copied, /'PLAYWRIGHT_BROWSERS_PATH=\/tmp\/some browsers'/)
+        assert.ok(error.message.includes(prefix))
+        assert.doesNotMatch(error.message, /secret|GHOSTTY_|PLAYWRIGHT_|WAYLAND_/)
         return true
       },
     )
@@ -44,6 +51,6 @@ test('keeps inline engine and selection settings in the command to copy', () => 
 })
 
 test('runs in a loopback-only network, and on hosts that are not shared', () => {
-  requireLoopback('suite-name', ['true'], { shared: true, interfaces: ['lo'] })
-  requireLoopback('suite-name', ['true'], { shared: false, interfaces: ['lo', 'eth0'] })
+  requireLoopback('suite-name', { shared: true, interfaces: ['lo'] })
+  requireLoopback('suite-name', { shared: false, interfaces: ['lo', 'eth0'] })
 })

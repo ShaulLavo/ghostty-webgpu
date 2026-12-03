@@ -10,14 +10,7 @@ import { requireLoopback } from '../../browser/require-loopback.ts'
 import { combinedControlModes } from './ios-browser-bound-operations-modes.ts'
 
 const entry = fileURLToPath(new URL('./ios-browser-bound-operations-control.ts', import.meta.url))
-beforeAll(() =>
-  requireLoopback('ios-browser-bound-operations-combined', [
-    'bunx',
-    'vitest',
-    'run',
-    'scripts/ios-browser/controls/ios-browser-bound-operations-combined.test.ts',
-  ]),
-)
+beforeAll(() => requireLoopback('ios-browser-bound-operations-combined'))
 test.concurrent.each(combinedControlModes)(
   'combined admitted DOM, official provider and SDK: %s',
   combinedControl,

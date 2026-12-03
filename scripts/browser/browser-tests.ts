@@ -34,7 +34,7 @@ if (forwarded[0] === '--native-ios') {
 } else {
   // Help runs no tests, so it needs no isolated network.
   const helpOnly = forwarded.length === 1 && ['--help', '-h'].includes(forwarded[0] ?? '')
-  if (!helpOnly) requireLoopback('test:browser', ['bun', 'run', 'test:browser'].concat(forwarded))
+  if (!helpOnly) requireLoopback('test:browser')
   const root = fileURLToPath(new URL('../..', import.meta.url))
   const before = checkoutStatus(root)
   try {
