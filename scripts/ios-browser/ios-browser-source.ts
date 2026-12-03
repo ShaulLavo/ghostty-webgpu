@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import type { NativeStage } from './ios-browser-options.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 
@@ -52,11 +53,53 @@ export const nativeSourceHashes = {
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
 } satisfies Record<NativeStage, string>
 
+// Test-owned modules that stage originals import, pinned by repository path alongside them.
+export const nativeHelperHashes = {
+  'src/dom/tests/displayed-session.ts':
+    '836e13354f44dce53a7979d913881f7a836293c19d9305092bf96038a4ce927f',
+  'src/render/tests/comparison-sheet.ts':
+    '7d24f1734991148c399e2e65503c22b642a5851324adba55ac61a4d542ddc7c8',
+  'src/render/tests/fake-clock.ts':
+    '196ebb8f7d6447612769c5ae9e94d0abee47063672eca1abaa6998fb4e681c8c',
+  'src/render/tests/render-fixtures.ts':
+    '8d2fc77fdcf5282d3ca255c8ac12b26cf51eb054a73d4414553fb5762316ee7c',
+  'src/tests/write-queue-cancellation.ts':
+    'fc05549c4e182dc35d02c541352d2803c7d29d43c4184378cb45e866793d0fc6',
+} as const
+
+export type NativeHelper = keyof typeof nativeHelperHashes
+
+// Every pinned helper a stage original reaches through its imports.
+export const nativeSourceHelpers: Partial<Record<NativeStage, readonly NativeHelper[]>> = {
+  'shared-atlas': ['src/render/tests/fake-clock.ts', 'src/render/tests/render-fixtures.ts'],
+  'displayed-frame-boundaries': [
+    'src/dom/tests/displayed-session.ts',
+    'src/render/tests/fake-clock.ts',
+  ],
+  'write-queue': ['src/tests/write-queue-cancellation.ts'],
+  'worker-write-queue': ['src/tests/write-queue-cancellation.ts'],
+  'glyph-constraints': ['src/render/tests/comparison-sheet.ts'],
+  sprites: ['src/render/tests/comparison-sheet.ts'],
+}
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+
+export function nativeHelperFile(helper: NativeHelper): string {
+  return root + helper
+}
+
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
   if (createHash('sha256').update(bytes).digest('hex') === nativeSourceHashes[stage]) return
   throw new Error(`Native manifest source changed: ${nativeStage(stage).file}`)
 }
 
+export function verifyNativeHelperBytes(helper: NativeHelper, bytes: string | Uint8Array): void {
+  if (createHash('sha256').update(bytes).digest('hex') === nativeHelperHashes[helper]) return
+  throw new Error(`Native manifest helper changed: ${helper}`)
+}
+
 export async function verifyNativeSource(stage: NativeStage): Promise<void> {
   verifyNativeSourceBytes(stage, await readFile(nativeStage(stage).file))
+  for (const helper of nativeSourceHelpers[stage] ?? [])
+    verifyNativeHelperBytes(helper, await readFile(nativeHelperFile(helper)))
 }
