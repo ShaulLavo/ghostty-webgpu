@@ -118,11 +118,19 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
   {
     name: 'a helper reached only from a config setup file',
     files: {
-      'vite.config.mjs': "export default { test: { setupFiles: ['src/P/setup.ts'] } }\n",
+      'vite.config.mjs': "export default { test: { setupFiles: ['src/tests/P/setup.ts'] } }\n",
       'src/P/entry.ts': 'export const entry = 1\n',
-      'src/P/setup.ts': "import '../tests/P/helper.js'\n",
+      'src/tests/P/setup.ts': "import './helper.js'\n",
     },
     helper: 'src/tests/P/helper.ts',
+  },
+  {
+    name: 'a config setup file outside the test directories',
+    files: {
+      'vite.config.mjs': "export default { test: { setupFiles: ['browser-setup.ts'] } }\n",
+      'src/P/entry.ts': 'export const entry = 1\n',
+    },
+    helper: 'browser-setup.ts',
   },
   {
     name: 'a relative src tests/ helper',
@@ -283,6 +291,23 @@ test.each(unpinnedHelperCases)('$name fails the helper check as not pinned', asy
   await withProbe(row, async (entry, project) => {
     await assert.rejects(verifyNativeHelpers(entry, project), {
       message: `Native manifest helper is not pinned: ${row.helper}`,
+    })
+  })
+})
+
+test('a config with Vitest projects fails the helper check', async () => {
+  const row = {
+    name: 'projects',
+    files: {
+      'vite.config.mjs':
+        "export default { test: { projects: [{ test: { setupFiles: ['src/P/setup.ts'] } }] } }\n",
+      'src/P/entry.ts': 'export const entry = 1\n',
+    },
+    helper: 'src/P/setup.ts',
+  }
+  await withProbe(row, async (entry, project) => {
+    await assert.rejects(verifyNativeHelpers(entry, project), {
+      message: 'Native manifest verification does not support Vitest test.projects',
     })
   })
 })

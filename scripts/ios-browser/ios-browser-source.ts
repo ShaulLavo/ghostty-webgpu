@@ -206,7 +206,10 @@ export async function nativePinnedImports(
       const files = await reachedFiles(server.environments.client, project.root, path)
       for (const file of files) reached.add(file)
     }
-    return Array.from(reached).filter(isTestOwned).sort()
+    // Setup files run before every stage wherever they live, so they are pinned by path.
+    return Array.from(reached)
+      .filter((file) => setup.includes(file) || isTestOwned(file))
+      .sort()
   } finally {
     await Promise.resolve(server?.close()).finally(() =>
       rm(cacheDir, { force: true, recursive: true }),
@@ -216,7 +219,12 @@ export async function nativePinnedImports(
 
 // The Vitest `setupFiles` of a resolved config, relative to its root.
 function setupFiles(config: ViteDevServer['config']): string[] {
-  const { test } = config as { test?: { setupFiles?: string | readonly string[] } }
+  const { test } = config as {
+    test?: { setupFiles?: string | readonly string[]; projects?: unknown }
+  }
+  // Per-project setup files would run unpinned, so the stage config must declare them at the top.
+  if (test?.projects !== undefined)
+    throw new Error('Native manifest verification does not support Vitest test.projects')
   return Array.from([test?.setupFiles ?? []].flat(), (file) =>
     relative(config.root, resolve(config.root, file)),
   )
