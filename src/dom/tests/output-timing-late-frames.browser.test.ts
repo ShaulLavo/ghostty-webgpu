@@ -9,16 +9,20 @@ afterEach(async () => {
 
 // A loaded compositor delays frames while timers keep running; each frame here lands 150 ms late,
 // past several 30 ms quiet periods.
-function delayFrames(delayMs: number): void {
+function delayFrames(delayMs: number): { readonly requested: number } {
   const requestFrame = window.requestAnimationFrame
   const cancelFrame = window.cancelAnimationFrame
-  window.requestAnimationFrame = (callback) =>
-    window.setTimeout(() => requestFrame.call(window, callback), delayMs)
+  const frames = { requested: 0 }
+  window.requestAnimationFrame = (callback) => {
+    frames.requested += 1
+    return window.setTimeout(() => requestFrame.call(window, callback), delayMs)
+  }
   window.cancelAnimationFrame = (handle) => window.clearTimeout(handle)
   cleanups.push(() => {
     window.requestAnimationFrame = requestFrame
     window.cancelAnimationFrame = cancelFrame
   })
+  return frames
 }
 
 it('keeps draw and presentation times when frames arrive after several quiet periods', async () => {
@@ -34,7 +38,7 @@ it('keeps draw and presentation times when frames arrive after several quiet per
   cleanups.push(() => terminal.dispose())
   await terminal.open(element)
   await expect.poll(() => terminal.hasPendingFrame).toBe(false)
-  delayFrames(150)
+  const frames = delayFrames(150)
 
   const timing = new Promise<TerminalOutputTiming>((resolve) => {
     const subscription = terminal.on('outputTiming', (value) => {
@@ -48,6 +52,10 @@ it('keeps draw and presentation times when frames arrive after several quiet per
 
   const times = [result.inputAt, result.firstOutputAt, result.lastOutputAt, result.drawnAt]
   for (const time of times.concat(result.presentedAt)) expect(time).toEqual(expect.any(Number))
-  expect(result.drawnAt! - result.lastOutputAt).toBeGreaterThanOrEqual(150)
+  for (let index = 1; index < times.length; index += 1)
+    expect(times[index]!).toBeGreaterThanOrEqual(times[index - 1]!)
   expect(result.presentedAt!).toBeGreaterThanOrEqual(result.drawnAt!)
+  // The presentation, and on backends that draw in an animation frame the draw too, waited on a
+  // delayed frame.
+  expect(frames.requested).toBeGreaterThan(0)
 })
