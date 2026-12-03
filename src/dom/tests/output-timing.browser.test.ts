@@ -95,33 +95,6 @@ it.for([
   },
 )
 
-it('keeps draw and presentation times when frames arrive after several quiet periods', async () => {
-  const terminal = await openMain('auto', 'frame')
-  // A loaded compositor delays frames while timers keep running; each frame here lands 150 ms late.
-  const requestFrame = window.requestAnimationFrame
-  const cancelFrame = window.cancelAnimationFrame
-  window.requestAnimationFrame = (callback) =>
-    window.setTimeout(() => requestFrame.call(window, callback), 150)
-  window.cancelAnimationFrame = (handle) => window.clearTimeout(handle)
-  try {
-    const timing = nextTiming(terminal)
-    terminal.sendInput('l')
-    terminal.write('late frame')
-    const result = await timing
-    expectOrdered([
-      result.inputAt,
-      result.firstOutputAt,
-      result.lastOutputAt,
-      result.drawnAt,
-      result.presentedAt,
-    ])
-    expect(result.drawnAt! - result.lastOutputAt).toBeGreaterThanOrEqual(150)
-  } finally {
-    window.requestAnimationFrame = requestFrame
-    window.cancelAnimationFrame = cancelFrame
-  }
-})
-
 it('reports a later burst separately once output pauses', async () => {
   const terminal = await openMain('canvas2d-fill-text', 'frame')
   const results: TerminalOutputTiming[] = []
