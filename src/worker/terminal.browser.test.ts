@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Terminal as MainTerminal, type GhosttyWebGpuRendererFactory } from '../../dist/index.js'
 import { attachTerminalHotkeys } from '../../dist/extensions/hotkeys/index.js'
-import { Terminal as WorkerTerminal, TerminalWorkerError } from '../../dist/worker/index.js'
+import {
+  Terminal as WorkerTerminal,
+  TerminalWorkerError,
+  TerminalWorkerPool,
+} from '../../dist/worker/index.js'
 import { workerOpenTimeout, workerOperationTimeout } from '../../dist/worker/protocol.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../dist/render/webgl/renderer.js'
@@ -1422,44 +1426,133 @@ it.each(['webgl', 'webgpu'] as const)(
   },
 )
 
-it('gives open and the requests queued behind it the open hang guard', async () => {
-  const terminal = await create('webgl')
+type HeldRequest = { port: MessagePort; args: Parameters<MessagePort['postMessage']> }
+
+/**
+ * Holds every request a terminal sends from its `open` onward, as a worker blocked creating that
+ * renderer would. Requests from other terminals still go through.
+ */
+function holdOpenRequests() {
   const post = MessagePort.prototype.postMessage
-  // Holding requests from open onward stands in for a worker blocked in WebGL context creation.
-  const held: { port: MessagePort; args: Parameters<MessagePort['postMessage']> }[] = []
+  const held: HeldRequest[] = []
   const send = vi.spyOn(MessagePort.prototype, 'postMessage').mockImplementation(function (
     this: MessagePort,
     ...args
   ) {
     const message = args[0] as { type?: string; command?: string } | undefined
     const request = message?.type === 'request'
-    if (request && (held.length > 0 || message.command === 'open')) held.push({ port: this, args })
+    if (request && (message.command === 'open' || held[0]?.port === this))
+      held.push({ port: this, args })
     else post.apply(this, args)
   })
+  return {
+    held,
+    release() {
+      send.mockRestore()
+      for (const { port, args } of held) post.apply(port, args)
+    },
+    restore: () => send.mockRestore(),
+  }
+}
+
+/** The page's worker reply guards, ignoring the short timers the page and test also use. */
+function watchHangGuards() {
   const timeout = vi.spyOn(globalThis, 'setTimeout')
-  const guards = () =>
-    timeout.mock.calls
-      .map(([, delay]) => delay ?? 0)
-      .filter((delay) => delay >= workerOperationTimeout)
+  return {
+    guards: () =>
+      timeout.mock.calls
+        .map(([, delay]) => delay ?? 0)
+        .filter((delay) => delay >= workerOperationTimeout),
+    clear: () => timeout.mockClear(),
+    restore: () => timeout.mockRestore(),
+  }
+}
+
+it('gives open and the requests queued behind it the open hang guard', async () => {
+  const terminal = await create('webgl')
+  const requests = holdOpenRequests()
+  const timers = watchHangGuards()
   try {
     const opening = terminal.open(container()).then(
       () => undefined,
       (cause: unknown) => cause,
     )
-    await eventually(() => held.length === 1)
-    expect(guards()).toEqual([workerOpenTimeout])
-    timeout.mockClear()
+    await eventually(() => requests.held.length === 1)
+    expect(timers.guards()).toEqual([workerOpenTimeout])
+    timers.clear()
     const disposal = terminal.dispose()
-    await eventually(() => held.length === 2)
-    expect(guards()).toEqual([workerOpenTimeout])
-    send.mockRestore()
-    for (const { port, args } of held) post.apply(port, args)
+    await eventually(() => requests.held.length === 2)
+    expect(timers.guards()).toEqual([workerOpenTimeout])
+    requests.release()
     await disposal
     await opening
     expect(terminal.lifecycle).toBe('disposed')
   } finally {
-    send.mockRestore()
-    timeout.mockRestore()
+    requests.restore()
+    timers.restore()
+  }
+})
+
+it('completes a dispose queued behind an open that fails', async () => {
+  const terminal = await create('webgl')
+  const requests = holdOpenRequests()
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const disposal = terminal.dispose()
+    await eventually(() => requests.held.length === 2)
+    // A canvas the worker can't draw on fails its open, which then cleans up and stops this
+    // terminal without answering the dispose behind it.
+    const [request] = requests.held[0]!.args as [{ args: unknown[] }]
+    requests.held[0]!.args = [
+      { ...request, args: [{}].concat(request.args.slice(1)) },
+    ] as unknown as HeldRequest['args']
+    requests.release()
+    await disposal
+    expect(await opening).toMatchObject({ name: 'AbortError' })
+    expect(terminal.lifecycle).toBe('disposed')
+  } finally {
+    requests.restore()
+  }
+})
+
+it('gives every terminal on a worker the open hang guard while one of them opens', async () => {
+  await requireWorkerWebGl()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const pooled = async () => {
+    const terminal = await WorkerTerminal.create({
+      appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+      backend: 'webgl',
+      fonts: [{ family, source: { url: fontUrl } }],
+      pool,
+    })
+    active.push(terminal)
+    return terminal
+  }
+  const first = await pooled()
+  await first.open(container())
+  const second = await pooled()
+  const requests = holdOpenRequests()
+  const timers = watchHangGuards()
+  try {
+    const opening = second.open(container())
+    await eventually(() => requests.held.length === 1)
+    timers.clear()
+    const blocked = first.setFont({ size: 18 })
+    await eventually(() => timers.guards().length > 0)
+    expect(new Set(timers.guards())).toEqual(new Set([workerOpenTimeout]))
+    requests.release()
+    await opening
+    await blocked
+    timers.clear()
+    await first.setFont({ size: 16 })
+    expect(new Set(timers.guards())).toEqual(new Set([workerOperationTimeout]))
+  } finally {
+    requests.restore()
+    timers.restore()
   }
 })
 
