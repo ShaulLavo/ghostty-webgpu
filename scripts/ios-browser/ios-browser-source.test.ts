@@ -199,10 +199,9 @@ async function withProbe(
   run: (entry: string, project: NativeGraphProject) => Promise<void>,
 ): Promise<void> {
   // Vite reports real paths, and macOS reaches tmpdir() through a symlink.
-  const project = {
-    root: realpathSync(await mkdtemp(join(tmpdir(), 'ghostty-pin-probe-'))) + '/',
-    configFile: false as const,
-  }
+  const root = realpathSync(await mkdtemp(join(tmpdir(), 'ghostty-pin-probe-'))) + '/'
+  const config = row.files['vite.config.mjs'] === undefined ? false : root + 'vite.config.mjs'
+  const project: NativeGraphProject = { root, configFile: config }
   try {
     for (const [path, source] of Object.entries(row.files).concat([[row.helper, helperSource]])) {
       await mkdir(dirname(project.root + path), { recursive: true })
@@ -252,6 +251,56 @@ test('a ?raw script is text, so its imports are not walked', async () => {
   await withProbe(row, async (entry, project) => {
     assert.deepEqual(await nativePinnedImports([entry], project), [])
     await verifyNativeHelpers(entry, project)
+  })
+})
+
+test('worker text inside a ?raw module is data, not a worker root', async () => {
+  const row = {
+    name: 'raw worker text',
+    files: {
+      'src/P/entry.ts': "import sample from './raw.ts?raw'\nexport { sample }\n",
+      'src/P/raw.ts': 'export const sample = "/src/P/worker.ts?worker_file&type=module";\n',
+      'src/P/worker.ts': "import '../tests/P/helper.js'\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  }
+  await withProbe(row, async (entry, project) => {
+    assert.deepEqual(await nativePinnedImports([entry], project), [])
+    await verifyNativeHelpers(entry, project)
+  })
+})
+
+// Mirrors a Vite upgrade that stops recording code imports on the module graph.
+const dropImportMetadata = `export default {
+  plugins: [{
+    name: 'drop-import-metadata',
+    configureServer(server) {
+      const graph = server.environments.client.moduleGraph
+      const update = graph.updateModuleInfo.bind(graph)
+      graph.updateModuleInfo = async (module, ...rest) => {
+        const pruned = await update(module, ...rest)
+        delete module.staticImportedUrls
+        return pruned
+      }
+    },
+  }],
+}
+`
+
+test('missing Vite import metadata fails the helper check instead of dropping imports', async () => {
+  const row = {
+    name: 'missing metadata',
+    files: {
+      'vite.config.mjs': dropImportMetadata,
+      'src/P/entry.ts': "export { probe } from './bridge.js'\n",
+      'src/P/bridge.ts': "export { probe } from '../tests/P/helper.js'\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  }
+  await withProbe(row, async (entry, project) => {
+    await assert.rejects(verifyNativeHelpers(entry, project), {
+      message: 'Vite import metadata is missing for /src/P/entry.ts',
+    })
   })
 })
 

@@ -9,6 +9,8 @@ import {
   Visitor,
   type DevEnvironment,
   type EnvironmentModuleNode,
+  type ESTree,
+  type ParseResult,
   type ViteDevServer,
 } from 'vite'
 import type { NativeStage } from './ios-browser-options.ts'
@@ -247,34 +249,57 @@ async function transformed(environment: DevEnvironment, entry: string, url: stri
 // Imports Vite rewrote in the module's code, static and literal dynamic alike. Vite keeps them as
 // `staticImportedUrls` (documented on `updateModuleInfo` as the code-import subset of
 // `importedModules`, untyped publicly); edges plugins add with `addWatchFile` are not in it and are
-// never executed. The module graph normalizes each URL the way the dev server does. The reach test
-// fails if this field stops carrying the graph.
+// never executed. The module graph normalizes each URL the way the dev server does. Vite leaves the
+// field unset only for code without imports, so a module that imports without it fails the walk.
 type ViteModule = EnvironmentModuleNode & { readonly staticImportedUrls?: ReadonlySet<string> }
 
 async function executableUrls(environment: DevEnvironment, module: ViteModule): Promise<string[]> {
+  const parsed = parseSync('transformed.js', module.transformResult?.code ?? '')
+  if (parsed.errors.length) throw new Error(`Cannot parse transformed native module ${module.url}`)
+  const imported = module.staticImportedUrls
+  if (!imported && importsModules(parsed.module))
+    throw new Error(`Vite import metadata is missing for ${module.url}`)
   const imports = await Promise.all(
-    Array.from(module.staticImportedUrls ?? [], (url) =>
-      environment.moduleGraph.getModuleByUrl(url),
-    ),
+    Array.from(imported ?? [], (url) => environment.moduleGraph.getModuleByUrl(url)),
   )
   return imports
-    .flatMap((imported) => (imported ? [imported.url] : []))
-    .concat(workerUrls(module.transformResult?.code ?? ''))
+    .flatMap((dependency) => (dependency ? [dependency.url] : []))
+    .concat(workerScripts(parsed.program))
 }
 
-// Vite's worker plugins emit each worker script as a `?worker_file&type=` URL string, with no graph
-// edge; each one is a separate root the browser requests.
-function workerUrls(code: string): string[] {
-  const { errors, program } = parseSync('transformed.js', code)
-  if (errors.length) throw new Error(`Cannot parse transformed native manifest module`)
+function importsModules(record: ParseResult['module']): boolean {
+  return (
+    record.staticImports.length > 0 ||
+    record.dynamicImports.length > 0 ||
+    record.staticExports.some(({ entries }) => entries.some((entry) => entry.moduleRequest))
+  )
+}
+
+// Vite's worker plugins load each worker script with no graph edge, through one of two generated
+// call shapes: `new Worker("…?worker_file&type=…")` in the `?worker` wrapper, and
+// `new Worker(new URL("…?worker_file&type=…", import.meta.url))` for a worker URL. Each script is a
+// separate root the browser requests. String data, such as a `?raw` module's text, is not a load.
+function workerScripts(program: ParseResult['program']): string[] {
   const urls: string[] = []
   new Visitor({
-    Literal(node) {
-      if (typeof node.value === 'string' && /[?&]worker_file&type=\w+/.test(node.value))
-        urls.push(node.value)
+    NewExpression(node) {
+      const url = workerScript(node)
+      if (url) urls.push(url)
     },
   }).visit(program)
   return urls
+}
+
+function workerScript(node: ESTree.NewExpression): string | undefined {
+  if (node.callee.type !== 'Identifier' || !/^(?:Shared)?Worker$/.test(node.callee.name)) return
+  const [target] = node.arguments
+  const wrapped =
+    target?.type === 'NewExpression' &&
+    target.callee.type === 'Identifier' &&
+    target.callee.name === 'URL'
+  const url = wrapped ? target.arguments[0] : target
+  if (url?.type !== 'Literal' || typeof url.value !== 'string') return
+  return /[?&]worker_file&type=\w+/.test(url.value) ? url.value : undefined
 }
 
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
