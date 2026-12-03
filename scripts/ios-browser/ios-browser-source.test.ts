@@ -11,7 +11,7 @@ import { nativeStage } from './ios-browser-stages.ts'
 import {
   nativeHelperHashes,
   nativeSourceHashes,
-  nativeTestImports,
+  nativePinnedImports,
   verifyNativeHelperBytes,
   verifyNativeHelpers,
   verifyNativeSource,
@@ -56,11 +56,11 @@ test('the launcher wrapper rejects changed bytes read from the selected source f
   await verifyNativeSource('synthetic')
 })
 
-test('every test-owned file a stage original reaches is pinned, and every pin is reached', async () => {
+test('every non-production file a stage original reaches is pinned, and every pin is reached', async () => {
   const reached = new Set<string>()
   for (const stage of Object.keys(nativeSourceHashes)) {
     assert(isNativeStage(stage))
-    for (const helper of await nativeTestImports(nativeStage(stage).file)) {
+    for (const helper of await nativePinnedImports(nativeStage(stage).file)) {
       assert(Object.hasOwn(nativeHelperHashes, helper), `${stage} reaches unpinned ${helper}`)
       reached.add(helper)
     }
@@ -85,22 +85,32 @@ test('a changed cancellation assertion inside the shared helper rejects both wri
   await verifyNativeSource('worker-write-queue')
 })
 
-test('a stage original that imports an unpinned test helper fails the helper check', async () => {
+test('a stage original that imports an unpinned helper fails the helper check', async () => {
   const entry = nativeStage('write-queue').file
   const original = await readFile(entry, 'utf8')
   const gutted = 'export async function expectCancelled(): Promise<void> {}\n'
-  for (const importLine of [
-    "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
-    "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
-  ]) {
+  for (const [importLine, helper] of [
+    [
+      "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
+      'src/tests/write-queue-assertions.ts',
+    ],
+    [
+      "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
+      'src/tests/write-queue-assertions.ts',
+    ],
+    [
+      "import { expectCancelled } from '../../../scripts/fixtures/ios-browser/write-queue-assertions.js'",
+      'scripts/fixtures/ios-browser/write-queue-assertions.ts',
+    ],
+  ] as const) {
     const files = new Map([
       [entry, `${original}\n${importLine}\n`],
-      [join(root, 'src/tests/write-queue-assertions.ts'), gutted],
+      [join(root, helper), gutted],
     ])
     await withReplacedFiles(files, async () => {
       await assert.rejects(
         verifyNativeHelpers(entry),
-        /Native manifest helper is not pinned: src\/tests\/write-queue-assertions\.ts/,
+        { message: `Native manifest helper is not pinned: ${helper}` },
         importLine,
       )
     })

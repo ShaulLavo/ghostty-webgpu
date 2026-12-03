@@ -56,7 +56,7 @@ export const nativeSourceHashes = {
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
 } satisfies Record<NativeStage, string>
 
-// Test-owned files reached from stage originals, pinned by repository path alongside them.
+// Non-production files reached from stage originals, pinned by repository path alongside them.
 export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'bench/comparison-fixtures.ts':
     '3b1ac9fd005cfca5886d643ddf005e2eab8c79d6aa801d4aeccd5c1e7604496a',
@@ -117,19 +117,20 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const parsedExtensions = /\.(?:[cm]?[jt]sx?)$/
 
-/** Test code: under a `tests/` directory, a `*.test.ts` file, or anything under `bench/`. */
-function isTestOwned(path: string): boolean {
-  return /(?:^|\/)tests\//.test(path) || path.endsWith('.test.ts') || path.startsWith('bench/')
+/** Production `src` code (the code under test), its built `dist`, and packages stay unpinned. */
+function isUnpinned(path: string): boolean {
+  if (/^(?:\.\.|dist|packages|node_modules)\//.test(path)) return true
+  return path.startsWith('src/') && !/(?:^|\/)tests\//.test(path) && !path.endsWith('.test.ts')
 }
 
-/** Test-owned files reachable from `entry` through static and literal dynamic imports. */
-export async function nativeTestImports(entry: string): Promise<string[]> {
+/** Pinned files reachable from `entry` through static and literal dynamic imports. */
+export async function nativePinnedImports(entry: string): Promise<string[]> {
   const found = new Set<string>()
   const pending = [entry]
   for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
     if (!parsedExtensions.test(file)) continue
     for (const path of moduleImports(file, await readFile(file, 'utf8'))) {
-      if (!isTestOwned(path) || found.has(path) || root + path === entry) continue
+      if (isUnpinned(path) || found.has(path) || root + path === entry) continue
       found.add(path)
       pending.push(root + path)
     }
@@ -180,9 +181,9 @@ export function verifyNativeHelperBytes(helper: string, bytes: string | Uint8Arr
   throw new Error(`Native manifest helper changed: ${helper}`)
 }
 
-/** Checks every test-owned file `entry` reaches against its pin. */
+/** Checks every non-production file `entry` reaches against its pin. */
 export async function verifyNativeHelpers(entry: string): Promise<void> {
-  for (const helper of await nativeTestImports(entry))
+  for (const helper of await nativePinnedImports(entry))
     verifyNativeHelperBytes(helper, await readFile(root + helper))
 }
 
