@@ -35,7 +35,12 @@ async function version(): Promise<string[][]> {
       calls.push([command].concat(args))
       if (command !== 'bunx') return
       const [, ...rest] = args
-      execFileSync(changesetBin, rest, { cwd, stdio: 'pipe' })
+      try {
+        execFileSync(changesetBin, rest, { cwd, stdio: 'pipe' })
+      } catch (error) {
+        // The CLI prints its error to stdout; surface it for the assertions.
+        throw new Error(String((error as { stdout?: unknown }).stdout), { cause: error })
+      }
     },
   })
   return calls
@@ -135,14 +140,49 @@ test('leaves workspace-only changesets to Changesets and the root untouched', as
 
 test('rejects malformed changesets before touching any file', async () => {
   await writeChangeset('bad', "---\n'ghostty-webgpu': huge\n---\n\nNope.\n")
-  await expect(version()).rejects.toThrow(/invalid bump huge/)
+  await expect(version()).rejects.toThrow(/invalid version type "huge"/)
   expect((await readJson(join(root, 'package.json'))).version).toBe('0.3.38')
   expect(await changesetFiles()).toEqual(['bad.md'])
 })
 
+test('accepts any frontmatter YAML the Changesets parser accepts', async () => {
+  await writeChangeset('quoted-bump', '---\nghostty-webgpu: "patch"\n---\n\nQuoted bump.\n')
+  await writeChangeset(
+    'commented',
+    "---\nghostty-webgpu : minor # root note\n'@ghostty-webgpu/addon': patch # addon note\n---\n\nCommented.\n",
+  )
+
+  await version()
+
+  expect((await readJson(join(root, 'package.json'))).version).toBe('0.4.0')
+  expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
+  expect(await changesetFiles()).toEqual([])
+})
+
+test('restores root entries when Changesets fails, so a retry still releases the root', async () => {
+  const rootSource = "---\n'ghostty-webgpu': patch\n---\n\nRoot fix.\n"
+  const mixedSource = "---\n'ghostty-webgpu': minor\n'@ghostty-webgpu/adon': patch\n---\n\nTypo.\n"
+  await writeChangeset('root-fix', rootSource)
+  await writeChangeset('typo', mixedSource)
+
+  await expect(version()).rejects.toThrow(/adon which is not in the workspace/)
+  expect(await readFile(join(root, '.changeset/root-fix.md'), 'utf8')).toBe(rootSource)
+  expect(await readFile(join(root, '.changeset/typo.md'), 'utf8')).toBe(mixedSource)
+  expect((await readJson(join(root, 'package.json'))).version).toBe('0.3.38')
+
+  await writeChangeset('typo', mixedSource.replace('adon', 'addon'))
+  await version()
+
+  expect((await readJson(join(root, 'package.json'))).version).toBe('0.4.0')
+  expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
+  expect(await readFile(join(root, 'CHANGELOG.md'), 'utf8')).toContain(
+    '## 0.4.0\n\n### Minor Changes\n\n- Typo.\n\n### Patch Changes\n\n- Root fix.\n',
+  )
+})
+
 test('parses, bumps and formats like Changesets', () => {
   expect(parseChangeset('x', '---\n---\n\nEmpty.\n').releases.size).toBe(0)
-  expect(() => parseChangeset('x', 'no frontmatter')).toThrow(/no frontmatter/)
+  expect(() => parseChangeset('x', 'no frontmatter')).toThrow(/missing or invalid frontmatter/)
   expect(bumpVersion('0.3.38', 'major')).toBe('1.0.0')
   expect(bumpVersion('1.2.3', 'minor')).toBe('1.3.0')
   expect(() => bumpVersion('1.0.0-beta.1', 'patch')).toThrow(/non-release/)

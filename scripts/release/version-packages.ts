@@ -1,3 +1,4 @@
+import parse from '@changesets/parse'
 import { execFileSync } from 'node:child_process'
 import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -25,8 +26,6 @@ export interface VersionDependencies {
 }
 
 const defaultRoot = join(import.meta.dirname, '../..')
-// Changeset frontmatter is one `'package-name': bump` entry per line; quotes are optional.
-const releaseLine = /^\s*(['"]?)([^'"\s][^'"]*)\1\s*:\s*(\S+)\s*$/
 const bumpRank: Readonly<Record<Bump, number>> = { none: 0, patch: 1, minor: 2, major: 3 }
 const sectionTitles = [
   ['major', 'Major Changes'],
@@ -34,38 +33,28 @@ const sectionTitles = [
   ['patch', 'Patch Changes'],
 ] as const
 
-function isBump(value: unknown): value is Bump {
-  return typeof value === 'string' && Object.hasOwn(bumpRank, value)
-}
-
 function defaultRun(command: string, args: readonly string[], cwd: string): void {
   execFileSync(command, args, { cwd, stdio: 'inherit' })
 }
 
+/** Parses with Changesets' own parser so every changeset the CLI accepts is accepted here. */
 export function parseChangeset(id: string, source: string): Changeset {
-  const lines = source.replace(/\r\n/g, '\n').split('\n')
-  const end = lines.indexOf('---', 1)
-  if (lines[0] !== '---' || end === -1) throw new Error(`Changeset ${id} has no frontmatter`)
-  const releases = new Map<string, Bump>()
-  for (const line of lines.slice(1, end)) {
-    if (line.trim() === '') continue
-    const match = releaseLine.exec(line)
-    if (!match) throw new Error(`Changeset ${id} has an unreadable release line: ${line}`)
-    const [, , name = '', bump] = match
-    if (!isBump(bump)) throw new Error(`Changeset ${id} has invalid bump ${bump} for ${name}`)
-    releases.set(name, bump)
-  }
-  return {
-    releases,
-    summary: lines
-      .slice(end + 1)
-      .join('\n')
-      .trim(),
+  try {
+    const { releases, summary } = parse(source)
+    return { releases: new Map(Array.from(releases, ({ name, type }) => [name, type])), summary }
+  } catch (error) {
+    throw new Error(`Changeset ${id}: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    })
   }
 }
 
 export function formatChangeset(changeset: Changeset): string {
-  const releases = Array.from(changeset.releases, ([name, bump]) => `'${name}': ${bump}`)
+  // JSON strings are valid double-quoted YAML scalars, so any package name round-trips.
+  const releases = Array.from(
+    changeset.releases,
+    ([name, bump]) => `${JSON.stringify(name)}: ${bump}`,
+  )
   return ['---'].concat(releases, ['---', '', changeset.summary, '']).join('\n')
 }
 
@@ -98,6 +87,8 @@ interface RootSplit {
   readonly changes: readonly RootChange[]
   /** Changesets still naming workspace packages, which `changeset version` must consume. */
   readonly remaining: number
+  /** Puts back every changeset this split rewrote or deleted. */
+  readonly restore: () => Promise<void>
 }
 
 /** Removes the root package from every changeset and returns the root changes it carried. */
@@ -111,17 +102,20 @@ async function takeRootChanges(root: string, rootName: string): Promise<RootSpli
   const changesets = await Promise.all(
     files.map(async (file) => {
       const path = join(directory, file)
-      return { path, changeset: parseChangeset(file, await readFile(path, 'utf8')) }
+      const source = await readFile(path, 'utf8')
+      return { path, source, changeset: parseChangeset(file, source) }
     }),
   )
   const changes: RootChange[] = []
+  const originals: { readonly path: string; readonly source: string }[] = []
   let remaining = 0
-  for (const { path, changeset } of changesets) {
+  for (const { path, source, changeset } of changesets) {
     const bump = changeset.releases.get(rootName)
     if (bump === undefined) {
       remaining += 1
       continue
     }
+    originals.push({ path, source })
     if (bump !== 'none') changes.push({ bump, summary: changeset.summary })
     const releases = new Map(changeset.releases)
     releases.delete(rootName)
@@ -132,7 +126,10 @@ async function takeRootChanges(root: string, rootName: string): Promise<RootSpli
     remaining += 1
     await writeFile(path, formatChangeset({ releases, summary: changeset.summary }))
   }
-  return { changes, remaining }
+  const restore = async (): Promise<void> => {
+    await Promise.all(originals.map(({ path, source }) => writeFile(path, source)))
+  }
+  return { changes, remaining, restore }
 }
 
 async function releaseRoot(root: string, changes: readonly RootChange[]): Promise<void> {
@@ -163,9 +160,15 @@ export async function versionPackages(dependencies: VersionDependencies = {}): P
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
     name: string
   }
-  const { changes, remaining } = await takeRootChanges(root, manifest.name)
-  // `changeset version` exits 1 when no changesets are left, as after a root-only release.
-  if (remaining > 0) run('bunx', ['changeset', 'version'], root)
+  const { changes, remaining, restore } = await takeRootChanges(root, manifest.name)
+  try {
+    // `changeset version` exits 1 when no changesets are left, as after a root-only release.
+    if (remaining > 0) run('bunx', ['changeset', 'version'], root)
+  } catch (error) {
+    // Put the root entries back so a retry after fixing the workspace changesets still releases the root.
+    await restore()
+    throw error
+  }
   // Changesets may rewrite root dependency ranges, so the root bump reads package.json afterwards.
   await releaseRoot(root, changes)
   run('bun', ['install', '--lockfile-only'], root)
