@@ -15,11 +15,13 @@ export const continuationLimitBytes = 4096
 
 // Our state header carries what the JS side answers for and upstream's snapshot does not: the
 // configured size that size reports use (DECCOLM changes the grid but not the cells) and the
-// default cursor, which has no native getter. Layout: "GWTS", u16 version, u16 columns, u16 rows,
-// u32 cell width, u32 cell height, u8 cursor style, u8 blink; upstream's snapshot follows.
+// default cursor, which has no native getter, and the continuation length, which picks the
+// restore's tracker before decoding. Layout: "GWTS", u16 version, u16 columns, u16 rows, u32 cell
+// width, u32 cell height, u8 cursor style, u8 blink, u16 continuation bytes; upstream's snapshot
+// follows.
 const stateMagic = 'GWTS'
 const stateVersion = 1
-const stateHeaderBytes = 20
+export const stateHeaderBytes = 22
 const cursorStyles: readonly TerminalCursorStyle[] = ['bar', 'block', 'underline', 'outline']
 
 interface NativeState {
@@ -33,6 +35,7 @@ interface CursorDefaults {
 }
 
 export interface StateHeader {
+  readonly continuationBytes: number
   readonly cursor: CursorDefaults
   readonly size: TerminalSize
 }
@@ -40,7 +43,7 @@ export interface StateHeader {
 export interface DecodedState {
   readonly handle: number
   readonly header: StateHeader
-  /** The terminal kept the snapshot's continuation and tracks up to the 4 KiB cap. */
+  /** The decoder kept the snapshot's continuation in a tracker with the requested cap. */
   readonly retained: boolean
 }
 
@@ -129,17 +132,23 @@ export function encodeTerminalState(
   }
 }
 
-/** Returns the header and a new native terminal handle owned by the caller. */
+/**
+ * Returns the header and a new native terminal handle owned by the caller. The decoder replays the
+ * continuation itself, so when it fits `trackingBytes` it lands in a tracker with that cap, set up
+ * before the replay; a longer one restores untracked until the parser reaches ground.
+ */
 export function decodeTerminalState(
   native: NativeState,
   state: Uint8Array,
-  retainContinuation: boolean,
+  trackingBytes: number,
 ): DecodedState {
   const header = readHeader(state)
+  const retained = header.continuationBytes <= trackingBytes
   const input = native.memory.allocateBytes(state.subarray(stateHeaderBytes))
   try {
-    const handle = decodeStaged(native, input.pointer, input.length, retainContinuation)
-    return { handle, header, retained: retainContinuation }
+    const limit = retained ? trackingBytes : continuationLimitBytes
+    const handle = decodeStaged(native, input.pointer, input.length, limit, retained)
+    return { handle, header, retained }
   } finally {
     native.memory.freeBytes(input)
   }
@@ -156,6 +165,7 @@ function writeHeader(state: Uint8Array, header: StateHeader): void {
   view.setUint32(14, header.size.cellHeight, true)
   view.setUint8(18, cursorStyles.indexOf(header.cursor.style))
   view.setUint8(19, Number(header.cursor.blink))
+  view.setUint16(20, header.continuationBytes, true)
 }
 
 function readHeader(state: Uint8Array): StateHeader {
@@ -176,18 +186,19 @@ function readHeader(state: Uint8Array): StateHeader {
   }
   const style = cursorStyles[view.getUint8(18)]
   const blink = view.getUint8(19)
+  const continuationBytes = view.getUint16(20, true)
   const sizeValid = Object.values(size).every((value) => value > 0)
+  const valid = sizeValid && style && blink <= 1 && continuationBytes <= continuationLimitBytes
   // Checked before native decoding, so a corrupt header never leaves JS and native disagreeing.
-  if (!sizeValid || !style || blink > 1) {
-    throw createGhosttyError('terminal.restore', 'The terminal state header is corrupt')
-  }
-  return { cursor: { blink: blink === 1, style }, size }
+  if (!valid) throw createGhosttyError('terminal.restore', 'The terminal state header is corrupt')
+  return { continuationBytes, cursor: { blink: blink === 1, style }, size }
 }
 
 function decodeStaged(
   native: NativeState,
   pointer: number,
   length: number,
+  continuationLimit: number,
   retainContinuation: boolean,
 ): number {
   const { exports, memory } = native
@@ -199,9 +210,8 @@ function decodeStaged(
       exports.ghostty_snapshot_decoder_new_buf(0, out, pointer, length),
     )
     decoder = memory.takeOpaque(out, 'ghostty_snapshot_decoder_new_buf')
-    // The same cap as producers: a longer continuation could never have been encoded here.
     setDecoderOption(native, decoder, SnapshotDecoderOption.MaxContinuationBytes, (value) =>
-      memory.view.setUint32(value, continuationLimitBytes, true),
+      memory.view.setUint32(value, continuationLimit, true),
     )
     if (retainContinuation)
       setDecoderOption(native, decoder, SnapshotDecoderOption.RetainContinuation, (value) =>

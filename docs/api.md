@@ -73,12 +73,18 @@ name, such as `columns` or a session `theme`, override them.
   travel in the snapshot: write the bytes that arrive after `serializeState()` to the restored
   terminal and the sequence completes there exactly once.
 - When it can't cut at this point in the stream, `serializeState()` throws
-  `SerializeStateDeferredError`, a `GhosttyError` whose `reason` says why: `'reentrant'` inside a
-  write or a terminal callback such as `bell`, `'unfinished-sequence'` while the unfinished input is
-  longer than the terminal tracks, `'custom-osc'` while a custom OSC the source subscribes to is
-  unfinished, so its `customOSC` event fires exactly once, on the source, and, on a
-  `TerminalSession`, `'pending-clear'` while a `clear()` waits for an escape sequence to end.
+  `SerializeStateDeferredError`, a `GhosttyError` whose `reason` says why:
+  - `'reentrant'`: called while the terminal is `busy`, inside a write, resize, reset or mode
+    change or a callback one fires, such as `bell` or a clipboard policy.
+  - `'interrupted'`: a callback threw during a write, so the parser's tracked input is stale until
+    a write ends between sequences or the terminal is reset.
+  - `'unfinished-sequence'`: the unfinished input is longer than the terminal tracks.
+  - `'custom-osc'`: a custom OSC the source subscribes to is unfinished, so its `customOSC` event
+    fires exactly once, on the source.
+  - `'pending-clear'`, on a `TerminalSession`: a `clear()` waits for an escape sequence to end.
+
   Retry after the next write. Any other error is a real failure.
+
 - Not carried: the selection, the viewport scroll position, and the history behind
   `workingDirectoryAt()`, which answers only the current directory after a restore.
 - The format is versioned by the wasm build. Bytes from another build or format version throw a

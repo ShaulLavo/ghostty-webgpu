@@ -12,7 +12,11 @@ import {
   TerminalMode,
   TerminalScreen,
 } from '../core/abi.js'
-import { createGhosttyError, SerializeStateDeferredError } from '../core/error.js'
+import {
+  createGhosttyError,
+  reentrantSnapshotError,
+  SerializeStateDeferredError,
+} from '../core/error.js'
 import {
   GhosttyKeyEncoder,
   GhosttyMouseEncoder,
@@ -832,6 +836,8 @@ export class TerminalSession<TEvent = unknown> {
    * for an escape sequence to end, so a snapshot never misses that clear.
    */
   serializeState(): Uint8Array {
+    // The core's busy state owns reentrancy; check it before the session's generic write guard.
+    if (this.terminal.busy) throw reentrantSnapshotError()
     this.ensureActive()
     if (this.pendingClearBytes !== undefined) {
       throw new SerializeStateDeferredError(

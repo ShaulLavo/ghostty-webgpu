@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyError, SerializeStateDeferredError } from '../error.js'
 import type { SerializeStateDeferral } from '../error.js'
 import { GhosttyRuntime } from '../runtime.js'
+import { stateHeaderBytes } from '../terminal-state.js'
 import { createRuntimeWithExports } from './runtime-fixture.js'
 import type { GhosttyTerminal } from '../terminal.js'
 import type { TerminalOptions } from '../types.js'
@@ -195,11 +196,11 @@ describe('serializeState', () => {
     source.terminal.write('text')
     const state = source.terminal.serializeState()
     expect(decoder.decode(state.subarray(0, 4))).toBe('GWTS')
-    expect(decoder.decode(state.subarray(20, 28))).toBe('GHOSTSNP')
+    expect(decoder.decode(state.subarray(stateHeaderBytes, stateHeaderBytes + 8))).toBe('GHOSTSNP')
     const header = Uint8Array.from(state)
     header[4] = 0xff
     const upstream = Uint8Array.from(state)
-    upstream[28] = 0xff
+    upstream[stateHeaderBytes + 8] = 0xff
     const garbage = new TextEncoder().encode('\u001b[2Jnot a snapshot')
     const native = await ensureRuntime()
     for (const bad of [header, garbage]) {
@@ -216,6 +217,7 @@ describe('serializeState', () => {
       [14, 0], // cell height
       [18, 9], // cursor style
       [19, 2], // cursor blink
+      [21, 0x20], // continuation bytes past the 4 KiB cap
     ]
     for (const [offset, value] of corruptions) {
       const corrupt = Uint8Array.from(state)
@@ -305,6 +307,26 @@ describe('restoring leaves the snapshot state alone', () => {
     }
   })
 
+  it('reports an explicit DECCOLM width that matches the live grid', async () => {
+    const source = await probed({ cellHeight: 18, cellWidth: 9, columns: 80, rows: 24 })
+    source.terminal.write('\u001b[?40h\u001b[?3h')
+    const restored = await restore(source, { columns: 132 })
+    expect(restored.terminal.size).toMatchObject({ columns: 132, rows: 24 })
+    expect(answer(restored, '\u001b[18t')).toBe('\u001b[8;24;132t')
+  })
+
+  it('keeps a split UTF-8 scalar in the default tracker so clear() works after a restore', async () => {
+    const source = await probed({ columns: 10, rows: 3, serializable: false })
+    source.terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
+    const restored = await restore(source, { serializable: false })
+    for (const probe of [source, restored]) {
+      expect(probe.terminal.tryClear()).toBe(true)
+      expect(probe.terminal.readLines(0, 1)[0]?.text).toBe('')
+      probe.terminal.write('kept')
+    }
+    expect(restored.terminal.readLines(0, 3)).toEqual(source.terminal.readLines(0, 3))
+  })
+
   it('keeps the default cursor style and blink', async () => {
     const source = await probed()
     source.terminal.setDefaultCursorStyle('underline')
@@ -390,6 +412,48 @@ describe('serializeState deferrals', () => {
     source.terminal.write('\u001b[31\u0007m')
     restored.terminal.write('m')
     expect(answer(restored, '\u001bP$qm\u001b\\')).toBe(answer(source, '\u001bP$qm\u001b\\'))
+  })
+
+  it('defers a snapshot taken between the prefix and suffix of writeThroughGround', async () => {
+    const source = await probed()
+    source.terminal.write('old\u001b[3')
+    let inside: SerializeStateDeferral | undefined
+    const bytes = new TextEncoder().encode('1mnext')
+    source.terminal.writeThroughGround(bytes, bytes.length, () => {
+      inside = deferral(() => source.terminal.serializeState())
+      source.terminal.write('\u001b[2J\u001b[H')
+    })
+    expect(inside).toBe('reentrant')
+    expect(observe(await restore(source))).toEqual(observe(source))
+  })
+
+  it('refuses a snapshot after a callback threw mid-write until a write ends at ground', async () => {
+    const native = await ensureRuntime()
+    let failing = true
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          if (failing) throw new Error('bell handler')
+        },
+      },
+      serializable: true,
+    })
+    terminal.write('\u001b[3')
+    expect(() => terminal.write('1\u0007')).toThrow(/bell handler/)
+    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
+    terminal.write('\u001b[')
+    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
+    failing = false
+    terminal.write('0m')
+    const source = await probed({ state: terminal.serializeState() })
+    const reference = await probed()
+    reference.terminal.write('\u001b[31\u001b[0m')
+    expect(answer(source, '\u001bP$qm\u001b\\')).toBe(answer(reference, '\u001bP$qm\u001b\\'))
+    expect(() => terminal.write('\u0007\u001b[3')).not.toThrow()
+    failing = true
+    expect(() => terminal.write('\u0007')).toThrow(/bell handler/)
+    terminal.reset()
+    expect(deferral(() => terminal.serializeState())).toBeUndefined()
   })
 
   it('passes encoder failures through instead of calling them deferrals', async () => {
@@ -480,8 +544,7 @@ describe('serializeState native buffers', () => {
     source.terminal.write('text')
     expect(() => source.terminal.serializeState()).toThrow(/out of memory/)
     vi.restoreAllMocks()
-    // The native snapshot is the state minus its 20-byte header.
-    const size = source.terminal.serializeState().length - 20
+    const size = source.terminal.serializeState().length - stateHeaderBytes
     expect(freed.filter((length) => length === size)).toHaveLength(2)
   })
 
@@ -494,7 +557,9 @@ describe('serializeState native buffers', () => {
       throw new RangeError('out of memory')
     })
     expect(() => runtime!.createTerminal({ state })).toThrow(/out of memory/)
-    expect(freeBytes).toHaveBeenCalledWith(expect.objectContaining({ length: state.length - 20 }))
+    expect(freeBytes).toHaveBeenCalledWith(
+      expect.objectContaining({ length: state.length - stateHeaderBytes }),
+    )
     vi.restoreAllMocks()
     expect(observe(await restore(source))).toEqual(observe(source))
   })

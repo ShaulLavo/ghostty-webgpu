@@ -96,6 +96,24 @@ describe('TerminalSession state', () => {
     expect(replies(view)).toEqual(replies(reference))
   })
 
+  it('defers a snapshot from a synchronous clipboard policy as reentrant', async () => {
+    const reasons: unknown[] = []
+    let session!: TerminalSession
+    session = await createSession({
+      clipboardWrite: () => {
+        try {
+          session.serializeState()
+        } catch (error) {
+          reasons.push(error instanceof SerializeStateDeferredError ? error.reason : error)
+        }
+        return 'success'
+      },
+    })
+    session.write('\u001b]52;c;eA==\u0007')
+
+    expect(reasons).toEqual(['reentrant'])
+  })
+
   it('keeps the restored colors, cursor defaults and scrollback budget', async () => {
     const base = await createSession()
     const theme = { ...base.appearance.theme, foreground: { b: 0x38, g: 0x22, r: 0x0c } }

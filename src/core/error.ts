@@ -25,6 +25,7 @@ export class GhosttyError extends Error {
 /** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
 export type SerializeStateDeferral =
   | 'custom-osc'
+  | 'interrupted'
   | 'pending-clear'
   | 'reentrant'
   | 'unfinished-sequence'
@@ -38,6 +39,14 @@ export class SerializeStateDeferredError extends GhosttyError {
     this.name = 'SerializeStateDeferredError'
     this.reason = reason
   }
+}
+
+/** The deferral for a snapshot taken while the terminal is busy; see `GhosttyTerminal.busy`. */
+export function reentrantSnapshotError(): SerializeStateDeferredError {
+  return new SerializeStateDeferredError(
+    'reentrant',
+    'serializeState() ran inside a write or terminal callback; retry after it returns',
+  )
 }
 
 export function assertGhosttyResult(operation: string, result: number): void {

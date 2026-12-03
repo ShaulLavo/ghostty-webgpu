@@ -11,7 +11,12 @@ import {
 } from './abi.js'
 import type { AbiLayout, AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
-import { assertGhosttyResult, createGhosttyError, SerializeStateDeferredError } from './error.js'
+import {
+  assertGhosttyResult,
+  createGhosttyError,
+  reentrantSnapshotError,
+  SerializeStateDeferredError,
+} from './error.js'
 import { readTerminalLines, readTerminalLogicalLine } from './grid-text.js'
 import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
@@ -78,6 +83,19 @@ const defaultSize: TerminalSize = {
   cellWidth: 8,
   columns: 80,
   rows: 24,
+}
+
+function definedGeometry(options: TerminalOptions): Partial<TerminalSize> {
+  const { cellHeight, cellWidth, columns, rows } = options
+  return Object.fromEntries(
+    Object.entries({ cellHeight, cellWidth, columns, rows }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  )
+}
+
+function namesGeometry(options: TerminalOptions): boolean {
+  return Object.keys(definedGeometry(options)).length > 0
 }
 
 function sameSize(first: TerminalSize, second: TerminalSize): boolean {
@@ -265,15 +283,20 @@ export class GhosttyTerminal {
   private modeLayout?: ModeAbi
   private selectionSize?: number
   private readonly directoryHistory: WorkingDirectoryHistory
-  private writing = false
+  // Entries that feed native code or run callbacks: write, resize, reset, mode changes. Upstream
+  // updates the tracked continuation only once a feed returns, so a snapshot defers while busy.
+  private busyDepth = 0
+  // A feed a callback threw out of leaves a stale continuation until the parser reaches ground.
+  private interrupted = false
   private readonly writeInput = (pointer: number, length: number): void => {
-    // Upstream updates the tracked continuation only once the whole write returns.
-    const outer = this.writing
-    this.writing = true
+    this.busyDepth += 1
     try {
       this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
+    } catch (cause) {
+      this.interrupted = true
+      throw cause
     } finally {
-      this.writing = outer
+      this.busyDepth -= 1
     }
   }
 
@@ -287,7 +310,7 @@ export class GhosttyTerminal {
     const serializable = options.serializable === true
     this.continuationBytes = serializable ? continuationLimitBytes : scalarContinuationBytes
     const restored = options.state
-      ? decodeTerminalState(this.resources, options.state, serializable)
+      ? decodeTerminalState(this.resources, options.state, this.continuationBytes)
       : undefined
     this.handleValue = restored?.handle ?? this.createHandle()
     this.directoryHistory = new WorkingDirectoryHistory(
@@ -297,8 +320,8 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
-      // A serializable restore keeps the decoded continuation and its cap; any other terminal
-      // starts tracking here. A restore applies size overrides before effects exist, so it can't
+      // A restore whose continuation fits this terminal's cap keeps it in a tracker the decoder
+      // already set up; any other terminal starts tracking here. A restore applies size overrides before effects exist, so it can't
       // emit a size report.
       if (!restored?.retained)
         trackContinuation(this.resources, this.handleValue, this.continuationBytes)
@@ -332,11 +355,12 @@ export class GhosttyTerminal {
    * next write.
    */
   serializeState(): Uint8Array {
+    if (this.busy) throw reentrantSnapshotError()
     this.ensureActive()
-    if (this.writing || this.resources.bridge.dispatching) {
+    if (this.interrupted) {
       throw new SerializeStateDeferredError(
-        'reentrant',
-        'serializeState() ran inside a write or terminal callback; retry after it returns',
+        'interrupted',
+        'A terminal callback threw during a write; retry after a write that ends between sequences',
       )
     }
     const continuation = this.continuation()
@@ -348,9 +372,32 @@ export class GhosttyTerminal {
     }
     this.assertNoPendingCustomOsc(continuation)
     return encodeTerminalState(this.resources, this.handleValue, {
+      continuationBytes: continuation.length,
       cursor: { blink: this.defaultCursorBlinkValue, style: this.defaultCursorStyleValue },
       size: this.sizeValue,
     })
+  }
+
+  /** True while a write, resize, reset or mode change runs, including the callbacks it fires. */
+  get busy(): boolean {
+    return this.busyDepth > 0
+  }
+
+  private guarded<T>(operation: () => T): T {
+    this.busyDepth += 1
+    try {
+      return operation()
+    } catch (cause) {
+      this.interrupted = true
+      throw cause
+    } finally {
+      this.busyDepth -= 1
+    }
+  }
+
+  // Only a write that leaves the parser between sequences, or a reset, makes the tracker whole.
+  private settleInterruption(): void {
+    if (this.interrupted && !this.busy && this.vtGround) this.interrupted = false
   }
 
   // A restored parser would rebuild the OSC before the view subscribes, losing its observation.
@@ -463,21 +510,18 @@ export class GhosttyTerminal {
     this.defaultCursorStyleValue = header.cursor.style
     this.defaultCursorBlinkValue = header.cursor.blink
     // Size reports answer from the configured size, which DECCOLM leaves behind the live grid.
-    // Without overrides the restore keeps both as they were. Each explicit dimension wins, and
-    // the others come from the live grid and the configured cells.
+    // Without geometry options the restore keeps both as they were. Named geometry always becomes
+    // the configured size: each named dimension wins, the rest come from the live grid and cells.
     this.sizeValue = header.size
+    if (!namesGeometry(options)) return
     const live: TerminalSize = {
       cellHeight: header.size.cellHeight,
       cellWidth: header.size.cellWidth,
       columns: this.readUint16(TerminalData.Columns, 'COLUMNS'),
       rows: this.readUint16(TerminalData.Rows, 'ROWS'),
     }
-    const target = normalizeTerminalSize({
-      cellHeight: options.cellHeight ?? live.cellHeight,
-      cellWidth: options.cellWidth ?? live.cellWidth,
-      columns: options.columns ?? live.columns,
-      rows: options.rows ?? live.rows,
-    })
+    const target = normalizeTerminalSize({ ...live, ...definedGeometry(options) })
+    this.sizeValue = target
     if (sameSize(live, target)) return
     // Upstream's resize ends synchronized output; the snapshot's frame stays held on a new grid.
     const held = this.isModeEnabled(TerminalMode.SynchronizedOutput)
@@ -701,11 +745,13 @@ export class GhosttyTerminal {
   setMode(mode: TerminalMode, enabled: boolean): void {
     this.ensureActive()
     const abi = (this.modeLayout ??= modeAbi(this.resources.layouts))
-    this.setAllocatedOption(TerminalOption.Mode, abi.size, 'MODE', (pointer) => {
-      this.resources.memory.view.setUint16(pointer + abi.mode, mode, true)
-      this.resources.memory.view.setUint8(pointer + abi.value, Number(enabled))
+    this.guarded(() => {
+      this.setAllocatedOption(TerminalOption.Mode, abi.size, 'MODE', (pointer) => {
+        this.resources.memory.view.setUint16(pointer + abi.mode, mode, true)
+        this.resources.memory.view.setUint8(pointer + abi.value, Number(enabled))
+      })
+      if (mode === TerminalMode.SynchronizedOutput) this.setRenderHeld(enabled)
     })
-    if (mode === TerminalMode.SynchronizedOutput) this.setRenderHeld(enabled)
   }
 
   /** Native pruning removes whole historical pages and permits at least one page of rows.
@@ -891,6 +937,7 @@ export class GhosttyTerminal {
   write(value: string | Uint8Array): void {
     this.ensureActive()
     this.resources.memory.withBytes(value, this.writeInput)
+    if (this.interrupted) this.settleInterruption()
   }
 
   /**
@@ -903,25 +950,28 @@ export class GhosttyTerminal {
     // A fractional limit would truncate the prefix and suffix separately in wasm and drop bytes.
     validateUnsigned('limit', limit, Number.MAX_SAFE_INTEGER, 'terminal.write_through_ground')
     let reached = false
-    this.resources.memory.withBytes(value, (pointer, length) => {
-      const window = Math.min(length, limit)
-      const consumed = this.writeRangeUntilGround(pointer, window)
-      if (consumed === undefined) {
-        this.writeInput(pointer + window, length - window)
-        return
-      }
-      reached = true
-      atGround()
-      this.writeInput(pointer + consumed, length - consumed)
-    })
+    // One busy span over prefix, callback and suffix: a snapshot in `atGround` would miss its work.
+    this.guarded(() =>
+      this.resources.memory.withBytes(value, (pointer, length) => {
+        const window = Math.min(length, limit)
+        const consumed = this.writeRangeUntilGround(pointer, window)
+        if (consumed === undefined) {
+          this.writeInput(pointer + window, length - window)
+          return
+        }
+        reached = true
+        atGround()
+        this.writeInput(pointer + consumed, length - consumed)
+      }),
+    )
+    this.settleInterruption()
     return reached
   }
 
   resize(size: Partial<TerminalSize>): void {
     this.ensureActive()
     const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
-    assertGhosttyResult(
-      'ghostty_terminal_resize',
+    const result = this.guarded(() =>
       this.resources.exports.ghostty_terminal_resize(
         this.handleValue,
         next.columns,
@@ -930,6 +980,7 @@ export class GhosttyTerminal {
         next.cellHeight,
       ),
     )
+    assertGhosttyResult('ghostty_terminal_resize', result)
     if (this.sizeValue.columns !== next.columns) this.directoryHistory.resetPositions()
     this.sizeValue = next
     this.resources.bridge.updateTerminalSize(this.handleValue, next)
@@ -963,7 +1014,8 @@ export class GhosttyTerminal {
 
   reset(): void {
     this.ensureActive()
-    this.resources.exports.ghostty_terminal_reset(this.handleValue)
+    this.guarded(() => this.resources.exports.ghostty_terminal_reset(this.handleValue))
+    this.interrupted = false
     this.directoryHistory.reset()
   }
 
@@ -1006,7 +1058,7 @@ export class GhosttyTerminal {
   /** The bytes of an unfinished UTF-8 scalar when that is all the parser holds. */
   private pendingScalar(): Uint8Array | undefined {
     // Longer or untracked continuations are escape sequences, never a single scalar.
-    const bytes = this.continuation()
+    const bytes = readContinuation(this.resources, this.handleValue, scalarContinuationBytes)
     return bytes && isUnfinishedScalar(bytes) ? bytes : undefined
   }
 
