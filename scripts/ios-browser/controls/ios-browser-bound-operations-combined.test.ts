@@ -5,10 +5,12 @@ import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { test } from 'vitest'
+import { beforeAll, test } from 'vitest'
+import { requireLoopback } from '../../browser/require-loopback.ts'
 import { combinedControlModes } from './ios-browser-bound-operations-modes.ts'
 
 const entry = fileURLToPath(new URL('./ios-browser-bound-operations-control.ts', import.meta.url))
+beforeAll(() => requireLoopback('ios-browser-bound-operations-combined'))
 test.concurrent.each(combinedControlModes)(
   'combined admitted DOM, official provider and SDK: %s',
   combinedControl,
