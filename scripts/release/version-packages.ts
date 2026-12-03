@@ -152,10 +152,15 @@ async function releaseRoot(root: string, changes: readonly RootChange[]): Promis
  * the committed changesets, as the Release workflow's fresh checkout always does.
  */
 function assertCleanCheckout(root: string): void {
-  const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' })
+  // Explicit so a local status.showUntrackedFiles=no cannot hide uncommitted changesets.
+  const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
   if (status.trim() === '') return
   throw new Error(
-    `release:version needs a clean checkout; commit or discard these changes first:\n${status}`,
+    'release:version needs a clean checkout. Commit new changesets first; after a failed run, ' +
+      `reset to the commit it started from (git checkout -- . && git clean -fd) and retry:\n${status}`,
   )
 }
 

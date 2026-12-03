@@ -211,6 +211,8 @@ test('refuses a dirty checkout, so a run after a partial Changesets failure cann
 })
 
 test('refuses uncommitted changesets before touching any file', async () => {
+  // Even when local Git config hides untracked files from plain `git status`.
+  git('config', 'status.showUntrackedFiles', 'no')
   await writeChangeset('root-fix', "---\n'ghostty-webgpu': patch\n---\n\nRoot fix.\n")
   await expect(version()).rejects.toThrow(/needs a clean checkout/)
   expect(await changesetFiles()).toEqual(['root-fix.md'])
