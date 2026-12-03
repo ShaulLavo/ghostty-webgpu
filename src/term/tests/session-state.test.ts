@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { SerializeStateDeferredError } from '../../core/error.js'
 import { TerminalSession } from '../session.js'
 import type { TerminalSessionOptions } from '../types.js'
 
@@ -86,7 +87,7 @@ describe('TerminalSession state', () => {
     const payloads: string[] = []
     source.on('customOSC', ({ payload }) => payloads.push(decoder.decode(payload)))
     source.write('\u001b]7400;status=bu')
-    expect(() => source.serializeState()).toThrow(/OSC 7400 is unfinished/)
+    expect(() => source.serializeState()).toThrow(SerializeStateDeferredError)
     source.write('sy\u0007')
     const view = await createSession({ serializable: true, state: source.serializeState() })
     view.subscribeCustomOsc(7400)

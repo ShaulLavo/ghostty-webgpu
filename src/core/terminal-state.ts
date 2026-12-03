@@ -2,25 +2,29 @@ import { SnapshotDecoderOption, TerminalOption } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import type { WasmMemory } from './memory.js'
 import type { GhosttyWasmExports } from './abi.js'
-import type { TerminalCursorStyle } from './types.js'
+import type { TerminalCursorStyle, TerminalSize } from './types.js'
 
 // Upstream's tracker starts with a 4 KiB buffer and never grows past its cap, so this keeps one
 // fixed allocation per serializable terminal. It covers titles, OSC 7/8 and every custom OSC the
 // bridge captures (2 KiB); a longer unfinished sequence defers serializeState until ground.
 export const continuationLimitBytes = 4096
 
-// Snapshot format 1: an envelope (8-byte magic, u16 version) and records, each a 10-byte header
-// (u16 tag, u32 payload length, u32 CRC) and payload. The terminal record comes first; its cursor
-// defaults sit at payload offsets 30 and 31. The continuation record holds the raw pending bytes.
+// Our state header carries what the JS side answers for and upstream's snapshot does not: the
+// configured size that size reports use (DECCOLM changes the grid but not the cells) and the
+// default cursor, which has no native getter. Layout: "GWTS", u16 version, u16 columns, u16 rows,
+// u32 cell width, u32 cell height, u8 cursor style, u8 blink; upstream's snapshot follows.
+const stateMagic = 'GWTS'
+const stateVersion = 1
+const stateHeaderBytes = 20
+const cursorStyles: readonly TerminalCursorStyle[] = ['bar', 'block', 'underline', 'outline']
+
+// Upstream format 1: an envelope (8-byte magic, u16 version) and records, each a 10-byte header
+// (u16 tag, u32 payload length, u32 CRC) and payload. The continuation record holds the raw
+// pending bytes.
 const envelopeBytes = 10
 const recordHeaderBytes = 10
-const terminalRecordTagOffset = envelopeBytes
-const terminalRecordTag = 1
 const readyRecordTag = 5
 const continuationRecordTag = 7
-const cursorDefaultStyleOffset = 20 + 30
-const cursorDefaultBlinkOffset = 20 + 31
-const cursorStyles: readonly TerminalCursorStyle[] = ['bar', 'block', 'underline', 'outline']
 
 interface NativeState {
   readonly exports: GhosttyWasmExports
@@ -30,6 +34,16 @@ interface NativeState {
 export interface CursorDefaults {
   readonly blink: boolean
   readonly style: TerminalCursorStyle
+}
+
+export interface StateHeader {
+  readonly cursor: CursorDefaults
+  readonly size: TerminalSize
+}
+
+export interface DecodedState {
+  readonly handle: number
+  readonly header: StateHeader
 }
 
 /** Keeps the bytes of an unfinished sequence so a snapshot can carry the parser mid-sequence. */
@@ -64,7 +78,11 @@ export function pendingCustomOsc(
   return subscribed.find((number) => String(number).startsWith(digits))
 }
 
-export function encodeTerminalState(native: NativeState, terminal: number): Uint8Array {
+export function encodeTerminalState(
+  native: NativeState,
+  terminal: number,
+  header: StateHeader,
+): Uint8Array {
   const { exports, memory } = native
   const out = memory.allocate(8)
   try {
@@ -75,7 +93,10 @@ export function encodeTerminalState(native: NativeState, terminal: number): Uint
     const pointer = memory.view.getUint32(out, true)
     const length = memory.view.getUint32(out + 4, true)
     try {
-      return Uint8Array.from(memory.bytes.subarray(pointer, pointer + length))
+      const state = new Uint8Array(stateHeaderBytes + length)
+      state.set(memory.bytes.subarray(pointer, pointer + length), stateHeaderBytes)
+      writeHeader(state, header)
+      return state
     } finally {
       exports.ghostty_free(0, pointer, length)
     }
@@ -84,18 +105,53 @@ export function encodeTerminalState(native: NativeState, terminal: number): Uint
   }
 }
 
-/** Returns a new native terminal handle owned by the caller. */
+/** Returns the header and a new native terminal handle owned by the caller. */
 export function decodeTerminalState(
   native: NativeState,
   state: Uint8Array,
   retainContinuation: boolean,
-): number {
-  const input = native.memory.allocateBytes(state)
+): DecodedState {
+  const header = readHeader(state)
+  const input = native.memory.allocateBytes(state.subarray(stateHeaderBytes))
   try {
-    return decodeStaged(native, input.pointer, input.length, retainContinuation)
+    return { handle: decodeStaged(native, input.pointer, input.length, retainContinuation), header }
   } finally {
     native.memory.freeBytes(input)
   }
+}
+
+function writeHeader(state: Uint8Array, header: StateHeader): void {
+  const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
+  for (let index = 0; index < stateMagic.length; index += 1)
+    view.setUint8(index, stateMagic.charCodeAt(index))
+  view.setUint16(4, stateVersion, true)
+  view.setUint16(6, header.size.columns, true)
+  view.setUint16(8, header.size.rows, true)
+  view.setUint32(10, header.size.cellWidth, true)
+  view.setUint32(14, header.size.cellHeight, true)
+  view.setUint8(18, cursorStyles.indexOf(header.cursor.style))
+  view.setUint8(19, Number(header.cursor.blink))
+}
+
+function readHeader(state: Uint8Array): StateHeader {
+  const magic = String.fromCharCode(...state.subarray(0, stateMagic.length))
+  const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
+  const version = state.length >= stateHeaderBytes ? view.getUint16(4, true) : 0
+  if (magic !== stateMagic || version !== stateVersion) {
+    throw createGhosttyError(
+      'terminal.restore',
+      `Not a terminal state from this build (state format ${stateVersion} expected)`,
+    )
+  }
+  const style = cursorStyles[view.getUint8(18)]
+  if (!style) throw createGhosttyError('terminal.restore', 'The state header is corrupt')
+  const size = {
+    cellHeight: view.getUint32(14, true),
+    cellWidth: view.getUint32(10, true),
+    columns: view.getUint16(6, true),
+    rows: view.getUint16(8, true),
+  }
+  return { cursor: { blink: view.getUint8(19) === 1, style }, size }
 }
 
 function decodeStaged(
@@ -150,10 +206,10 @@ function setDecoderOption(
   }
 }
 
-/** The unfinished input a snapshot carries, read from its continuation record. */
+/** The unfinished input a state carries, read from its continuation record. */
 export function snapshotContinuation(state: Uint8Array): Uint8Array {
   const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
-  let offset = envelopeBytes
+  let offset = stateHeaderBytes + envelopeBytes
   while (offset + recordHeaderBytes <= state.length) {
     const tag = view.getUint16(offset, true)
     const start = offset + recordHeaderBytes
@@ -163,19 +219,4 @@ export function snapshotContinuation(state: Uint8Array): Uint8Array {
     offset = end
   }
   return new Uint8Array()
-}
-
-/** Reads the cursor defaults the C API has no getter for. Call only after a successful decode. */
-export function readCursorDefaults(state: Uint8Array): CursorDefaults {
-  const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
-  const style = cursorStyles[state[cursorDefaultStyleOffset] ?? -1]
-  const tag =
-    state.length > cursorDefaultBlinkOffset ? view.getUint16(terminalRecordTagOffset, true) : 0
-  if (tag !== terminalRecordTag || !style) {
-    throw createGhosttyError(
-      'terminal.restore',
-      'The snapshot terminal record has an unknown layout',
-    )
-  }
-  return { blink: state[cursorDefaultBlinkOffset] === 2, style }
 }

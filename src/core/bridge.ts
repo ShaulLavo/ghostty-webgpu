@@ -127,6 +127,7 @@ export class CallbackBridge {
   private readonly stringLayout: AbiLayout
   private readonly sysImageLayout: AbiLayout
   private readonly targets = new Map<number, TerminalTarget>()
+  private dispatchDepth = 0
   private readonly ligatureFinders = new Map<number, LigatureFinder>()
   private nextLigatureFinder = 1
   private indexes?: BridgeIndexes
@@ -141,36 +142,58 @@ export class CallbackBridge {
     this.clipboardWriteLayout = requireLayout(layouts, 'GhosttyClipboardWrite')
     this.stringLayout = requireLayout(layouts, 'GhosttyString')
     this.sysImageLayout = requireLayout(layouts, 'GhosttySysImage')
+    const terminalCallbacks: Record<string, (...args: number[]) => unknown> = {
+      bell: (...args: number[]) => this.bell(...args),
+      render_hold: (terminal: number, _userdata: number, held: number) =>
+        this.targets.get(terminal)?.renderHold(held !== 0),
+      clipboard_write: (...args: number[]) => this.clipboardWrite(...args),
+      color_scheme: (...args: number[]) => this.colorScheme(...args),
+      custom_osc: (
+        terminal: number,
+        _userdata: number,
+        number: number,
+        pointer: number,
+        length: number,
+        terminator: number,
+        truncated: number,
+      ) => this.customOsc(terminal, number, pointer, length, terminator, truncated),
+      device_attributes: (...args: number[]) => this.deviceAttributes(...args),
+      pwd_changed: (terminal: number, pointer: number, length: number) =>
+        this.targets
+          .get(terminal)
+          ?.pwdChanged(this.memory.bytes.subarray(pointer, pointer + length)),
+      size: (...args: number[]) => this.size(...args),
+      title_changed: (...args: number[]) => this.titleChanged(...args),
+      write_pty: (...args: number[]) => this.writePty(...args),
+      xtversion: (...args: number[]) => this.xtversion(...args),
+    }
     this.imports = {
       env: {
         ...memory.exports,
-        bell: (...args: number[]) => this.bell(...args),
-        render_hold: (terminal: number, _userdata: number, held: number) =>
-          this.targets.get(terminal)?.renderHold(held !== 0),
-        clipboard_write: (...args: number[]) => this.clipboardWrite(...args),
-        color_scheme: (...args: number[]) => this.colorScheme(...args),
-        custom_osc: (
-          terminal: number,
-          _userdata: number,
-          number: number,
-          pointer: number,
-          length: number,
-          terminator: number,
-          truncated: number,
-        ) => this.customOsc(terminal, number, pointer, length, terminator, truncated),
+        ...Object.fromEntries(
+          Object.entries(terminalCallbacks).map(([name, callback]) => [
+            name,
+            (...args: number[]) => this.dispatch(callback, args),
+          ]),
+        ),
         decode_png: (...args: number[]) => this.decodePng(...args),
-        device_attributes: (...args: number[]) => this.deviceAttributes(...args),
         ligature_ranges: (finder: number, codepoints: number, length: number, out: number) =>
           this.ligatureRanges(finder, codepoints, length, out),
-        pwd_changed: (terminal: number, pointer: number, length: number) =>
-          this.targets
-            .get(terminal)
-            ?.pwdChanged(this.memory.bytes.subarray(pointer, pointer + length)),
-        size: (...args: number[]) => this.size(...args),
-        title_changed: (...args: number[]) => this.titleChanged(...args),
-        write_pty: (...args: number[]) => this.writePty(...args),
-        xtversion: (...args: number[]) => this.xtversion(...args),
       },
+    }
+  }
+
+  /** True while native code is calling back into a terminal effect. */
+  get dispatching(): boolean {
+    return this.dispatchDepth > 0
+  }
+
+  private dispatch(callback: (...args: number[]) => unknown, args: readonly number[]): unknown {
+    this.dispatchDepth += 1
+    try {
+      return callback(...args)
+    } finally {
+      this.dispatchDepth -= 1
     }
   }
 

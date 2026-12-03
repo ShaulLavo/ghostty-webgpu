@@ -1,4 +1,5 @@
-export { GhosttyError } from './core/error.js'
+export { GhosttyError, SerializeStateDeferredError } from './core/error.js'
+export type { SerializeStateDeferral } from './core/error.js'
 export { TERMINAL_READ_LINES_MAX_ROWS } from './core/grid-text.js'
 export { GhosttyRenderState } from './core/render-state.js'
 export { GhosttyRuntime } from './core/runtime.js'

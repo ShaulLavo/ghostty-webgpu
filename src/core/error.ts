@@ -22,6 +22,20 @@ export class GhosttyError extends Error {
   }
 }
 
+/** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
+export type SerializeStateDeferral = 'custom-osc' | 'reentrant' | 'unfinished-sequence'
+
+/** `serializeState()` can't cut at this point in the stream. Every other failure is a `GhosttyError`. */
+export class SerializeStateDeferredError extends GhosttyError {
+  readonly reason: SerializeStateDeferral
+
+  constructor(reason: SerializeStateDeferral, message: string, cause?: unknown) {
+    super(message, { cause, operation: 'terminal.serializeState' })
+    this.name = 'SerializeStateDeferredError'
+    this.reason = reason
+  }
+}
+
 export function assertGhosttyResult(operation: string, result: number): void {
   if (result === GhosttyResult.Success) return
   const name = resultNames[result] ?? 'unknown result'
