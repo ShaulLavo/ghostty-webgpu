@@ -20,7 +20,7 @@ import { ReferenceTarget } from './tests/reference-target.js'
 import { ReferenceRenderer } from './tests/reference-renderer.js'
 import type { RenderStateSource, WebGpuTerminalRendererOptions } from '../shared/types.js'
 import { WebGpuUnavailableError } from '../webgpu/renderer.js'
-import type { RenderSchedulerClock } from '../shared/scheduler.js'
+import { FakeClock } from '../tests/fake-clock.js'
 import { createCompatibleTerminalRenderer } from '../shared/selector.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../tests/navigator.js'
 import { CanvasTerminalRenderer } from './renderer.js'
@@ -46,41 +46,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   restoreRendererNavigator()
 })
-
-class FakeClock implements RenderSchedulerClock {
-  private nextHandle = 1
-  readonly frames = new Map<number, () => void>()
-  readonly timers = new Map<number, () => void>()
-
-  cancelFrame(handle: number): void {
-    this.frames.delete(handle)
-  }
-
-  clearTimer(handle: number): void {
-    this.timers.delete(handle)
-  }
-
-  requestFrame(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.frames.set(handle, callback)
-    return handle
-  }
-
-  setTimer(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.timers.set(handle, callback)
-    return handle
-  }
-
-  flushFrame(): void {
-    const entry = this.frames.entries().next().value
-    if (!entry) throw new TypeError('No pending frame')
-    this.frames.delete(entry[0])
-    entry[1]()
-  }
-}
 
 class FakeRenderState implements RenderStateSource {
   acknowledgements = 0

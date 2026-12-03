@@ -41,13 +41,13 @@ const stages = [
     'glyph-constraints',
     'shared/atlas/glyph-constraints',
     4,
-    '9f05fa19c21785d96096d21c34541c97e8b9807159858a376c51f3eebeb1f592',
+    '69ff4afc4d2cd6ddace701f3ea78f0600567385c252814e1e99128e53a8d3688',
   ],
   [
     'sprites',
     'shared/atlas/sprites',
     12,
-    '8c2315f259f95962b455ac05d0eb9ad627fca5d0ee2b8190a8dd02900ca554d3',
+    '0431a8b94e811335b4e379a7c46132eef0e17afe8bfa407dfea11b3310725d79',
   ],
   [
     'displayed-pixels-fixture',

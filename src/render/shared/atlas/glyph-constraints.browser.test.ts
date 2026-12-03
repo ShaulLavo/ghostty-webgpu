@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import type { TerminalFittedFont } from '../../../term/types.js'
+import { withComparisonSheet } from '../../tests/comparison-sheet.js'
 import { CanvasGlyphRasterizer } from './canvas-rasterizer.js'
 import type { GlyphBitmap, GlyphRasterizationInput } from './types.js'
 
@@ -174,39 +175,6 @@ function mismatchMetrics(reference: ImageData, candidate: ImageData) {
   return { different: different / pixels, maximum, mean: delta / pixels }
 }
 
-async function screenshotSheet(reference: ImageData, candidate: ImageData, index: number) {
-  const section = document.createElement('section')
-  section.style.cssText = 'display:flex;width:max-content;background:#000;color:#fff;gap:8px'
-  for (const [label, pixels] of [
-    ['Native Ghostty FreeType', reference],
-    ['Browser constraints', candidate],
-  ] as const) {
-    const figure = document.createElement('figure')
-    figure.style.margin = '0'
-    const caption = document.createElement('figcaption')
-    caption.textContent = label
-    const canvas = document.createElement('canvas')
-    canvas.width = pixels.width
-    canvas.height = pixels.height
-    canvas.getContext('2d')!.putImageData(pixels, 0, 0)
-    figure.append(caption, canvas)
-    section.append(figure)
-  }
-  const viewport = { width: window.innerWidth, height: window.innerHeight }
-  await page.viewport(reference.width * 2 + 40, reference.height + 80)
-  document.body.append(section)
-  try {
-    await page.screenshot({
-      element: section,
-      path: `.artifacts/glyph-constraints-case-${index}.png`,
-      scale: 'css',
-    })
-  } finally {
-    section.remove()
-    await page.viewport(viewport.width, viewport.height)
-  }
-}
-
 it('leaves ordinary text unchanged by symbol constraint context', () => {
   const rasterizer = new CanvasGlyphRasterizer({ font: font(2) })
   const ordinary = rasterizer.rasterize(input('A', 1))
@@ -224,7 +192,17 @@ it('matches native FreeType glyph constraint contact sheets', async () => {
   for (const [index, fixture] of manifest.cases.entries()) {
     const reference = await referencePixels(fixture.file)
     const candidate = candidatePixels(reference, fixture, manifest.codepoints)
-    await screenshotSheet(reference, candidate, index)
+    await withComparisonSheet(
+      ['Native Ghostty FreeType', reference],
+      ['Browser constraints', candidate],
+      async (section) => {
+        await page.screenshot({
+          element: section,
+          path: `.artifacts/glyph-constraints-case-${index}.png`,
+          scale: 'css',
+        })
+      },
+    )
     const mismatch = mismatchMetrics(reference, candidate)
     if (mismatch.different > 0.1 || mismatch.mean > 15) {
       failures.push(`case ${index}: ${JSON.stringify(mismatch)}`)
