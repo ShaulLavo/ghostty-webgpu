@@ -1011,7 +1011,8 @@ export class GhosttyTerminal {
   reset(): void {
     this.ensureActive()
     this.guarded(() => this.resources.exports.ghostty_terminal_reset(this.handleValue))
-    this.interrupted = false
+    // Reset leaves the parser mid-sequence, so only a reset that ends at ground settles it.
+    this.settleInterruption()
     this.directoryHistory.reset()
   }
 

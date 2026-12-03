@@ -471,10 +471,31 @@ describe('serializeState deferrals', () => {
     const reference = await probed()
     reference.terminal.write('\u001b[31\u001b[0m')
     expect(answer(source, '\u001bP$qm\u001b\\')).toBe(answer(reference, '\u001bP$qm\u001b\\'))
-    expect(() => terminal.write('\u0007\u001b[3')).not.toThrow()
     failing = true
     expect(() => terminal.write('\u0007')).toThrow(/bell handler/)
     terminal.reset()
+    expect(deferral(() => terminal.serializeState())).toBeUndefined()
+  })
+
+  it('keeps the interruption across a reset while the parser is mid-CSI', async () => {
+    const native = await ensureRuntime()
+    let failing = true
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          if (failing) throw new Error('bell handler')
+        },
+      },
+      serializable: true,
+    })
+    terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
+    expect(() => terminal.write(Uint8Array.of(0x97, 0x1b, 0x5b, 0x07))).toThrow(/bell handler/)
+    terminal.reset()
+    expect(terminal.tryClear()).toBe(false)
+    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
+    failing = false
+    terminal.write('m')
+    expect(terminal.tryClear()).toBe(true)
     expect(deferral(() => terminal.serializeState())).toBeUndefined()
   })
 
