@@ -72,6 +72,24 @@ function readyFrame(frameOptions = options): void {
   expect(status).toBe(0)
 }
 
+// Four rows scrolled once through stable-row frames, so the physical instance ring is offset by one.
+async function scrolledInstanceRing() {
+  runtime = await GhosttyRuntime.create()
+  const terminal = runtime.createTerminal({ columns: 24, rows: 4 })
+  const state = runtime.createRenderState(terminal)
+  terminal.write('\x1b[?25la0\r\na1\r\na2\r\na3')
+  state.update()
+  const frame = state.createFrameBuilder(24, 4)
+  builder = frame
+  readyFrame({ ...options, stableRows: true })
+  state.acknowledge()
+  terminal.write('\r\na0')
+  state.update()
+  readyFrame({ ...options, stableRows: true, full: false })
+  expect(frame.rowOffset).toBe(1)
+  return { terminal, state, frame }
+}
+
 // Mirrors the GPU buffers: only bytes inside reported ranges reach them after a snapshot.
 function uploadedRecords(frame: ZigFrameBuilder) {
   const cells = frame.cellData.slice()
@@ -304,59 +322,37 @@ describe('WASM frame records', () => {
   )
 
   it('reports every logical row moved by a physical instance ring', async () => {
-    runtime = await GhosttyRuntime.create()
-    const terminal = runtime.createTerminal({ columns: 24, rows: 4 })
-    const state = runtime.createRenderState(terminal)
-    terminal.write('\x1b[?25la0\r\na1\r\na2\r\na3')
-    state.update()
-    builder = state.createFrameBuilder(24, 4)
-    readyFrame({ ...options, stableRows: true })
+    const { terminal, state, frame } = await scrolledInstanceRing()
     state.acknowledge()
     terminal.write('\r\na0')
     state.update()
     readyFrame({ ...options, stableRows: true, full: false })
-    expect(builder.rowOffset).toBe(1)
-    state.acknowledge()
-    terminal.write('\r\na0')
-    state.update()
-    readyFrame({ ...options, stableRows: true, full: false })
-    expect(builder.rowOffset).toBe(2)
-    expect(builder.changedRanges().map((range) => range.row)).toEqual([0, 1, 2, 3])
+    expect(frame.rowOffset).toBe(2)
+    expect(frame.changedRanges().map((range) => range.row)).toEqual([0, 1, 2, 3])
     expect(
-      builder
+      frame
         .changedRanges()
         .slice(0, 3)
         .every((range) => range.cell.byteLength === 0 && range.glyph.byteLength === 0),
     ).toBe(true)
-    expect(builder.changedRanges().at(-1)?.glyph.byteOffset).toBe(24 * 96)
+    expect(frame.changedRanges().at(-1)?.glyph.byteOffset).toBe(24 * 96)
   })
 
   it('rebuilds all records when a replacement device changes the physical row layout', async () => {
-    runtime = await GhosttyRuntime.create()
-    const terminal = runtime.createTerminal({ columns: 24, rows: 4 })
-    const state = runtime.createRenderState(terminal)
-    terminal.write('\x1b[?25la0\r\na1\r\na2\r\na3')
-    state.update()
-    builder = state.createFrameBuilder(24, 4)
-    readyFrame({ ...options, stableRows: true })
-    state.acknowledge()
-    terminal.write('\r\na0')
-    state.update()
-    readyFrame({ ...options, stableRows: true, full: false })
-    expect(builder.rowOffset).toBe(1)
+    const { frame } = await scrolledInstanceRing()
     readyFrame({ ...options, stableRows: false, full: false })
-    expect(builder.rowOffset).toBe(0)
-    const cells = builder.cellData.slice()
-    const glyphs = builder.glyphData.slice()
+    expect(frame.rowOffset).toBe(0)
+    const cells = frame.cellData.slice()
+    const glyphs = frame.glyphData.slice()
     readyFrame(options)
-    expect(builder.cellData).toEqual(cells)
-    expect(builder.glyphData).toEqual(glyphs)
+    expect(frame.cellData).toEqual(cells)
+    expect(frame.glyphData).toEqual(glyphs)
     readyFrame({ ...options, stableRows: true, full: false })
-    const physicalCells = builder.cellData.slice()
-    const physicalGlyphs = builder.glyphData.slice()
+    const physicalCells = frame.cellData.slice()
+    const physicalGlyphs = frame.glyphData.slice()
     readyFrame({ ...options, stableRows: true })
-    expect(builder.cellData).toEqual(physicalCells)
-    expect(builder.glyphData).toEqual(physicalGlyphs)
+    expect(frame.cellData).toEqual(physicalCells)
+    expect(frame.glyphData).toEqual(physicalGlyphs)
   })
 
   it('retains each cached row’s appearance across an unchanged partial build', async () => {

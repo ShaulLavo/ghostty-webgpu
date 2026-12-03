@@ -81,28 +81,33 @@ function installSentinels(count: number) {
   return { counters, values }
 }
 
+// Emits every observable hook once; payload builders only run when an extension is interested.
+function emitObservedHooks(payloads: Record<'frame' | 'data' | 'resize' | 'osc', number>): void {
+  manager.emit('frame', () => {
+    payloads.frame += 1
+    return { rows: [0, 1] }
+  })
+  manager.emit('data', () => {
+    payloads.data += 1
+    return { bytes: new Uint8Array([97]), origin: 'input' }
+  })
+  manager.emit('resize', () => {
+    payloads.resize += 1
+    return { cols: 80, rows: 24 }
+  })
+  manager.observeOsc(7400, () => {
+    payloads.osc += 1
+    return { number: 7400, payload: 'observed', terminator: 'st', truncated: false }
+  })
+}
+
 describe('manager-only extension cost gates', () => {
   it.each([0, 100, 1_000])('X1/X2 dispatch touches zero inert values at count %i', (count) => {
     const { counters } = installSentinels(count)
     const payloads = { frame: 0, data: 0, resize: 0, osc: 0 }
     for (let operation = 0; operation < 100; operation += 1) {
       for (const input of inputs) expect(manager.dispatchInput(input)).toBe(false)
-      manager.emit('frame', () => {
-        payloads.frame += 1
-        return { rows: [0, 1] }
-      })
-      manager.emit('data', () => {
-        payloads.data += 1
-        return { bytes: new Uint8Array([97]), origin: 'input' }
-      })
-      manager.emit('resize', () => {
-        payloads.resize += 1
-        return { cols: 80, rows: 24 }
-      })
-      manager.observeOsc(7400, () => {
-        payloads.osc += 1
-        return { number: 7400, payload: 'observed', terminator: 'st', truncated: false }
-      })
+      emitObservedHooks(payloads)
     }
     expect(counters).toEqual({ setups: 0, extensionReads: 0, contributionReads: 0 })
     expect(payloads).toEqual({ frame: 0, data: 0, resize: 0, osc: 0 })
@@ -231,34 +236,16 @@ describe('manager-only extension cost gates', () => {
         },
       }),
     })
-    const emit = () => {
-      manager.emit('frame', () => {
-        payloads.frame += 1
-        return { rows: [0, 1] }
-      })
-      manager.emit('data', () => {
-        payloads.data += 1
-        return { bytes: new Uint8Array([97]), origin: 'input' }
-      })
-      manager.emit('resize', () => {
-        payloads.resize += 1
-        return { cols: 80, rows: 24 }
-      })
-      manager.observeOsc(7400, () => {
-        payloads.osc += 1
-        return { number: 7400, payload: 'observed', terminator: 'st', truncated: false }
-      })
-    }
-    emit()
+    emitObservedHooks(payloads)
     expect(calls).toEqual({ frame: 2, data: 2, resize: 2, osc: 1 })
     expect(payloads).toEqual({ frame: 1, data: 1, resize: 1, osc: 1 })
     first.dispose()
-    emit()
+    emitObservedHooks(payloads)
     expect(calls).toEqual({ frame: 3, data: 3, resize: 3, osc: 2 })
     expect(payloads).toEqual({ frame: 2, data: 2, resize: 2, osc: 2 })
     second.dispose()
     osc.dispose()
-    emit()
+    emitObservedHooks(payloads)
     expect(calls).toEqual({ frame: 3, data: 3, resize: 3, osc: 2 })
     expect(payloads).toEqual({ frame: 2, data: 2, resize: 2, osc: 2 })
     expect(counters).toEqual({ setups: 0, extensionReads: 0, contributionReads: 0 })

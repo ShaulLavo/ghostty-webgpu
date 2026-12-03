@@ -26,6 +26,7 @@ import { fittedFont } from '../render/canvas/tests/font.js'
 import { testFontUrl } from '../tests/fonts.js'
 import { RowBidiMapper } from './row.js'
 import { webglScreenshotSkipReason } from './tests/browser-capabilities.js'
+import { saveScreenshot } from '../tests/artifacts.js'
 
 const fixtures = [
   { name: 'mixed', input: mixed, map: [0, 1, 2, 6, 5, 4, 3, 7, 8, 9] },
@@ -269,14 +270,12 @@ async function assertPaint(backend: string, fixture: PaintFixture): Promise<void
     (ratio === 1 && fixture.name === 'mixed') ||
     (backend === 'pixels' && fixture.name === 'arabic')
   ) {
-    await page.screenshot({
+    await saveScreenshot(`c3-${backend}-${fixture.name}-${ratio}-actual.png`, {
       element: f.element,
-      path: `../../.artifacts/c3-${backend}-${fixture.name}-${ratio}-actual.png`,
       scale: 'css',
     })
-    await page.screenshot({
+    await saveScreenshot(`c3-${backend}-${fixture.name}-${ratio}-expected.png`, {
       element: expectedElement,
-      path: `../../.artifacts/c3-${backend}-${fixture.name}-${ratio}-expected.png`,
       scale: 'css',
     })
   }

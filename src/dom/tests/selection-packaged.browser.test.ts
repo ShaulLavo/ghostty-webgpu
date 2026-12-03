@@ -7,6 +7,7 @@ import { Terminal as MainTerminal } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import type { GhosttyWebGpuTerminalCopy } from '../types.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -132,9 +133,8 @@ describe.each(['main', 'worker'] as const)('%s packaged native selection', (mode
     expect(selection instanceof Promise).toBe(mode === 'worker')
     expect(await selection).toContain('select')
     await eventually(() => terminal.submittedFrame?.selection !== undefined)
-    await page.screenshot({
+    await saveScreenshot(`packaged-${mode}-pointer-selection.png`, {
       element: terminal.element!,
-      path: `packaged-${mode}-pointer-selection.png`,
     })
     expect(await terminal.selectionCoordinates()).toBeDefined()
     expect((await terminal.readLines(0, await terminal.lineCount()))[0]?.text).toContain(
@@ -211,9 +211,8 @@ it.each(['main', 'worker'] as const)(
     expect(trusted).toBe(true)
     expect(duringDispatch).toBe(true)
     expect(copied).toBe('activated')
-    await page.screenshot({
+    await saveScreenshot(`packaged-${mode}-selection-copy.png`, {
       element: terminal.element!,
-      path: `packaged-${mode}-selection-copy.png`,
     })
   },
   15000,

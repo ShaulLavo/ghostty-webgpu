@@ -12,6 +12,7 @@ import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import { DomTerminalRenderer } from '../dom/renderer.js'
 import type { RenderSchedulerClock } from '../shared/scheduler.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 class Clock implements RenderSchedulerClock {
   private next = 0
@@ -134,9 +135,8 @@ it.each(backends)(
   '%s renders both text blink phases and restores the original pixels',
   async (backend) => {
     const fixture = await setup(backend, '\x1b[5;4;41mA界e\u0301🙂\x1b[0m Z')
-    await page.screenshot({
+    await saveScreenshot(`text-blink-${backend}-visible.png`, {
       element: fixture.host,
-      path: `.artifacts/text-blink-${backend}-visible.png`,
     })
     const before = await pixels(fixture)
     const uploads =
@@ -146,9 +146,8 @@ it.each(backends)(
     expect(fixture.clock.timers.size).toBe(1)
     expect(fixture.clock.delays).toEqual([600])
     fixture.clock.tick()
-    await page.screenshot({
+    await saveScreenshot(`text-blink-${backend}-hidden.png`, {
       element: fixture.host,
-      path: `.artifacts/text-blink-${backend}-hidden.png`,
     })
     const hidden = await pixels(fixture)
     expect(hidden).not.toEqual(before)

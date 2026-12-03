@@ -1,12 +1,12 @@
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
 import { DomTerminalRenderer, Terminal } from '../../index.js'
 import type { GhosttyWebGpuTerminalOptions, LinkProvider, ProvidedLink } from '../../index.js'
 import type { Extension, ExtensionInput, ExtensionScope, TerminalInputEvent } from '../../index.js'
 import { Terminal as WorkerTerminal } from '../../worker/index.js'
 import { ExtensionManager } from '../../extensions/manager.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const terminals: Terminal[] = []
 const workerTerminals: WorkerTerminal[] = []
@@ -174,9 +174,8 @@ describe('public extension links', () => {
     const focused = await terminal.focusNextLink()
     expect({ calls: contributed.mock.calls.length, focused }).toEqual({ calls: 1, focused: true })
     expect(document.activeElement).toBe(terminal.element?.querySelector('[role="link"]'))
-    await page.screenshot({
+    await saveScreenshot('review-public-extension-link.png', {
       element: terminal.element!,
-      path: '../../../.artifacts/review-public-extension-link.png',
       scale: 'css',
     })
   })

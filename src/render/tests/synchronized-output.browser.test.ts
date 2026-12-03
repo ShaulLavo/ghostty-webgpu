@@ -13,6 +13,7 @@ import type {
   GhosttyWebGpuTerminalFromSessionOptions,
 } from '../../../dist/dom/types.js'
 import { testFontUrl } from '../../tests/fonts.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const family = 'SynchronizedOutputMono'
 const factories = {
@@ -110,7 +111,7 @@ it.each([
       expect(texts.some((text) => text.includes('partial'))).toBe(false)
       expect(host.textContent).not.toContain('partial')
       expect(await page.screenshot({ element: screen, save: false, scale: 'css' })).toBe(before)
-      await page.screenshot({ element: host, path: `.artifacts/dec2026-${backend}-held.png` })
+      await saveScreenshot(`dec2026-${backend}-held.png`, { element: host })
       const heldFrames = frames
       await terminal.write(' complete\x1b[?2026l')
       await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('partial complete')
@@ -118,7 +119,7 @@ it.each([
       await settle()
       expect(frames).toBeGreaterThan(heldFrames)
       expect(await page.screenshot({ element: screen, save: false, scale: 'css' })).not.toBe(before)
-      await page.screenshot({ element: host, path: `.artifacts/dec2026-${backend}-released.png` })
+      await saveScreenshot(`dec2026-${backend}-released.png`, { element: host })
       await terminal.write('\x1b[?2026h\r\x1b[2Ktimeout rendered')
       await terminal.clearTextureAtlas()
       await settle()
@@ -129,7 +130,7 @@ it.each([
       await expect
         .poll(() => host.querySelector('.ghostty-webgpu-accessibility')?.textContent)
         .toContain('timeout rendered')
-      await page.screenshot({ element: host, path: `.artifacts/dec2026-${backend}-timeout.png` })
+      await saveScreenshot(`dec2026-${backend}-timeout.png`, { element: host })
     } finally {
       await terminal.dispose()
       host.remove()

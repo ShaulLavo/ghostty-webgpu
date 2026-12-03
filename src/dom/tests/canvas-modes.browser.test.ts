@@ -1,7 +1,6 @@
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
-import { page } from 'vitest/browser'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { Terminal as MainTerminal } from '../terminal.js'
 import type { TerminalApi } from '../terminal-api.js'
@@ -9,6 +8,7 @@ import {
   Terminal as WorkerTerminal,
   type WorkerTerminalOptions,
 } from '../../../dist/worker/index.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const terminals: TerminalApi[] = []
 const hosts: HTMLElement[] = []
@@ -85,9 +85,8 @@ it.for([undefined, 'auto', 'canvas2d-fill-text', 'canvas2d-pixels'] as const)(
     )
     if (!rendererMode || rendererMode === 'auto') return
     expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
-    await page.screenshot({
+    await saveScreenshot(`public-${rendererMode}.png`, {
       element: terminal.canvas!,
-      path: `../../../.artifacts/public-${rendererMode}.png`,
       scale: 'css',
     })
   },

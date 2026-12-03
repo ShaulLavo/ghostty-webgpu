@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GhosttyError } from '../../core/error.js'
 import { TerminalWriteQueue } from '../write-queue.js'
+import { deferred } from '../../tests/deferred.js'
 
 class FakeClock {
   time = 0
@@ -30,16 +31,6 @@ class FakeClock {
     this.timers.clear()
     for (const callback of timers) callback()
   }
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (cause: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
 }
 
 // A non-typed-array view makes the queue's copy observable: copying iterates it.

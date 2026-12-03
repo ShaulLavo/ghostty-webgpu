@@ -12,6 +12,7 @@ import {
   type NativeLinkDiscoverySnapshot,
 } from '../link-snapshot.js'
 import type { LinkLineSnapshot, ProvidedLink } from '../links.js'
+import { deferred } from '../../tests/deferred.js'
 
 let runtime: GhosttyRuntime
 const cleanups: Array<() => void> = []
@@ -23,14 +24,6 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup()
 })
 afterAll(() => runtime.dispose())
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
-    resolve = complete
-  })
-  return { promise, resolve }
-}
 
 function nativeHarness(output: string) {
   const terminal = runtime.createTerminal({ columns: 40, rows: 2 })

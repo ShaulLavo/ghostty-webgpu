@@ -7,7 +7,6 @@ import {
 } from '../../render/shared/displayed-frame.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
-import { page } from 'vitest/browser'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import { GhosttyRenderState } from '../../core/render-state.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
@@ -47,16 +46,12 @@ import type { CommittedPointerLayout } from '../pointer.js'
 import { createTerminalScrollbar, type TerminalScrollbarClock } from '../scrollbar.js'
 import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type { GhosttyWebGpuRenderer, GhosttyWebGpuTerminalOptions } from '../types.js'
+import { deferred } from '../../tests/deferred.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const decoder = new TextDecoder()
 const escape = '\u001b'
 const cleanups: Array<() => void> = []
-
-interface Deferred<T> {
-  readonly promise: Promise<T>
-  reject(cause: unknown): void
-  resolve(value: T): void
-}
 
 interface LinkHarness {
   readonly canvas: HTMLCanvasElement
@@ -174,16 +169,6 @@ afterEach(() => {
 afterAll(() => {
   runtime.dispose()
 })
-
-function deferred<T>(): Deferred<T> {
-  let rejectValue: (cause: unknown) => void = () => {}
-  let resolveValue: (value: T) => void = () => {}
-  const promise = new Promise<T>((resolve, reject) => {
-    rejectValue = reject
-    resolveValue = resolve
-  })
-  return { promise, reject: rejectValue, resolve: resolveValue }
-}
 
 async function createSession<TEvent = Event>(
   options: TerminalSessionOptions<TEvent> = {},
@@ -1173,9 +1158,8 @@ describe('terminal scrollbar in Chromium', () => {
       await settleTerminal(terminal)
     }
     element.focus()
-    await page.screenshot({
+    await saveScreenshot('scrollbar-font-grid.png', {
       element: terminal.element!,
-      path: '../../../.artifacts/scrollbar-font-grid.png',
       scale: 'css',
     })
     terminal.dispose()

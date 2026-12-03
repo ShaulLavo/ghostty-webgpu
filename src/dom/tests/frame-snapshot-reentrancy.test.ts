@@ -2,11 +2,11 @@ import { afterEach, expect, it } from 'vitest'
 import { captureSubmission } from '../../core/frame-observers.js'
 import { attachCanvasImage, observeDisplayedFrame } from '../../render/shared/displayed-frame.js'
 import { FrameObserver } from '../../render/shared/frame-observer.js'
-import { TerminalSession } from '../../term/session.js'
 import { CanvasImageRelay } from '../canvas-image.js'
 import { CapturedSubmission } from '../submitted-frame.js'
 import { LocalTerminalExecution } from '../execution-local.js'
 import { calculateTerminalFittedFont } from '../fit.js'
+import { createCommittedExecution } from './committed-execution.js'
 
 const cleanups: Array<() => void> = []
 
@@ -22,20 +22,7 @@ async function createTerminal(
   rowRenderer = false,
   worker = false,
 ) {
-  const session = await TerminalSession.create<Event>({
-    bidi,
-    appearance: { grid: { columns: 20, rows: 4 } },
-  })
-  const execution = new LocalTerminalExecution(session)
-  cleanups.push(() => execution.dispose())
-  execution.commitLayout(
-    calculateTerminalFittedFont(
-      session.appearance.font,
-      { advanceWidth: 8, fontAscent: 10, fontDescent: 3 },
-      1,
-    ),
-    { top: 0, right: 0, bottom: 0, left: 0 },
-  )
+  const { session, execution } = await createCommittedExecution(bidi, cleanups)
   const reported: unknown[] = []
   const relay = new CanvasImageRelay((cause) => reported.push(cause))
   cleanups.push(() => relay.dispose())

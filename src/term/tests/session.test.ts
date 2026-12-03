@@ -31,6 +31,7 @@ import type {
   TerminalSessionOptions,
   TerminalTheme,
 } from '../types.js'
+import { deferred } from '../../tests/deferred.js'
 
 const decoder = new TextDecoder()
 const cellHeight = 20
@@ -131,14 +132,6 @@ function cells(value: string): LinkCell[] {
   return Array.from(value, (text) => ({ text }))
 }
 
-function deferred<T>() {
-  let resolveValue: (value: T) => void = () => {}
-  const promise = new Promise<T>((resolve) => {
-    resolveValue = resolve
-  })
-  return { promise, resolve: resolveValue }
-}
-
 async function flushPromiseRejections(): Promise<void> {
   await Promise.resolve()
   await Promise.resolve()
@@ -146,6 +139,39 @@ async function flushPromiseRejections(): Promise<void> {
 
 function expectScroll(event: TerminalScrollEvent, expected: TerminalScrollEvent): void {
   expect(event).toEqual(expected)
+}
+
+// 20k rows at a 10k-row scrollback limit, so further output evicts the oldest history page.
+async function fullScrollbackSession(): Promise<TerminalSession> {
+  const session = await createSession({
+    appearance: {
+      grid: grid({ columns: 40, rows: 12 }),
+      scrollbackByteLimit: 64 * 1024 * 1024,
+      scrollbackLimit: 10000,
+    },
+  })
+  session.write(
+    Array.from(
+      { length: 20000 },
+      (_, index) => `${String.fromCharCode(65 + (index % 26))}-${index}`,
+    ).join('\r\n'),
+  )
+  return session
+}
+
+// Selects the first history cell and records every later selection event with its copied text.
+function watchOriginSelection(session: TerminalSession) {
+  session.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
+  const watched = {
+    coordinates: session.selectionCoordinates(),
+    text: session.getSelection(),
+    count: session.lineCount(),
+    selections: [] as Array<{ event: TerminalSelectionEvent; text: string | undefined }>,
+  }
+  session.on('selection', (event) =>
+    watched.selections.push({ event, text: session.getSelection() }),
+  )
+  return watched
 }
 
 describe('terminal input normalization', () => {
@@ -1241,24 +1267,8 @@ describe('TerminalSession', () => {
   )
 
   it('publishes eviction changes to copied text when selection coordinates stay the same', async () => {
-    const session = await createSession({
-      appearance: {
-        grid: grid({ columns: 40, rows: 12 }),
-        scrollbackByteLimit: 64 * 1024 * 1024,
-        scrollbackLimit: 10000,
-      },
-    })
-    session.write(
-      Array.from(
-        { length: 20000 },
-        (_, index) => `${String.fromCharCode(65 + (index % 26))}-${index}`,
-      ).join('\r\n'),
-    )
-    session.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
-    const coordinates = session.selectionCoordinates()
-    const text = session.getSelection()
-    const selections: Array<{ event: TerminalSelectionEvent; text: string | undefined }> = []
-    session.on('selection', (event) => selections.push({ event, text: session.getSelection() }))
+    const session = await fullScrollbackSession()
+    const { coordinates, text, selections } = watchOriginSelection(session)
     let pruned = false
     for (let index = 0; index < 1400; index += 1) {
       const count = session.lineCount()
@@ -1279,25 +1289,8 @@ describe('TerminalSession', () => {
   it.each(['write', 'writeAndReadGeometry'] as const)(
     'publishes same-coordinate eviction during net-growing %s batched output',
     async (write) => {
-      const session = await createSession({
-        appearance: {
-          grid: grid({ columns: 40, rows: 12 }),
-          scrollbackByteLimit: 64 * 1024 * 1024,
-          scrollbackLimit: 10000,
-        },
-      })
-      session.write(
-        Array.from(
-          { length: 20000 },
-          (_, index) => `${String.fromCharCode(65 + (index % 26))}-${index}`,
-        ).join('\r\n'),
-      )
-      session.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
-      const coordinates = session.selectionCoordinates()
-      const text = session.getSelection()
-      const count = session.lineCount()
-      const selections: Array<{ event: TerminalSelectionEvent; text: string | undefined }> = []
-      session.on('selection', (event) => selections.push({ event, text: session.getSelection() }))
+      const session = await fullScrollbackSession()
+      const { coordinates, text, count, selections } = watchOriginSelection(session)
       session[write](
         // One page is pruned while the total row count grows.
         Array.from({ length: 1200 }, (_, index) => `\r\nrow-${20000 + index}`).join(''),
@@ -1320,12 +1313,7 @@ describe('TerminalSession', () => {
           '\r\n',
         ),
       )
-      session.selectRange({ x: 0, y: 0 }, { x: 0, y: 0 })
-      const coordinates = session.selectionCoordinates()
-      const text = session.getSelection()
-      const count = session.lineCount()
-      const selections: Array<{ event: TerminalSelectionEvent; text: string | undefined }> = []
-      session.on('selection', (event) => selections.push({ event, text: session.getSelection() }))
+      const { coordinates, text, count, selections } = watchOriginSelection(session)
       session[write]('\u001b[3J\r\nnew-0\r\nnew-1\r\nnew-2')
       expect(session.lineCount()).toBeGreaterThan(count)
       expect(session.selectionCoordinates()).toEqual(coordinates)

@@ -19,6 +19,20 @@ async function native(context = () => ({ generation: 1, layout: 2 })) {
   return { session, requests }
 }
 
+// One press at the origin and a drag two cells right on the 8-column test grid.
+const press = {
+  position: { x: 0, y: 0 },
+  viewport: { x: 0, y: 0 },
+  repeatDistance: 10,
+  repeatIntervalNanoseconds: 500_000_000n,
+  timeNanoseconds: 1n,
+}
+const drag = {
+  geometry: { cellWidth: 10, columns: 8, paddingLeft: 0, screenHeight: 60 },
+  position: { x: 20, y: 0 },
+  viewport: { x: 2, y: 0 },
+}
+
 describe('native selection and history requests', () => {
   it('supports await-style reads and mutations while main results remain synchronous', async () => {
     const { session, requests } = await native()
@@ -121,18 +135,6 @@ describe('native selection and history requests', () => {
     const { session, requests } = await native()
     session.write('abcdefgh')
     const identity = requests.selectionSnapshot()
-    const press = {
-      position: { x: 0, y: 0 },
-      viewport: { x: 0, y: 0 },
-      repeatDistance: 10,
-      repeatIntervalNanoseconds: 500_000_000n,
-      timeNanoseconds: 1n,
-    }
-    const drag = {
-      geometry: { cellWidth: 10, columns: 8, paddingLeft: 0, screenHeight: 60 },
-      position: { x: 20, y: 0 },
-      viewport: { x: 2, y: 0 },
-    }
     requests.selectionPress(press, identity)
     requests.selectionDrag(drag, identity)
     requests.selectionDrag(
@@ -154,18 +156,6 @@ describe('native selection and history requests', () => {
     const { session, requests } = await native()
     session.write('abcdefgh')
     const identity = requests.selectionSnapshot()
-    const press = {
-      position: { x: 0, y: 0 },
-      viewport: { x: 0, y: 0 },
-      repeatDistance: 10,
-      repeatIntervalNanoseconds: 500_000_000n,
-      timeNanoseconds: 1n,
-    }
-    const drag = {
-      geometry: { cellWidth: 10, columns: 8, paddingLeft: 0, screenHeight: 60 },
-      position: { x: 20, y: 0 },
-      viewport: { x: 2, y: 0 },
-    }
     requests.selectionPress(press, identity)
     session.on('selection', () => session.write('external'))
     requests.selectionDrag(drag, identity)
