@@ -160,6 +160,7 @@ test('release workflow invokes changesets version and publish through single pac
   const scripts = record(manifest.scripts)
   expect(inputs.version).toBe('bun run release:version')
   expect(inputs.publish).toBe('bun run release:publish')
-  expect(typeof scripts['release:version']).toBe('string')
+  // Changesets cannot version the monorepo root, so the root release goes through this script.
+  expect(scripts['release:version']).toBe('bun scripts/release/version-packages.ts')
   expect(typeof scripts['release:publish']).toBe('string')
 })

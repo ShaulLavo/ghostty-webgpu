@@ -23,6 +23,7 @@ export default defineConfig({
       'scripts/release/package-tarball.test.ts',
       'scripts/release/publish-npm.test.ts',
       'scripts/release/release-artifacts.test.ts',
+      'scripts/release/version-packages.test.ts',
       'site/src/**/*.test.ts',
       'demo/**/*.test.ts',
     ],

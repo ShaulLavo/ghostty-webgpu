@@ -148,7 +148,7 @@
     "site:worker:dry-run": "wrangler deploy --config wrangler.jsonc --dry-run --outdir .artifacts/site-worker",
     "site:worker:deploy": "wrangler deploy --config wrangler.jsonc",
     "sites:verify": "bash scripts/sites/verify-sites.sh",
-    "release:version": "bunx changeset version && bun install --lockfile-only",
+    "release:version": "bun scripts/release/version-packages.ts",
     "release:publish": "bun scripts/release/publish-npm.ts"
   },
   "dependencies": {
@@ -156,6 +156,7 @@
   },
   "devDependencies": {
     "@changesets/cli": "^3.0.3",
+    "@changesets/parse": "^1.0.0",
     "@discoveryjs/json-ext": "1.1.0",
     "@fontsource/jetbrains-mono": "5.3.0",
     "@shaulavo/hotkeys": "^0.1.0",
