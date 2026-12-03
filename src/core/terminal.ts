@@ -782,6 +782,8 @@ export class GhosttyTerminal {
    */
   writeThroughGround(value: Uint8Array, limit: number, atGround: () => void): boolean {
     this.ensureActive()
+    // A fractional limit would truncate the prefix and suffix separately in wasm and drop bytes.
+    validateUnsigned('limit', limit, Number.MAX_SAFE_INTEGER, 'terminal.write_through_ground')
     let reached = false
     this.resources.memory.withBytes(value, (pointer, length) => {
       const window = Math.min(length, limit)

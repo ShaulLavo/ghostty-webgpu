@@ -512,6 +512,26 @@ describe('VT corpus rendering', () => {
     terminal.dispose()
   })
 
+  it('rejects a write-through limit that is not a nonnegative safe integer', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 8, rows: 2 })
+    const renderState = runtime.createRenderState(terminal)
+    terminal.write('old\u001b]0;')
+    const input = new TextEncoder().encode('A\u0007B')
+    for (const limit of [1.5, -1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
+      expect(() => terminal.writeThroughGround(input, limit, () => undefined)).toThrow(
+        'limit must be a safe integer',
+      )
+    }
+    expect(terminal.vtGround).toBe(false)
+    expect(rowText(renderState.snapshot().rows[0]!).trimEnd()).toBe('old')
+    expect(terminal.writeThroughGround(input, 2, () => undefined)).toBe(true)
+    expect(terminal.title).toBe('A')
+    expect(rowText(renderState.snapshot().rows[0]!).trimEnd()).toBe('oldB')
+    renderState.dispose()
+    terminal.dispose()
+  })
+
   it('stages a view of linear memory before allocating the write stop', async () => {
     runtime = await GhosttyRuntime.create()
     const memory = runtime.memory
