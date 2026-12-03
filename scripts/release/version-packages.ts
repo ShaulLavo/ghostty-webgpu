@@ -72,7 +72,9 @@ export function formatChangeset(changeset: Changeset): string {
 export function bumpVersion(version: string, bump: Exclude<Bump, 'none'>): string {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
   if (!match) throw new Error(`Cannot bump non-release version ${version}`)
-  const [major, minor, patch] = match.slice(1).map(Number)
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  const patch = Number(match[3])
   if (bump === 'major') return `${major + 1}.0.0`
   if (bump === 'minor') return `${major}.${minor + 1}.0`
   return `${major}.${minor}.${patch + 1}`
