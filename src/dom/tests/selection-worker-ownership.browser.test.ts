@@ -42,7 +42,7 @@ it.each(['cancel', 'dispose', 'new press'] as const)(
     await terminal.write('native ownership')
     // A frame read fences native requests; the submitted identity is the projection source.
     await execution.request('refresh', [0, 1])
-    const deadline = performance.now() + 5000
+    const deadline = performance.now() + 30_000
     let identity = await execution.selectionSnapshot()
     while (
       identity.revision !== execution.selectionIdentity?.revision ||
@@ -120,5 +120,5 @@ it.each(['cancel', 'dispose', 'new press'] as const)(
       ),
     ).rejects.toMatchObject({ code: 'execution' })
   },
-  15000,
+  60_000,
 )

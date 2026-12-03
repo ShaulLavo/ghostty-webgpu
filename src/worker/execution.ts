@@ -32,7 +32,7 @@ import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
 import { freezeWorkerValue } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
-import { workerOperationTimeout } from './protocol.js'
+import { workerOpenTimeout, workerOperationTimeout } from './protocol.js'
 import {
   dedicatedWorkerLease,
   leasePooledWorker,
@@ -58,6 +58,9 @@ export type WorkerExecutionOptions = Omit<
   readonly pool?: TerminalWorkerPool
 }
 
+/** Per worker, the terminals still owed an `open` reply. A pooled worker serves several. */
+const openingTerminals = new WeakMap<Worker, Set<WorkerTerminalExecution>>()
+
 /** Host mirror contains acknowledged metadata and owned submitted text, never a native session. */
 export class WorkerTerminalExecution {
   readonly kind = 'async' as const
@@ -65,6 +68,8 @@ export class WorkerTerminalExecution {
   private readonly worker: WorkerLease
   private readonly port: MessagePort
   private readonly pending = new Map<number, Pending>()
+  /** The `open` request the worker hasn't replied to, even if this side stopped waiting for it. */
+  private openRequest?: number
   private readonly emitters = new Map<TerminalSessionEventType, EventEmitter<unknown>>()
   private readonly terminal: string
   private readonly generation = 1
@@ -265,13 +270,19 @@ export class WorkerTerminalExecution {
   }
 
   private wait(id: number, operation: string): Promise<unknown> {
+    if (operation === 'open') this.openStarted(id)
+    // A worker that owes any terminal an `open` reply may be blocked creating that renderer, so
+    // every request sent to it meanwhile, from any terminal it serves, gets the open hang guard.
+    const timeout = openingTerminals.get(this.worker.worker)?.size
+      ? workerOpenTimeout
+      : workerOperationTimeout
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () =>
           this.fail(
             workerError('timeout', operation, { id, control: this.control, output: this.output }),
           ),
-        workerOperationTimeout,
+        timeout,
       )
       this.pending.set(id, { operation, resolve, reject, timer })
     })
@@ -345,8 +356,22 @@ export class WorkerTerminalExecution {
       this.emitters.get(message.event)?.emit(value)
       return
     }
+    const openReply = message.id === this.openRequest
+    if (openReply) this.openSettled()
     const pending = this.pending.get(message.id)
-    if (!pending) return
+    if (!pending) {
+      // `dispose` stops waiting on `open`, but a failed open still tears this terminal down in the
+      // worker, which then never answers the `dispose` queued behind it. That teardown is the
+      // disposal, as it is when `dispose` follows a failed open, and its own failure is the
+      // disposal's failure.
+      if (openReply && message.failure && this.disposed)
+        this.settleDispose(
+          message.failure.operation === 'cleanup'
+            ? new TerminalWorkerError(message.failure)
+            : undefined,
+        )
+      return
+    }
     clearTimeout(pending.timer)
     this.pending.delete(message.id)
     if (message.failure) {
@@ -629,6 +654,15 @@ export class WorkerTerminalExecution {
       : this.request('dispose', []).finally(() => this.stop())
     return this.disposePromise
   }
+  private settleDispose(failure?: TerminalWorkerError): void {
+    // Requests other than `dispose` are rejected once disposal starts, so only it can be pending.
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer)
+      if (failure) pending.reject(failure)
+      else pending.resolve(undefined)
+    }
+    this.pending.clear()
+  }
   private rejectPending(cause: unknown): void {
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer)
@@ -639,11 +673,24 @@ export class WorkerTerminalExecution {
   private fail(cause: TerminalWorkerError): void {
     if (this.failure) return
     this.failure = cause
+    // Error listeners may call sibling terminals on this worker; this open no longer holds it.
+    this.openSettled()
     this.rejectPending(cause)
     this.emitters.get('error')?.emit({ cause, operation: cause.operation })
     this.stop()
   }
+  private openStarted(id: number): void {
+    this.openRequest = id
+    const opening = openingTerminals.get(this.worker.worker) ?? new Set()
+    opening.add(this)
+    openingTerminals.set(this.worker.worker, opening)
+  }
+  private openSettled(): void {
+    this.openRequest = undefined
+    openingTerminals.get(this.worker.worker)?.delete(this)
+  }
   private stop(): void {
+    this.openSettled()
     this.links.dispose()
     // A pooled worker outlives this terminal, so it must tear the terminal down itself.
     this.worker.cancel(this.terminal, this.generation)

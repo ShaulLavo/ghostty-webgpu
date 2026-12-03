@@ -214,7 +214,6 @@ it.each(cases)(
       runtime.dispose()
     }
   },
-  20000,
 )
 
 async function joinFontLoadingCycle(

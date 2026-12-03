@@ -122,7 +122,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await expect.poll(() => activations).toEqual(['https://native-only.test/owned'])
     await saveScreenshot(`packaged-links-${mode}.png`, { element: root })
-  }, 20_000)
+  })
 
   it.each(['blank', 'populated'] as const)(
     'calls a provider once per visited row on a wide %s viewport and refreshes on rediscovery',
@@ -165,7 +165,6 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
       expect(seen[0]).not.toBe(seen[rows])
       expect(seen[1]).not.toBe(seen[rows + 1])
     },
-    20_000,
   )
 
   it('registers, discovers and activates a provider closure held on the host', async () => {
@@ -193,7 +192,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     await expect.poll(() => activated).toBe(1)
     registration.dispose()
     await expect(terminal.focusNextLink()).resolves.toBe(false)
-  }, 20_000)
+  })
 
   it('resolves a wrapped provider link using the directory of historical output', async () => {
     const { root, terminal } = await open(mode, () => {})
@@ -268,7 +267,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     expect(link()?.getAttribute('aria-label')).toBe(path)
     await userEvent.keyboard('{Enter}')
     await expect.poll(() => activated).toEqual([oldUri])
-  }, 20_000)
+  })
 
   it('passes no logical context when the wrapped line exceeds the native read budget', async () => {
     const { terminal } = await open(mode, () => {})
@@ -279,7 +278,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
     terminal.registerLinkProvider({ provideLinks })
     await expect(terminal.focusNextLink()).resolves.toBe(true)
     expect(provideLinks).toHaveBeenCalledExactlyOnceWith(expect.any(Object), 0, undefined)
-  }, 20_000)
+  })
 })
 
 function move(terminal: TerminalApi, column = 0) {
@@ -322,7 +321,7 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
     const overlay = root.querySelector<HTMLElement>('[role="link"]')!
     overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await expect.poll(() => uris).toEqual(['https://built-in.test/path'])
-  }, 20_000)
+  })
 
   it('keeps extension contribution callbacks on the host through disposal', async () => {
     const { root, terminal } = await open(mode, () => {})
@@ -353,7 +352,7 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
     await expect.poll(() => activations).toBe(1)
     extension.dispose()
     await expect(terminal.focusNextLink()).resolves.toBe(false)
-  }, 20_000)
+  })
 
   it.each(['revision', 'layout'] as const)(
     'stops before provider B after provider A awaits across a submitted %s change',
@@ -389,7 +388,6 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
       expect(root.querySelector('[role="link"]')).toBeNull()
       expect(terminal.hasPendingLinkResolution).toBe(false)
     },
-    20_000,
   )
 
   it('cancels pending hover before later providers or activation', async () => {
@@ -427,7 +425,7 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
     expect(callsB).toBe(0)
     expect(activations).toBe(0)
     expect(root.querySelector('[role="link"]')).toBeNull()
-  }, 20_000)
+  })
 
   it.each(['dispose', 'unregister'] as const)(
     'drops pending discovery after %s before later providers',
@@ -458,7 +456,6 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
       expect(callsB).toBe(0)
       expect(root.querySelector('[role="link"]')).toBeNull()
     },
-    20_000,
   )
 
   it('keeps a newer discovery current when an obsolete provider finishes', async () => {
@@ -491,7 +488,7 @@ describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode)
     await expect(obsolete).resolves.toBe(false)
     expect(callsB).toBe(1)
     expect(root.querySelector('[role="link"]')?.getAttribute('aria-label')).toBe('Next label')
-  }, 20_000)
+  })
 })
 
 describe('packaged worker link authority transport', () => {
@@ -547,7 +544,7 @@ describe('packaged worker link authority transport', () => {
     await expect(terminal.focusNextLink()).resolves.toBe(true)
     expect(calls).toBe(1)
     expect(root.querySelector('[role="link"]')?.getAttribute('aria-label')).toBe('Host label')
-  }, 20_000)
+  })
 
   it('sends one discovery batch and excludes host callbacks from initialization', async () => {
     const initialize = vi.spyOn(Worker.prototype, 'postMessage')
@@ -578,7 +575,7 @@ describe('packaged worker link authority transport', () => {
     ])
     expect(payload.textBlink).toBeUndefined()
     expect(payload.ligatures).toBeUndefined()
-  }, 20_000)
+  })
 
   it.each(['generation', 'layout', 'revision'] as const)(
     'rejects a stale %s in the actual native actor',
@@ -626,7 +623,6 @@ describe('packaged worker link authority transport', () => {
       await expect(terminal.focusNextLink()).resolves.toBe(false)
       expect(calls).toBeGreaterThan(0)
     },
-    20_000,
   )
 
   it('discovers native OSC8 metadata in direct producer output', async () => {
@@ -653,7 +649,7 @@ describe('packaged worker link authority transport', () => {
     } finally {
       channel.port1.close()
     }
-  }, 20_000)
+  })
 })
 
 describe.each(['main', 'worker'] as const)('packaged provider failures %s', (mode) => {
@@ -670,7 +666,7 @@ describe.each(['main', 'worker'] as const)('packaged provider failures %s', (mod
     await writeLabel(terminal)
     await expect(terminal.focusNextLink()).resolves.toBe(true)
     expect(operations).toEqual(['link.provide'])
-  }, 20_000)
+  })
 })
 
 it('captures owned native OSC8 cell metadata for one packaged worker hover', async () => {
@@ -722,7 +718,7 @@ it('captures owned native OSC8 cell metadata for one packaged worker hover', asy
       .join(''),
   ).toBe('Host label')
   expect(snapshot.osc8Uri).toBe('https://snapshot-native.test/owned')
-}, 20_000)
+})
 
 it('disposes while native keyboard authority is pending without running providers', async () => {
   const { root, terminal } = await open('worker', () => {})
@@ -743,7 +739,7 @@ it('disposes while native keyboard authority is pending without running provider
   await expect(discovery).resolves.toBe(false)
   expect(providers).toBe(0)
   expect(root.querySelector('[role="link"]')).toBeNull()
-}, 20_000)
+})
 
 describe.each(['main', 'worker'] as const)('packaged old activation %s', (mode) => {
   it('rejects activation of a saved overlay after native revision changes', async () => {
@@ -771,7 +767,7 @@ describe.each(['main', 'worker'] as const)('packaged old activation %s', (mode) 
       .querySelector<HTMLElement>('[role="link"]')!
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     await expect.poll(() => activations).toBe(1)
-  }, 20_000)
+  })
 })
 
 function linkPosition(terminal: TerminalApi) {
@@ -904,7 +900,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       await clickLink(terminal)
       await expect.poll(() => uris).toEqual(['https://native-click.test/one'])
     },
-    20_000,
   )
 
   it.each(['url', 'osc8'] as const)(
@@ -926,7 +921,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       expect(input).toEqual([])
       expect(document.activeElement).toBe(root.querySelector('textarea'))
     },
-    20_000,
   )
 
   it.each(['url', 'osc8'] as const)(
@@ -952,7 +946,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       expect(input).toEqual([])
       expect(errors).toEqual([])
     },
-    20_000,
   )
 
   it('activates a provider that creates a fresh callback on each lookup', async () => {
@@ -976,7 +969,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     await expect.poll(() => root.querySelector('[role="link"]') !== null).toBe(true)
     await clickLink(terminal)
     await expect.poll(() => activations).toBe(1)
-  }, 20_000)
+  })
 
   it('keeps a pending provider click current while hover moves', async () => {
     const { root, terminal } = await open(mode, () => {})
@@ -989,7 +982,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     })
     expect(changed).toBe(true)
     await expect.poll(() => provider.activations).toBe(1)
-  }, 20_000)
+  })
 
   it.each(['blur', 'dispose'] as const)(
     'cancels a delayed provider after release and %s',
@@ -1030,7 +1023,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       expect(laterProviderCalls).toBe(0)
       expect(activations).toBe(0)
     },
-    20_000,
   )
 
   it('keeps a released provider click when the pointer leaves', async () => {
@@ -1043,7 +1035,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     provider.gate.resolve()
     await expect.poll(() => provider.activations).toBe(1)
     await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
-  }, 20_000)
+  })
 
   it('resumes hover while the host opener is still running', async () => {
     const opener = deferred<void>()
@@ -1061,7 +1053,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     move(terminal, 3)
     await expect.poll(() => root.querySelector('[role="link"]') !== null).toBe(true)
     opener.resolve()
-  }, 20_000)
+  })
 
   it('releases a claimed press whose click never arrives', async () => {
     const uris: string[] = []
@@ -1076,7 +1068,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     move(terminal, 3)
     await expect.poll(() => root.querySelector('[role="link"]') !== null).toBe(true)
     expect(uris).toEqual([])
-  }, 20_000)
+  })
 
   it('passes a modified click on plain text to application mouse reporting', async () => {
     const uris: string[] = []
@@ -1098,7 +1090,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     await expect.poll(() => input.join('')).toMatch(/^\x1b\[<\d+;2;2M\x1b\[<\d+;2;2m$/u)
     expect(uris).toEqual([])
     expect(document.activeElement).toBe(root.querySelector('textarea'))
-  }, 20_000)
+  })
 
   it('preserves ordinary primary clicks in application mouse reporting', async () => {
     const uris: string[] = []
@@ -1110,7 +1102,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     await page.elementLocator(terminal.canvas!).click({ position: linkPosition(terminal) })
     await expect.poll(() => input.join('')).toBe('\x1b[<0;3;1M\x1b[<0;3;1m')
     expect(uris).toEqual([])
-  }, 20_000)
+  })
 
   it.skipIf(!/^(Mac|iPhone|iPad|iPod)/iu.test(navigator.platform))(
     'preserves the native macOS Ctrl-click context menu',
@@ -1134,7 +1126,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       expect(contextMenus).toEqual([true])
       expect(uris).toEqual([])
     },
-    20_000,
   )
 
   it.each(['revision', 'unregister'] as const)(
@@ -1169,7 +1160,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
       expect(activations).toBe(0)
     },
-    20_000,
   )
 
   it.each(['uri', 'remove', 'layout', 'blur', 'cancel', 'capture', 'dispose'] as const)(
@@ -1208,6 +1198,5 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
       expect(uris).toEqual([])
     },
-    20_000,
   )
 })

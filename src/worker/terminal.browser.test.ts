@@ -5,7 +5,14 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { Terminal as MainTerminal, type GhosttyWebGpuRendererFactory } from '../../dist/index.js'
 import { attachTerminalHotkeys } from '../../dist/extensions/hotkeys/index.js'
-import { Terminal as WorkerTerminal, TerminalWorkerError } from '../../dist/worker/index.js'
+import {
+  Terminal as WorkerTerminal,
+  TerminalWorkerError,
+  TerminalWorkerPool,
+} from '../../dist/worker/index.js'
+import { workerOpenTimeout, workerOperationTimeout } from '../../dist/worker/protocol.js'
+import { WorkerTerminalExecution } from '../../dist/worker/execution.js'
+import { Terminal as SessionTerminal } from '../../dist/dom/terminal.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../dist/render/webgl/renderer.js'
 import { WebGpuTerminalRenderer } from '../../dist/render/webgpu/renderer.js'
@@ -22,6 +29,7 @@ import { observeDevice, type DeviceLifecycleCounts } from './tests/device-lifecy
 import { rendererPlatforms } from '../render/tests/platforms.js'
 import { stubRendererNavigator, restoreRendererNavigator } from '../render/tests/navigator.js'
 import { saveScreenshot } from '../tests/artifacts.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'PackagedWorkerTest'
 const fontUrl = testFontUrl
@@ -45,7 +53,7 @@ function container(): HTMLDivElement {
   return value
 }
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('Submitted worker frame did not arrive')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -763,7 +771,6 @@ it.each(['normal', 'held', 'retired-held', 'replacement-held'] as const)(
       terminate.mockRestore()
     }
   },
-  10_000,
 )
 
 it.each(['release', 'deadline'] as const)(
@@ -887,7 +894,6 @@ it.each(['release', 'deadline'] as const)(
       channel.close()
     }
   },
-  10_000,
 )
 
 it('rejects unfinished worker cleanup at the shared shutdown deadline', async () => {
@@ -947,7 +953,7 @@ it('rejects unfinished worker cleanup at the shared shutdown deadline', async ()
     terminate.mockRestore()
     timeout.mockRestore()
   }
-}, 20_000)
+})
 
 it('reacquires a live device and repaints after public worker device loss', async () => {
   requireWebGpu()
@@ -1010,7 +1016,7 @@ it('reacquires a live device and repaints after public worker device loss', asyn
     )
     channel.close()
   }
-}, 15_000)
+})
 
 async function expectBottom(terminal: TerminalApi): Promise<void> {
   await eventually(() => {
@@ -1086,7 +1092,6 @@ it.each(['main', 'webgl', 'webgpu'] as const)(
     terminal.textarea!.dispatchEvent(paste)
     await expectBottom(terminal)
   },
-  20_000,
 )
 
 describe.each(['main', 'webgl', 'webgpu'] as const)('%s shared await-style terminal', (mode) => {
@@ -1161,7 +1166,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s shared await-style termi
     })
     await terminal.reset()
     await eventually(() => terminal.visibleLines().every((line) => line.trim() === ''))
-  }, 25_000)
+  })
 })
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1185,7 +1190,6 @@ it.each(['webgl', 'webgpu'] as const)(
       window.requestAnimationFrame = request
     }
   },
-  20_000,
 )
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1228,7 +1232,6 @@ it.each(['webgl', 'webgpu'] as const)(
     expect(Object.isFrozen(terminal.submittedFrame!.theme)).toBe(true)
     expect(terminal.submittedFrame!.font.settings.family).toBe(family)
   },
-  20_000,
 )
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1266,7 +1269,6 @@ it.each(['webgl', 'webgpu'] as const)(
     )
     expect(terminal.visibleLines()[0]).toHaveLength(fitted)
   },
-  20_000,
 )
 
 it('processes transferred producer output before an explicit control fence and actor disposal', async () => {
@@ -1307,7 +1309,7 @@ it('processes transferred producer output before an explicit control fence and a
   channel.port1.postMessage({ ...identity, type: 'output', sequence: 2, data: tail }, [tail.buffer])
   await disposal
   channel.port1.close()
-}, 20_000)
+})
 
 it('rejects pending authority at host disposal and awaits worker cleanup', async () => {
   await requireWorkerWebGl()
@@ -1357,7 +1359,7 @@ it.each(['generation', 'control'] as const)(
       new Promise<import('./protocol.js').WorkerMessage>((resolve, reject) => {
         const timeout = setTimeout(
           () => reject(new DOMException('Actor reply timed out', 'TimeoutError')),
-          5_000,
+          browserHangCaps.wait,
         )
         channel.port1.onmessage = ({ data }) => {
           clearTimeout(timeout)
@@ -1425,6 +1427,236 @@ it.each(['webgl', 'webgpu'] as const)(
     expect(() => terminal.geometry()).toThrow('disposed')
   },
 )
+
+type HeldRequest = { port: MessagePort; args: Parameters<MessagePort['postMessage']> }
+
+/**
+ * Holds every request a terminal sends from its `open` onward, as a worker blocked creating that
+ * renderer would. Requests from other terminals still go through.
+ */
+function holdOpenRequests() {
+  const post = MessagePort.prototype.postMessage
+  const held: HeldRequest[] = []
+  const send = vi.spyOn(MessagePort.prototype, 'postMessage').mockImplementation(function (
+    this: MessagePort,
+    ...args
+  ) {
+    const message = args[0] as { type?: string; command?: string } | undefined
+    const request = message?.type === 'request'
+    if (request && (message.command === 'open' || held[0]?.port === this))
+      held.push({ port: this, args })
+    else post.apply(this, args)
+  })
+  return {
+    held,
+    release() {
+      send.mockRestore()
+      for (const { port, args } of held) post.apply(port, args)
+    },
+    restore: () => send.mockRestore(),
+  }
+}
+
+/** The page's worker reply guards, ignoring the short timers the page and test also use. */
+function watchHangGuards() {
+  const timeout = vi.spyOn(globalThis, 'setTimeout')
+  return {
+    guards: () =>
+      timeout.mock.calls
+        .map(([, delay]) => delay ?? 0)
+        .filter((delay) => delay >= workerOperationTimeout),
+    clear: () => timeout.mockClear(),
+    restore: () => timeout.mockRestore(),
+  }
+}
+
+it('gives open and the requests queued behind it the open hang guard', async () => {
+  const terminal = await create('webgl')
+  const requests = holdOpenRequests()
+  const timers = watchHangGuards()
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    expect(timers.guards()).toEqual([workerOpenTimeout])
+    timers.clear()
+    const disposal = terminal.dispose()
+    await eventually(() => requests.held.length === 2)
+    expect(timers.guards()).toEqual([workerOpenTimeout])
+    requests.release()
+    await disposal
+    await opening
+    expect(terminal.lifecycle).toBe('disposed')
+  } finally {
+    requests.restore()
+    timers.restore()
+  }
+})
+
+it('completes a dispose queued behind an open that fails', async () => {
+  const terminal = await create('webgl')
+  const requests = holdOpenRequests()
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const disposal = terminal.dispose()
+    await eventually(() => requests.held.length === 2)
+    // A canvas the worker can't draw on fails its open, which then cleans up and stops this
+    // terminal without answering the dispose behind it.
+    const [request] = requests.held[0]!.args as [{ args: unknown[] }]
+    requests.held[0]!.args = [
+      { ...request, args: [{}].concat(request.args.slice(1)) },
+    ] as unknown as HeldRequest['args']
+    requests.release()
+    await disposal
+    expect(await opening).toMatchObject({ name: 'AbortError' })
+    expect(terminal.lifecycle).toBe('disposed')
+  } finally {
+    requests.restore()
+  }
+})
+
+/** A worker whose `open` fails and whose cleanup after it throws a native `GhosttyError`. */
+async function cleanupFailureTerminal() {
+  await requireWorkerWebGl()
+  const terminal = await WorkerTerminal.create({
+    assets,
+    appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+    backend: 'webgl',
+    fonts: [{ family, source: { url: fontUrl } }],
+    workerUrl: new URL('./tests/cleanup-failure.worker.ts', import.meta.url),
+  })
+  active.push(terminal)
+  return terminal
+}
+const cleanupFailure = {
+  code: 'execution',
+  operation: 'cleanup',
+  internal: { causeType: 'GhosttyError', causeOperation: 'cleanup.probe', causeResult: -3 },
+}
+
+it('reports a failed cleanup after a failed open with its native diagnostics', async () => {
+  const terminal = await cleanupFailureTerminal()
+  const opening = terminal.open(container()).then(
+    () => undefined,
+    (cause: unknown) => cause,
+  )
+  expect(await opening).toMatchObject(cleanupFailure)
+})
+
+it('rejects a dispose queued behind an open whose cleanup fails', async () => {
+  const terminal = await cleanupFailureTerminal()
+  const requests = holdOpenRequests()
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const disposal = terminal.dispose()!.then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 2)
+    requests.release()
+    expect(await disposal).toMatchObject(cleanupFailure)
+    // Its disposal already settled, with that failure.
+    active.splice(active.indexOf(terminal), 1)
+    expect(await opening).toMatchObject({ name: 'AbortError' })
+  } finally {
+    requests.restore()
+  }
+})
+
+it('gives siblings the operation guard when an open fails, even inside its error listeners', async () => {
+  await requireWorkerWebGl()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const pooled = async () => {
+    const execution = await WorkerTerminalExecution.create({
+      assets,
+      appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+      backend: 'webgl',
+      faces: [{ family, source: { url: fontUrl } }],
+      pool,
+    })
+    const terminal = SessionTerminal.fromWorker(execution, {})
+    active.push(terminal)
+    return { execution, terminal }
+  }
+  const first = await pooled()
+  await first.terminal.open(container())
+  const second = await pooled()
+  const requests = holdOpenRequests()
+  const timers = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    const opening = second.terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const guard = timers.mock.calls.find(([, delay]) => delay === workerOpenTimeout)
+    if (!guard) throw new Error('The open hang guard was not armed')
+    let sibling: Promise<unknown> | undefined
+    let siblingGuards: unknown[] = []
+    second.execution.on('error', () => {
+      timers.mockClear()
+      sibling = first.execution.frameSnapshot()
+      siblingGuards = timers.mock.calls
+        .map(([, delay]) => delay ?? 0)
+        .filter((delay) => delay >= workerOperationTimeout)
+    })
+    // The open's guard fires as if the worker stayed blocked past it.
+    ;(guard[0] as () => void)()
+    expect(siblingGuards).toEqual([workerOperationTimeout])
+    await sibling
+    expect(await opening).toMatchObject({ code: 'timeout', operation: 'open' })
+  } finally {
+    requests.restore()
+    timers.mockRestore()
+  }
+})
+
+it('gives every terminal on a worker the open hang guard while one of them opens', async () => {
+  await requireWorkerWebGl()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const pooled = async () => {
+    const terminal = await WorkerTerminal.create({
+      appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+      backend: 'webgl',
+      fonts: [{ family, source: { url: fontUrl } }],
+      pool,
+    })
+    active.push(terminal)
+    return terminal
+  }
+  const first = await pooled()
+  await first.open(container())
+  const second = await pooled()
+  const requests = holdOpenRequests()
+  const timers = watchHangGuards()
+  try {
+    const opening = second.open(container())
+    await eventually(() => requests.held.length === 1)
+    timers.clear()
+    const blocked = first.setFont({ size: 18 })
+    await eventually(() => timers.guards().length > 0)
+    expect(new Set(timers.guards())).toEqual(new Set([workerOpenTimeout]))
+    requests.release()
+    await opening
+    await blocked
+    timers.clear()
+    await first.setFont({ size: 16 })
+    expect(new Set(timers.guards())).toEqual(new Set([workerOperationTimeout]))
+  } finally {
+    requests.restore()
+    timers.restore()
+  }
+})
 
 it('invalidates the host after a producer sequence error', async () => {
   const terminal = await create('webgl')
@@ -2399,7 +2631,6 @@ it.each(['main', 'webgpu', 'webgl'] as const)(
     await new Promise((resolve) => setTimeout(resolve, 1300))
     expect(frames).toBe(settled)
   },
-  15_000,
 )
 
 it.each(['main', 'webgpu', 'webgl'] as const)(
@@ -2424,5 +2655,4 @@ it.each(['main', 'webgpu', 'webgl'] as const)(
     )
     expect(frames).toBe(settled)
   },
-  15_000,
 )
