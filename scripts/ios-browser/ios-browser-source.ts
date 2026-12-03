@@ -264,7 +264,7 @@ async function executableUrls(environment: DevEnvironment, module: ViteModule): 
   )
   return imports
     .flatMap((dependency) => (dependency ? [dependency.url] : []))
-    .concat(workerScripts(parsed.program))
+    .concat(workerScripts(module, parsed.program))
 }
 
 function importsModules(record: ParseResult['module']): boolean {
@@ -275,31 +275,59 @@ function importsModules(record: ParseResult['module']): boolean {
   )
 }
 
-// Vite's worker plugins load each worker script with no graph edge, through one of two generated
-// call shapes: `new Worker("…?worker_file&type=…")` in the `?worker` wrapper, and
-// `new Worker(new URL("…?worker_file&type=…", import.meta.url))` for a worker URL. Each script is a
-// separate root the browser requests. String data, such as a `?raw` module's text, is not a load.
-function workerScripts(program: ParseResult['program']): string[] {
-  const urls: string[] = []
+// Vite's worker plugins start each worker script with no graph edge. In unbundled dev, which this
+// server runs, Vite 8.3.1 emits a worker URL in exactly these shapes
+// (vite/dist/node/chunks/node.js; recheck them on every Vite upgrade):
+// - `vite:worker` (src/node/plugins/worker.ts) loads every id matching `workerOrSharedWorkerRE`
+//   (L25921): `?worker` and `?sharedworker` with any other params, `&inline` and `&url` included.
+//   It builds the URL as `"<file>?worker_file&type=module"` (L26172-26176). With `&url` the module
+//   is `export default "<url>"` (L26178-26181); otherwise it is
+//   `export default function WorkerWrapper(options) { return new (Shared)Worker("<url>", …) }`
+//   (L26182-26189). `&inline` inlines the script only in bundled builds (L26129).
+// - `vite:worker-import-meta-url` (src/node/plugins/workerImportMetaUrl.ts) rewrites
+//   `new (Shared)Worker(new URL('<literal>', import.meta.url))` (`workerImportMetaUrlRE`, L33670)
+//   in user code to `new URL(/* @vite-ignore */ "<url>?worker_file&type=…", '' + import.meta.url)`
+//   (L33731).
+// Every worker URL in a module Vite generated for a worker query is a root, whatever the wrapper
+// variant. In other modules a root is the rewritten `new (Shared)Worker(new URL(<url>, …))`; any
+// other worker URL there is a shape this list misses, and fails the walk. `?raw` modules are file
+// text, not code, and are never scanned.
+const viteWorkerModule = /(?:\?|&)(?:worker|sharedworker)(?:&|$)/
+const viteRawModule = /(?:\?|&)raw(?:&|$)/
+const workerFileUrl = /[?&]worker_file&type=\w+/
+
+function workerScripts(module: ViteModule, program: ParseResult['program']): string[] {
+  if (viteRawModule.test(module.url)) return []
+  const mentions: ESTree.StringLiteral[] = []
+  const constructed = new Set<ESTree.Node>()
   new Visitor({
+    Literal(node) {
+      if (typeof node.value === 'string' && workerFileUrl.test(node.value))
+        mentions.push(node as ESTree.StringLiteral)
+    },
+    TemplateElement(node) {
+      if (workerFileUrl.test(node.value.cooked ?? node.value.raw))
+        throw new Error(`Unrecognized Vite worker URL in ${module.url}: ${node.value.raw}`)
+    },
     NewExpression(node) {
-      const url = workerScript(node)
-      if (url) urls.push(url)
+      const url = constructedWorkerUrl(node)
+      if (url) constructed.add(url)
     },
   }).visit(program)
-  return urls
+  if (viteWorkerModule.test(module.url)) return mentions.map(({ value }) => value)
+  const unknown = mentions.find((mention) => !constructed.has(mention))
+  if (unknown) throw new Error(`Unrecognized Vite worker URL in ${module.url}: ${unknown.value}`)
+  return mentions.map(({ value }) => value)
 }
 
-function workerScript(node: ESTree.NewExpression): string | undefined {
+// The literal URL in `new (Shared)Worker(new URL(<literal>, …))`.
+function constructedWorkerUrl(node: ESTree.NewExpression): ESTree.Node | undefined {
   if (node.callee.type !== 'Identifier' || !/^(?:Shared)?Worker$/.test(node.callee.name)) return
   const [target] = node.arguments
-  const wrapped =
-    target?.type === 'NewExpression' &&
-    target.callee.type === 'Identifier' &&
-    target.callee.name === 'URL'
-  const url = wrapped ? target.arguments[0] : target
-  if (url?.type !== 'Literal' || typeof url.value !== 'string') return
-  return /[?&]worker_file&type=\w+/.test(url.value) ? url.value : undefined
+  if (target?.type !== 'NewExpression') return
+  if (target.callee.type !== 'Identifier' || target.callee.name !== 'URL') return
+  const [url] = target.arguments
+  return url?.type === 'Literal' && typeof url.value === 'string' ? url : undefined
 }
 
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {

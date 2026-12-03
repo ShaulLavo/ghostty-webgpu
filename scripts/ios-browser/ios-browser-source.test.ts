@@ -171,6 +171,14 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
         "import ProbeWorker from './worker.ts?sharedworker'\nexport { ProbeWorker }\n",
       ],
       [
+        'a production ?worker&url',
+        "import url from './worker.ts?worker&url'\nexport const start = () => new Worker(url, { type: 'module' })\n",
+      ],
+      [
+        'a production ?sharedworker&url',
+        "import url from './worker.ts?sharedworker&url'\nexport const start = () => new SharedWorker(url, { type: 'module' })\n",
+      ],
+      [
         'a production new Worker(new URL(...))',
         "export const start = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })\n",
       ],
@@ -267,6 +275,26 @@ test('worker text inside a ?raw module is data, not a worker root', async () => 
   await withProbe(row, async (entry, project) => {
     assert.deepEqual(await nativePinnedImports([entry], project), [])
     await verifyNativeHelpers(entry, project)
+  })
+})
+
+// Stands in for a worker shape a future Vite emits that the walk does not know.
+test.each([
+  ['a string', 'export const url = "/src/P/worker.ts?worker_file&type=module"\n'],
+  [
+    'a template',
+    'export const url = `${location.origin}/src/P/worker.ts?worker_file&type=module`\n',
+  ],
+])('an unrecognized worker URL in %s fails the helper check', async (_, entry) => {
+  const row = {
+    name: 'unknown worker form',
+    files: { 'src/P/entry.ts': entry, 'src/P/worker.ts': "import '../tests/P/helper.js'\n" },
+    helper: 'src/tests/P/helper.ts',
+  }
+  await withProbe(row, async (path, project) => {
+    await assert.rejects(verifyNativeHelpers(path, project), {
+      message: /^Unrecognized Vite worker URL in \/src\/P\/entry\.ts: /,
+    })
   })
 })
 
