@@ -499,6 +499,25 @@ describe('serializeState deferrals', () => {
     expect(deferral(() => terminal.serializeState())).toBeUndefined()
   })
 
+  it('drops a CSI the throwing write completed before a reset settles the interruption', async () => {
+    const native = await ensureRuntime()
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          throw new Error('bell handler')
+        },
+      },
+      serializable: true,
+    })
+    terminal.write('\u001b[3')
+    // The CSI ends and BEL throws before the tracker learns the parser left the sequence.
+    expect(() => terminal.write('1m\u0007')).toThrow(/bell handler/)
+    terminal.reset()
+    const restored = await probed({ state: terminal.serializeState() })
+    restored.terminal.write('kept')
+    expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('kept')
+  })
+
   it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
     const native = await ensureRuntime()
     let failing = true

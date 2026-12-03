@@ -393,7 +393,10 @@ export class GhosttyTerminal {
 
   // Only a write that leaves the parser between sequences, or a reset, makes the tracker whole.
   private settleInterruption(): void {
-    if (this.interrupted && !this.busy && this.vtGround) this.interrupted = false
+    if (!this.interrupted || this.busy || !this.vtGround) return
+    // The thrown feed never told the tracker the parser left its sequence; an empty feed at ground does.
+    this.resources.memory.withBytes(emptyBytes, this.writeInput)
+    this.interrupted = false
   }
 
   // A restored parser would rebuild the OSC before the view subscribes, losing its observation.
