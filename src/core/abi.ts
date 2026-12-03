@@ -733,6 +733,7 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
 }
 
 export interface BridgeFunctions {
+  bridge_abort_sequence(terminal: number): void
   bridge_pwd_suffix_is_empty(
     terminal: number,
     columns: number,

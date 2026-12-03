@@ -35,6 +35,7 @@ const callbackNames = [
 ] as const
 
 const nativeFunctions = {
+  bridge_abort_sequence: true,
   bridge_acknowledge: true,
   bridge_build_bidi_frame: true,
   bridge_build_frame: true,

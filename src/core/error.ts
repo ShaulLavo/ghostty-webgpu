@@ -25,7 +25,6 @@ export class GhosttyError extends Error {
 /** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
 export type SerializeStateDeferral =
   | 'custom-osc'
-  | 'interrupted'
   | 'pending-clear'
   | 'reentrant'
   | 'unfinished-sequence'

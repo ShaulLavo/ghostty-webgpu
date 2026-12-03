@@ -61,6 +61,22 @@ function deferral(serialize: () => unknown): SerializeStateDeferral | undefined 
   return undefined
 }
 
+function failingEffect(): never {
+  throw new Error('effect failed')
+}
+
+async function bellThrows() {
+  const native = await ensureRuntime()
+  return native.createTerminal({
+    effects: {
+      bell: () => {
+        throw new Error('bell handler')
+      },
+    },
+    serializable: true,
+  })
+}
+
 function answer(probe: Probed, query: string): string {
   const start = probe.replies.length
   probe.terminal.write(query)
@@ -449,66 +465,21 @@ describe('serializeState deferrals', () => {
     expect(observe(await restore(source))).toEqual(observe(source))
   })
 
-  it('refuses a snapshot after a callback threw mid-write until a write ends at ground', async () => {
-    const native = await ensureRuntime()
-    let failing = true
-    const terminal = native.createTerminal({
-      effects: {
-        bell: () => {
-          if (failing) throw new Error('bell handler')
-        },
-      },
-      serializable: true,
-    })
+  it('aborts the sequence a throwing callback interrupted, so the next write starts at ground', async () => {
+    const terminal = await bellThrows()
     terminal.write('\u001b[3')
-    expect(() => terminal.write('1\u0007')).toThrow(/bell handler/)
-    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
-    terminal.write('\u001b[')
-    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
-    failing = false
-    terminal.write('0m')
-    const source = await probed({ state: terminal.serializeState() })
-    const reference = await probed()
-    reference.terminal.write('\u001b[31\u001b[0m')
-    expect(answer(source, '\u001bP$qm\u001b\\')).toBe(answer(reference, '\u001bP$qm\u001b\\'))
-    failing = true
-    expect(() => terminal.write('\u0007')).toThrow(/bell handler/)
-    terminal.reset()
-    expect(deferral(() => terminal.serializeState())).toBeUndefined()
+    // BEL runs inside the CSI, so the parser is still mid-sequence when the handler throws.
+    expect(() => terminal.write('1;\u0007')).toThrow(/bell handler/)
+    expect(terminal.vtGround).toBe(true)
+    const restored = await probed({ state: terminal.serializeState() })
+    for (const probe of [terminal, restored.terminal]) {
+      probe.write('kept')
+      expect(probe.readLines(0, 1)[0]?.text).toBe('kept')
+    }
   })
 
-  it('keeps the interruption across a reset while the parser is mid-CSI', async () => {
-    const native = await ensureRuntime()
-    let failing = true
-    const terminal = native.createTerminal({
-      effects: {
-        bell: () => {
-          if (failing) throw new Error('bell handler')
-        },
-      },
-      serializable: true,
-    })
-    terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
-    expect(() => terminal.write(Uint8Array.of(0x97, 0x1b, 0x5b, 0x07))).toThrow(/bell handler/)
-    terminal.reset()
-    expect(terminal.tryClear()).toBe(false)
-    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
-    failing = false
-    terminal.write('m')
-    expect(terminal.tryClear()).toBe(true)
-    expect(deferral(() => terminal.serializeState())).toBeUndefined()
-  })
-
-  it('drops a CSI the throwing write completed before a reset settles the interruption', async () => {
-    const native = await ensureRuntime()
-    const terminal = native.createTerminal({
-      effects: {
-        bell: () => {
-          throw new Error('bell handler')
-        },
-      },
-      serializable: true,
-    })
+  it('drops a CSI the throwing write completed before a reset and snapshot', async () => {
+    const terminal = await bellThrows()
     terminal.write('\u001b[3')
     // The CSI ends and BEL throws before the tracker learns the parser left the sequence.
     expect(() => terminal.write('1m\u0007')).toThrow(/bell handler/)
@@ -518,23 +489,55 @@ describe('serializeState deferrals', () => {
     expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('kept')
   })
 
-  it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
+  it('drops the interrupted CSI while another terminal holds the shared write scratch', async () => {
     const native = await ensureRuntime()
-    let failing = true
-    const terminal = native.createTerminal({
+    const terminal = await bellThrows()
+    let thrown: unknown
+    // The host's bell runs mid-write, so the host still holds the scratch the writes would stage in.
+    const host = native.createTerminal({
       effects: {
         bell: () => {
-          if (failing) throw new Error('bell handler')
+          terminal.write('\u001b[3')
+          try {
+            terminal.write('1m\u0007')
+          } catch (error) {
+            thrown = error
+          }
+          terminal.reset()
         },
       },
     })
+    host.write('\u0007')
+    expect(thrown).toEqual(new Error('bell handler'))
+    const restored = await probed({ state: terminal.serializeState() })
+    restored.terminal.write('kept')
+    expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('kept')
+  })
+
+  it.each([
+    ['OSC', { titleChanged: failingEffect }, '\u001b]2;title\u001b\\'],
+    ['DCS', { writePty: failingEffect }, '\u001bP$qm\u001b\\'],
+  ] as const)(
+    'swallows nothing after a %s whose ESC terminator ran a throwing callback',
+    async (_kind, effects, sequence) => {
+      const native = await ensureRuntime()
+      const terminal = native.createTerminal({ effects, serializable: true })
+      // The callback runs on ESC, so the backslash after it is never parsed.
+      expect(() => terminal.write(sequence)).toThrow(/effect failed/)
+      const restored = await probed({ state: terminal.serializeState() })
+      for (const probe of [terminal, restored.terminal]) {
+        probe.write('kept')
+        expect(probe.readLines(0, 1)[0]?.text).toBe('kept')
+      }
+    },
+  )
+
+  it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
+    const native = await ensureRuntime()
+    const terminal = native.createTerminal({ effects: { bell: failingEffect } })
     terminal.write(Uint8Array.of(0x6f, 0x6c, 0x64, 0xe6))
     // The scalar breaks, a CSI starts, and BEL throws before the tracker records any of it.
-    expect(() => terminal.write(Uint8Array.of(0x97, 0x1b, 0x5b, 0x07))).toThrow(/bell handler/)
-    expect(terminal.tryClear()).toBe(false)
-    expect(deferral(() => terminal.serializeState())).toBe('interrupted')
-    failing = false
-    terminal.write('m')
+    expect(() => terminal.write(Uint8Array.of(0x97, 0x1b, 0x5b, 0x07))).toThrow(/effect failed/)
     expect(terminal.tryClear()).toBe(true)
     terminal.write('kept')
     expect(terminal.readLines(0, 1)[0]?.text).toBe('kept')

@@ -76,14 +76,15 @@ name, such as `columns` or a session `theme`, override them.
   `SerializeStateDeferredError`, a `GhosttyError` whose `reason` says why:
   - `'reentrant'`: called while the terminal is `busy`, inside a write, resize, reset or mode
     change or a callback one fires, such as `bell` or a clipboard policy.
-  - `'interrupted'`: a callback threw during a write, so the parser's tracked input is stale until
-    a write ends between sequences or the terminal is reset.
   - `'unfinished-sequence'`: the unfinished input is longer than the terminal tracks.
   - `'custom-osc'`: a custom OSC the source subscribes to is unfinished, so its `customOSC` event
     fires exactly once, on the source.
   - `'pending-clear'`, on a `TerminalSession`: a `clear()` waits for an escape sequence to end.
 
   Retry after the next write. Any other error is a real failure.
+
+- A callback that throws during a write ends the write there and aborts the escape sequence it was
+  in, as CAN does, so the next write starts between sequences and a snapshot can cut right away.
 
 - Not carried: the selection, the viewport scroll position, and the history behind
   `workingDirectoryAt()`, which answers only the current directory after a restore.

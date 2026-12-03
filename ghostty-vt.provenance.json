@@ -71,8 +71,8 @@
     },
     "inputs": {
       "scripts/build-wasm.ts": "fe2d8d5415cbd562da541f865bb31b531c4aae1e0e9f8f78d27b4bbfb4e8da83",
-      "scripts/build-bridge.ts": "3ff504b19b5e2ad4ea3cece2bbf17bb967f1fe8f19c83e21ea8002e619cc078e",
-      "scripts/bridge.zig": "d81dc51b979cb9c785e8fc6fedf06f654fd2d775d9a446bc0b7b99665b4177aa",
+      "scripts/build-bridge.ts": "a3bf48094faa06d58392d060c8af14fad53a5a62969b444d06c9a96f0f16a0c4",
+      "scripts/bridge.zig": "fdfecfa0690adc3663b0a06c4cb000737e80dbbe180bb7230d53b4d61ed7daff",
       "scripts/row-index.zig": "9d09589b7091bd22447503e24a5642d87575c99aed9ac89f5f91205f0578bf44",
       "scripts/snapshot.zig": "816025db7c4975d5a3d19ad190683b7925d1f44a0fb70367b8fd58b01c85d8fa",
       "scripts/retained-frame.zig": "5a3bcdd0eb6247d537acf700d7498747d4af7666b4159ded2c101b4506e43d26",
@@ -93,8 +93,8 @@
       "nameSectionSha256": []
     },
     "bridge.wasm": {
-      "bytes": 38344,
-      "sha256": "90752a3ca7225d1a18f7dcabbb5abfbfd01f1990148fc17879802cf4fe4d0b9b",
+      "bytes": 38442,
+      "sha256": "459bd2bb4887086f0ffd2c3d7bb9185eb04fb1e1c980b00eecb90c1919b2d6c4",
       "nameSectionSha256": []
     }
   }

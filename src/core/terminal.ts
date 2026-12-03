@@ -286,18 +286,10 @@ export class GhosttyTerminal {
   // Entries that feed native code or run callbacks: write, resize, reset, mode changes. Upstream
   // updates the tracked continuation only once a feed returns, so a snapshot defers while busy.
   private busyDepth = 0
-  // A feed a callback threw out of leaves a stale continuation until the parser reaches ground.
-  private interrupted = false
   private readonly writeInput = (pointer: number, length: number): void => {
-    this.busyDepth += 1
-    try {
-      this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
-    } catch (cause) {
-      this.interrupted = true
-      throw cause
-    } finally {
-      this.busyDepth -= 1
-    }
+    this.feed(() =>
+      this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length),
+    )
   }
 
   constructor(runtime: GhosttyRuntime, options: TerminalOptions) {
@@ -354,12 +346,6 @@ export class GhosttyTerminal {
   serializeState(): Uint8Array {
     if (this.busy) throw reentrantSnapshotError()
     this.ensureActive()
-    if (this.interrupted) {
-      throw new SerializeStateDeferredError(
-        'interrupted',
-        'A terminal callback threw during a write; retry after a write that ends between sequences',
-      )
-    }
     const continuation = this.continuation()
     if (!continuation) {
       throw new SerializeStateDeferredError(
@@ -383,20 +369,22 @@ export class GhosttyTerminal {
     this.busyDepth += 1
     try {
       return operation()
-    } catch (cause) {
-      this.interrupted = true
-      throw cause
     } finally {
       this.busyDepth -= 1
     }
   }
 
-  // Only a write that leaves the parser between sequences, or a reset, makes the tracker whole.
-  private settleInterruption(): void {
-    if (!this.interrupted || this.busy || !this.vtGround) return
-    // The thrown feed never told the tracker the parser left its sequence; an empty feed at ground does.
-    this.resources.memory.withBytes(emptyBytes, this.writeInput)
-    this.interrupted = false
+  // Every native parse runs here. A callback that throws stops the parse mid-sequence before the
+  // continuation tracker updates, so the sequence is aborted natively and the parser is at ground.
+  private feed<T>(parse: () => T): T {
+    return this.guarded(() => {
+      try {
+        return parse()
+      } catch (cause) {
+        this.resources.bridgeFunctions.bridge_abort_sequence(this.handleValue)
+        throw cause
+      }
+    })
   }
 
   // A restored parser would rebuild the OSC before the view subscribes, losing its observation.
@@ -936,7 +924,6 @@ export class GhosttyTerminal {
   write(value: string | Uint8Array): void {
     this.ensureActive()
     this.resources.memory.withBytes(value, this.writeInput)
-    if (this.interrupted) this.settleInterruption()
   }
 
   /**
@@ -963,7 +950,6 @@ export class GhosttyTerminal {
         this.writeInput(pointer + consumed, length - consumed)
       }),
     )
-    this.settleInterruption()
     return reached
   }
 
@@ -1014,8 +1000,6 @@ export class GhosttyTerminal {
   reset(): void {
     this.ensureActive()
     this.guarded(() => this.resources.exports.ghostty_terminal_reset(this.handleValue))
-    // Reset leaves the parser mid-sequence, so only a reset that ends at ground settles it.
-    this.settleInterruption()
     this.directoryHistory.reset()
   }
 
@@ -1040,12 +1024,14 @@ export class GhosttyTerminal {
     const out = memory.allocate(layout.size)
     try {
       memory.view.setUint32(out + fieldOffset(layout, 'size'), layout.size, true)
-      const result = this.resources.exports.ghostty_terminal_vt_write_until(
-        this.handleValue,
-        pointer,
-        length,
-        TerminalBoundary.Ground,
-        out,
+      const result = this.feed(() =>
+        this.resources.exports.ghostty_terminal_vt_write_until(
+          this.handleValue,
+          pointer,
+          length,
+          TerminalBoundary.Ground,
+          out,
+        ),
       )
       if (result === GhosttyResult.NoValue) return undefined
       assertGhosttyResult('ghostty_terminal_vt_write_until', result)
@@ -1064,11 +1050,9 @@ export class GhosttyTerminal {
 
   /**
    * The parser's unfinished input from the one native tracker, read by both clear and snapshots.
-   * Undefined when unavailable: longer than `capacity`, untracked, or stale after an interrupted
-   * feed until a write ends at ground or a reset.
+   * Undefined when unavailable: longer than `capacity` or untracked.
    */
   private continuation(capacity = this.continuationBytes): Uint8Array | undefined {
-    if (this.interrupted) return undefined
     return readContinuation(this.resources, this.handleValue, capacity)
   }
 

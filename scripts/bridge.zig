@@ -85,6 +85,15 @@ const std = @import("std");
 const c = @import("ghostty-c");
 const render_cell = @import("render-cell.zig");
 
+/// Ends the sequence a host callback threw out of with an upstream CAN. A callback throws only at
+/// ground, in an escape (a string's ESC terminator) or in a CSI (BEL inside it), and CAN aborts
+/// those without dispatching: the parser returns to ground and the feed's return resets the
+/// continuation tracker the thrown feed never updated. The byte lives on the bridge stack.
+export fn bridge_abort_sequence(terminal: c.GhosttyTerminal) void {
+    var can = [_]u8{std.ascii.control_code.can};
+    c.ghostty_terminal_vt_write(terminal, &can, can.len);
+}
+
 export fn bridge_pwd_suffix_is_empty(terminal: c.GhosttyTerminal, columns: u16, rows: u16, start_x: u16, start_y: u32) bool {
     // Bound this scan even for caller-supplied grids much larger than a display.
     if (@as(u32, columns) * rows > 131072) return false;
