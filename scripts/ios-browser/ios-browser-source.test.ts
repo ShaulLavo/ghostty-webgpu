@@ -191,6 +191,27 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
     },
     helper: 'src/tests/P/helper.ts',
   })),
+  // Under a non-root base, worker URLs carry the base the dev server strips before transforming.
+  ...(
+    [
+      [
+        '?worker&url',
+        "import url from './worker.ts?worker&url'\nexport const start = () => new Worker(url, { type: 'module' })\n",
+      ],
+      [
+        'new Worker(new URL(...))',
+        "export const start = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })\n",
+      ],
+    ] as const
+  ).map(([name, entry]) => ({
+    name: `a production ${name} under base /preview/ hiding a test helper`,
+    files: {
+      'vite.config.mjs': "export default { base: '/preview/' }\n",
+      'src/P/entry.ts': entry,
+      'src/P/worker.ts': "import { probe } from '../tests/P/helper.js'\npostMessage(probe)\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  })),
   {
     name: 'a .cjs import Vite serves as .cts',
     files: {
@@ -284,6 +305,14 @@ test.each([
   [
     'a template',
     'export const url = `${location.origin}/src/P/worker.ts?worker_file&type=module`\n',
+  ],
+  [
+    'a bare ?worker_file',
+    "export const start = () => new Worker('/src/P/worker.ts?worker_file', { type: 'module' })\n",
+  ],
+  [
+    'a ?type=module&worker_file',
+    "export const start = () => new Worker('/src/P/worker.ts?type=module&worker_file', { type: 'module' })\n",
   ],
 ])('an unrecognized worker URL in %s fails the helper check', async (_, entry) => {
   const row = {

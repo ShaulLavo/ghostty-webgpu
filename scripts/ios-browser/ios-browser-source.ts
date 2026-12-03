@@ -264,7 +264,14 @@ async function executableUrls(environment: DevEnvironment, module: ViteModule): 
   )
   return imports
     .flatMap((dependency) => (dependency ? [dependency.url] : []))
-    .concat(workerScripts(module, parsed.program))
+    .concat(workerScripts(module, parsed.program).map((url) => withoutBase(environment, url)))
+}
+
+// Worker URLs carry the configured `base`, which the dev server strips before transforming.
+function withoutBase(environment: DevEnvironment, url: string): string {
+  const base = environment.config.base
+  if (base === '/' || !url.startsWith(base)) return url
+  return '/' + url.slice(base.length)
 }
 
 function importsModules(record: ParseResult['module']): boolean {
@@ -294,7 +301,8 @@ function importsModules(record: ParseResult['module']): boolean {
 // text, not code, and are never scanned.
 const viteWorkerModule = /(?:\?|&)(?:worker|sharedworker)(?:&|$)/
 const viteRawModule = /(?:\?|&)raw(?:&|$)/
-const workerFileUrl = /[?&]worker_file&type=\w+/
+// Any URL that names `worker_file` as a query key, wherever it sits among the params.
+const workerFileUrl = /[?&]worker_file(?:[&=#]|$)/
 
 function workerScripts(module: ViteModule, program: ParseResult['program']): string[] {
   if (viteRawModule.test(module.url)) return []
