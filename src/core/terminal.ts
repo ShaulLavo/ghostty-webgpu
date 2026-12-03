@@ -991,6 +991,7 @@ export class GhosttyTerminal {
    * scalar, which is replayed after the clear. Returns false and writes nothing mid-sequence.
    */
   tryClear(): boolean {
+    if (this.parsing) throw reentrantWriteError()
     this.ensureActive()
     const scalar = this.vtGround ? emptyBytes : this.pendingScalar()
     if (!scalar) return false

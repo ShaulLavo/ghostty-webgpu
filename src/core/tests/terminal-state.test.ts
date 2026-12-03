@@ -572,6 +572,32 @@ describe('serializeState deferrals', () => {
     expect(terminal.readLines(0, 1)[0]?.text).toBe('日')
   })
 
+  it.each(['clear', 'tryClear'] as const)(
+    'rejects %s in a title callback without changing the terminal',
+    async (method) => {
+      const native = await ensureRuntime()
+      let caught: unknown
+      const terminal = native.createTerminal({
+        effects: {
+          titleChanged: () => {
+            try {
+              terminal[method]()
+            } catch (error) {
+              caught = error
+            }
+          },
+        },
+      })
+      terminal.write('before')
+      terminal.write('\u001b]2;title\u0007')
+      expect(caught).toBeInstanceOf(GhosttyError)
+      expect(caught).toMatchObject({ operation: 'terminal.reentry' })
+      expect(terminal.title).toBe('title')
+      terminal.write(' after')
+      expect(terminal.readLines(0, 1)[0]?.text).toBe('before after')
+    },
+  )
+
   it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
     const native = await ensureRuntime()
     const terminal = native.createTerminal({ effects: { bell: failingEffect } })
