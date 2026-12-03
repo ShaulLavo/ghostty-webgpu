@@ -657,7 +657,7 @@ describe('WebGL native atlas residency', () => {
     const after = await expectPainted(native.renderer)
     const rowBytes = native.canvas.width * font.deviceCellHeight * 4
     expectPixelsEqual(after.subarray(rowBytes), before.subarray(rowBytes))
-  }, 20_000)
+  })
 })
 
 function flushPendingFrames(clock: TestClock): void {
@@ -796,7 +796,7 @@ it('preserves active native pixels while recycling only the evicted layer', asyn
       zigGlyphRow,
     ],
   ])
-}, 20_000)
+})
 
 function atlasInsertion(
   insertions: MockInstance<GlyphAtlas['tryGetOrInsert']>,

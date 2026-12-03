@@ -27,7 +27,7 @@ function receiveOutput(port: MessagePort): Promise<Uint8Array> {
     const timeout = scope.setTimeout(() => {
       port.onmessage = null
       reject(createGhosttyError('worker output', 'Producer output timed out'))
-    }, 5_000)
+    }, 30_000)
     port.onmessage = ({ data }: MessageEvent<Uint8Array>) => {
       scope.clearTimeout(timeout)
       port.onmessage = null
@@ -117,7 +117,7 @@ async function run(request: WorkerRenderRequest): Promise<void> {
     const painted = Promise.withResolvers<RendererTextFrameSnapshot>()
     frameTimeout = scope.setTimeout(
       () => painted.reject(createGhosttyError('worker frame', 'Native frame timed out')),
-      5_000,
+      30_000,
     )
     const options = {
       canvas: request.canvas,

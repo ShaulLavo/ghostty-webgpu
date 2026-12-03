@@ -25,14 +25,21 @@ inside that call, so it can't reply to `open` or to anything queued behind it. R
 earlier wouldn't help, because every later request waits behind the same blocked thread.
 
 With a 20 s stall this ran past the 15 s `workerOperationTimeout`, so `open` failed. A `dispose`
-sent during that `open` failed the same way. `WorkerTerminalExecution` now gives `open`, and every
-request sent before the worker replies to it, `workerOpenTimeout` (60 s, `src/worker/protocol.ts`).
-All other requests keep the 15 s guard. The page tracks the outstanding `open` by request id until
-the worker's reply arrives, because `dispose` stops waiting on `open` locally before it sends its
-own request.
+sent during that `open` failed the same way. The guard now follows the worker, because the worker
+thread is what blocks. While a worker owes any terminal an `open` reply, every request sent to it,
+from any terminal it serves, gets `workerOpenTimeout` (60 s, `src/worker/protocol.ts`). Once no
+`open` is outstanding, requests get the 15 s guard again. Each terminal tracks its outstanding
+`open` by request id until the worker's reply arrives, because `dispose` stops waiting on `open`
+locally before it sends its own request.
 
-Known gap: a pooled worker serves several terminals. While one terminal's `open` is blocked, a
-request from another terminal on the same worker still gets the 15 s guard.
+A failed `open` makes the worker clean up and stop that terminal, so it never answers a `dispose`
+queued behind it. The page treats that failure reply as the end of the disposal, as it does when
+`dispose` follows a failed `open`, instead of waiting out the hang guard.
+
+Browser tests and fixtures wait on frames with hang caps above the stall: polls 30 s, tests 60 s,
+and helper deadlines and fixture reply timers 30–45 s. No test overrides the shared cap with a
+shorter one. Three native iOS stages (`selection-worker-ownership`, `write-queue`,
+`canvas-theme-cache`) and the worker WebGL capability probe were re-pinned for those values.
 
 ## Evidence
 

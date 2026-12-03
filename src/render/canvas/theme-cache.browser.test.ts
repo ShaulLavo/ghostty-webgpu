@@ -87,4 +87,4 @@ it('repaints cursor-only appearance changes while retaining warm glyph stamps in
     runtime.dispose()
     host.remove()
   }
-}, 20000)
+}, 60_000)

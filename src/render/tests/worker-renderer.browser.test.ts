@@ -37,7 +37,7 @@ async function runWorker(backend: WorkerBackend, scenario: WorkerScenario): Prom
       }
       timeout = setTimeout(
         () => reject(createGhosttyError('worker test', 'Dedicated worker test timed out')),
-        15_000,
+        45_000,
       )
       worker.onerror = (event) => {
         event.preventDefault()
@@ -133,7 +133,6 @@ it.each(['webgpu', 'webgl'] as const)(
     expect(result.messageTypes).toEqual(['output-ready', 'result', 'disposed', 'complete'])
     expectCleanup(result)
   },
-  20_000,
 )
 
 it.each(['webgpu', 'webgl'] as const)(
@@ -146,7 +145,6 @@ it.each(['webgpu', 'webgl'] as const)(
     expect(result.cleanup.metrics?.submittedFrames).toBeGreaterThanOrEqual(1)
     expectCleanup(result)
   },
-  20_000,
 )
 
 it.each(['webgpu', 'webgl'] as const)(
@@ -156,5 +154,4 @@ it.each(['webgpu', 'webgl'] as const)(
       'Injected worker failure after native frame',
     )
   },
-  20_000,
 )

@@ -53,7 +53,7 @@ async function clearChunkScenario(scenario: string): Promise<void> {
 }
 
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + 30_000
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('Submitted worker frame did not arrive')
     await new Promise((resolve) => setTimeout(resolve, 10))

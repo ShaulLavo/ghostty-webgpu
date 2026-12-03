@@ -55,7 +55,6 @@ it.each(['webgl', 'webgpu'] as const)(
     releaseSignals()
     await expect.poll(() => shown(terminal)).toContain('AA')
   },
-  30_000,
 )
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -90,5 +89,4 @@ it.each(['webgl', 'webgpu'] as const)(
       producer.port1.close()
     }
   },
-  30_000,
 )
