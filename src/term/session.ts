@@ -124,6 +124,7 @@ import type {
 const encoder = new TextEncoder()
 // One native write retains at most 2 MiB of custom OSC payloads before publication.
 const customOscObservationLimit = 1024
+const pendingClearLimitBytes = 64 * 1024
 
 const unshiftedCodepointByCode: Readonly<Record<string, number>> = Object.freeze({
   Backquote: 0x60,
@@ -601,7 +602,8 @@ export interface TerminalSessionKeyOptions {
 
 export class TerminalSession<TEvent = unknown> {
   private activeOperations = 0
-  private clearPending = false
+  // Output bytes a waiting clear may still see; serializing state must refuse while set.
+  private pendingClearBytes?: number
   private customOscGeneration = 0
   private customOscRemaining = customOscObservationLimit
   private customOscDropped = 0
@@ -981,13 +983,15 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   /**
-   * Clears the screen, scrollback and selection and homes the cursor; modes, title and colors stay.
-   * Mid-sequence, the clear waits for the byte that completes the sequence, so it never splits one.
+   * Clears the active screen, its scrollback and the selection and homes the cursor; modes, title
+   * and colors stay. An unfinished UTF-8 character completes after the clear. An unfinished escape
+   * sequence makes the clear wait for the byte that ends it, for at most 64 KiB of output; past
+   * that, the clear is cancelled with an `error` event and the stream is left untouched.
    */
   clear(): TerminalMutationResult {
     return this.runOperation(() => {
-      if (this.terminal.vtGround) return this.clearNow()
-      this.clearPending = true
+      if (this.terminal.canClear) return this.clearNow()
+      this.pendingClearBytes ??= pendingClearLimitBytes
       return this.mutationResult()
     })
   }
@@ -1366,9 +1370,10 @@ export class TerminalSession<TEvent = unknown> {
     return this.publishInput(bytes, false, 'reply')
   }
 
-  /** Returns whether a pending clear ran and moved content, which forces a scroll event. */
+  /** Returns whether a waiting clear ran and moved content, which forces a scroll event. */
   private writeOutput(data: TerminalInputData): boolean {
-    if (!this.clearPending) {
+    const budget = this.pendingClearBytes
+    if (budget === undefined) {
       this.runVtWrite(() => this.terminal.write(data))
       return false
     }
@@ -1376,15 +1381,37 @@ export class TerminalSession<TEvent = unknown> {
     let cleared = false
     let movedContent = false
     this.runVtWrite(() => {
-      const consumed = this.terminal.writeUntilGround(bytes)
-      if (!this.terminal.vtGround) return
-      this.clearPending = false
+      const consumed = this.terminal.writeUntilGround(bytes.subarray(0, budget))
+      if (consumed === undefined) {
+        this.terminal.write(bytes.subarray(budget))
+        this.spendPendingClear(Math.min(budget, bytes.length))
+        return
+      }
+      this.pendingClearBytes = undefined
       cleared = true
       movedContent = this.clearTerminal()
       this.terminal.write(bytes.subarray(consumed))
     })
     if (cleared) this.selection.reset()
     return movedContent
+  }
+
+  private spendPendingClear(bytes: number): void {
+    const remaining = this.pendingClearBytes! - bytes
+    if (remaining > 0) {
+      this.pendingClearBytes = remaining
+      return
+    }
+    this.pendingClearBytes = undefined
+    this.effectState.pending.push({
+      cause: createGhosttyError(
+        'terminal.clear',
+        'Clear cancelled: an escape sequence stayed open for the whole wait limit',
+        { limit: pendingClearLimitBytes },
+      ),
+      operation: 'terminal.clear',
+      type: 'error',
+    })
   }
 
   private clearTerminal(): boolean {
@@ -1410,8 +1437,8 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private resetNow(): TerminalMutationResult {
-    // Reset already erases everything; a pending clear would also move a cursor set after it.
-    this.clearPending = false
+    // Reset already erases everything; a waiting clear would also move a cursor set after it.
+    this.pendingClearBytes = undefined
     const hadSelection = this.selection.hasSelection
     this.terminal.reset()
     this.selection.reset()

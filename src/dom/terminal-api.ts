@@ -108,8 +108,10 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   /** Encode a physical key in the current native keyboard mode. */
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult>
   /**
-   * Clear screen, scrollback and selection and home the cursor, keeping modes, title and colors.
-   * Mid-sequence, it waits for the byte that completes the sequence so it never splits one.
+   * Clear the active screen, its scrollback and the selection and home the cursor, keeping modes,
+   * title and colors. An unfinished UTF-8 character completes after the clear. An unfinished escape
+   * sequence makes the clear wait for the byte that ends it, for at most 64 KiB of output; past
+   * that, the clear is cancelled with an `error` event and the stream is left untouched.
    */
   clear(): TerminalResult<Mode, TerminalMutationResult>
   reset(): TerminalResult<Mode, TerminalMutationResult>

@@ -60,6 +60,24 @@ async function createTerminal(
   })
 }
 
+function pointer(terminal: TerminalApi, type: string, buttons: number) {
+  const canvas = terminal.canvas!
+  const bounds = canvas.getBoundingClientRect()
+  const summary = terminal.submittedFrame!
+  canvas.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType: 'mouse',
+      button: 0,
+      buttons,
+      clientX: bounds.left + summary.padding.left + summary.font.cssCellWidth * 1.2,
+      clientY: bounds.top + summary.padding.top + summary.font.cssCellHeight * 0.5,
+    }),
+  )
+}
+
 async function texts(terminal: TerminalApi, start: number, end: number): Promise<string[]> {
   const lines = await terminal.readLines(start, end)
   return lines.map((line) => line.text)
@@ -81,7 +99,7 @@ describe.each(['main', 'worker'] as const)('%s Terminal.clear()', (mode) => {
     expect((await terminal.geometry()).cursor).toMatchObject({ x: 0, y: 0 })
   })
 
-  it('waits for a CSI split across writes and keeps the output after it', async () => {
+  it('waits for a CSI split across writes and keeps its style on the output after it', async () => {
     const terminal = await create(mode)
     await terminal.write('old\r\nrows\u001b[3')
     await terminal.clear()
@@ -90,6 +108,50 @@ describe.each(['main', 'worker'] as const)('%s Terminal.clear()', (mode) => {
 
     await terminal.write('mred\u001b[0m plain')
     expect(await texts(terminal, 0, 2)).toEqual(['red plain', ''])
+    const painted = async () => (await terminal.frameSnapshot())?.rows[0]
+    await eventually(async () => (await painted())?.text.trimEnd() === 'red plain')
+    const cells = (await painted())!.renderCells
+    expect(cells[0]!.style).toMatchObject({ italic: true, underline: 1 })
+    expect(cells[4]!.style?.italic ?? false).toBe(false)
+  })
+
+  it('clears at once around split and malformed UTF-8', async () => {
+    const terminal = await create(mode)
+    await terminal.write(Uint8Array.of(0x61, 0xf0))
+    await terminal.clear()
+    expect(await texts(terminal, 0, 1)).toEqual([''])
+    await terminal.write(Uint8Array.of(0x9f, 0x98, 0x84, 0xf0))
+    await terminal.clear()
+    await terminal.write('ABC')
+    expect(await texts(terminal, 0, 1)).toEqual(['\uFFFDABC'])
+  })
+
+  it('cancels with an error event when a sequence stays open for 64 KiB', async () => {
+    const terminal = await create(mode)
+    const operations: string[] = []
+    terminal.on('error', ({ operation }) => operations.push(operation))
+    await terminal.write('old\u001b]0;')
+    await terminal.clear()
+    await terminal.write('x'.repeat(64 * 1024))
+    await eventually(() => operations.includes('terminal.clear'))
+    await terminal.write('\u0007new')
+    expect(await texts(terminal, 0, 1)).toEqual(['oldnew'])
+  })
+
+  it('leaves application mouse reporting alone', async () => {
+    const terminal = await create(mode)
+    const output: string[] = []
+    terminal.onData(({ bytes }) => output.push(decoder.decode(bytes)))
+    await terminal.write('\u001b[?1000h')
+    await eventually(() => terminal.submittedFrame !== undefined)
+    pointer(terminal, 'pointerdown', 1)
+    await eventually(() => output.join('').includes('\u001b[M '))
+    await terminal.clear()
+    await terminal.geometry()
+    expect(output.join('')).not.toContain('\u001b[M#')
+    pointer(terminal, 'pointerup', 0)
+    await eventually(() => output.join('').includes('\u001b[M#'))
+    expect(output.join('').split('\u001b[M#')).toHaveLength(2)
   })
 
   it('waits for an OSC split across writes and keeps the output after it', async () => {

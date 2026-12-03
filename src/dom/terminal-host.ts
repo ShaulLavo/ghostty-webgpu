@@ -774,7 +774,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.ensureOpen()
     // Batched output queued before the call lands before the clear.
     this.writeQueue.flush()
-    this.pointer.cancel()
+    this.pointer.cancelSelection()
     return this.result(this.commands.clear())
   }
 

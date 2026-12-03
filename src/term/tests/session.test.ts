@@ -1509,7 +1509,7 @@ describe('TerminalSession', () => {
     expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['next', 'more'])
   })
 
-  it('lands a deferred clear between a split CSI and the output after it', async () => {
+  it('lands a deferred clear between a split CSI and the styled output after it', async () => {
     const session = await createSession({ appearance: { grid: grid({ columns: 12 }) } })
     session.write('old\r\nrows\u001b[3')
     session.clear()
@@ -1519,14 +1519,72 @@ describe('TerminalSession', () => {
     session.write('mred\u001b[0m plain')
     expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['red plain', ''])
     expect(session.cursor).toMatchObject({ x: 9, y: 0 })
+    session.renderState.update()
+    const cells = session.renderState.readRows()[0]!.cells
+    expect(cells[0]!.style).toMatchObject({ italic: true, underline: 1 })
+    expect(cells[4]!.style?.italic ?? false).toBe(false)
   })
 
-  it('clears after a split UTF-8 scalar completes and keeps the text after it', async () => {
+  it('clears at once around a split UTF-8 character, which completes after the clear', async () => {
     const session = await createSession({ appearance: { grid: grid({ columns: 6 }) } })
     session.write(Uint8Array.of(0x61, 0xf0))
-    session.clear()
+    const revision = session.revision
+    expect(session.clear()).toEqual({ revision: revision + 1 })
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual([''])
     session.write(Uint8Array.of(0x9f, 0x98, 0x84, 0x62))
-    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['b'])
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['\u{1F604}b'])
+  })
+
+  it('keeps the text after a malformed UTF-8 tail when clearing', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('old')
+    session.write(Uint8Array.of(0xf0))
+    session.clear()
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual([''])
+    session.write('ABC')
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['�ABC'])
+  })
+
+  it('cancels a clear when an escape sequence stays open for 64 KiB', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: Array<{ cause: unknown; operation: string }> = []
+    session.on('error', (error) => errors.push(error))
+    session.write('old\u001b]0;')
+    session.clear()
+    const chunk = 'x'.repeat(16 * 1024)
+    for (let index = 0; index < 3; index += 1) session.write(chunk)
+    expect(errors).toEqual([])
+    session.write(chunk + 'tail')
+    expect(errors).toHaveLength(1)
+    expect(errors[0]!.operation).toBe('terminal.clear')
+    expect(errors[0]!.cause).toMatchObject({ message: expect.stringContaining('Clear cancelled') })
+
+    session.write('\u0007new')
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['oldnew'])
+  })
+
+  it('writes the rest of a long unterminated sequence after cancelling the clear', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: string[] = []
+    session.on('error', ({ operation }) => errors.push(operation))
+    session.write('old\u001b]0;')
+    session.clear()
+    session.write('y'.repeat(8 * 1024 * 1024))
+    expect(errors).toEqual(['terminal.clear'])
+    session.write('\u0007\r\nnext')
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['old', 'next'])
+  })
+
+  it('clears at a terminator that arrives late but inside the limit', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: string[] = []
+    session.on('error', ({ operation }) => errors.push(operation))
+    session.write('old\u001b]0;')
+    session.clear()
+    session.write('z'.repeat(60 * 1024))
+    session.write('z'.repeat(4 * 1024 - 1) + '\u0007next')
+    expect(errors).toEqual([])
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['next'])
   })
 
   it('applies a deferred clear inside writeAndReadGeometry', async () => {
