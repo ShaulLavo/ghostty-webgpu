@@ -16,6 +16,7 @@ import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import { readSelectionText } from './native-text.js'
 import type { GhosttyRuntime } from './runtime.js'
+import { decodeTerminalState, encodeTerminalState, trackContinuation } from './terminal-state.js'
 import {
   readWorkingDirectory,
   WorkingDirectoryHistory,
@@ -40,6 +41,7 @@ import type {
 } from './types.js'
 
 const decoder = new TextDecoder()
+const encoder = new TextEncoder()
 const paletteLength = 256
 const uint16Max = 0xffff
 const uint32Max = 0xffffffff
@@ -240,7 +242,9 @@ export class GhosttyTerminal {
     this.resources.ensureActive()
     this.effects = options.effects ?? {}
     this.sizeValue = normalizeTerminalSize(options)
-    this.handleValue = this.createHandle()
+    this.handleValue = options.state
+      ? decodeTerminalState(this.resources, options.state)
+      : this.createHandle()
     this.directoryHistory = new WorkingDirectoryHistory(
       this.handleValue,
       this.resources.memory,
@@ -248,6 +252,8 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
+      if (options.state) this.sizeValue = this.restoredSize(options)
+      else trackContinuation(this.resources, this.handleValue)
       this.resources.bridge.registerTerminal(
         this.handleValue,
         this.effects,
@@ -256,12 +262,25 @@ export class GhosttyTerminal {
         (bytes) => this.reportWorkingDirectory(readWorkingDirectory(bytes)),
       )
       this.resize(this.sizeValue)
+      if (options.state) this.reportWorkingDirectory(readWorkingDirectory(this.nativePwd()))
       this.resources.track(this)
     } catch (cause) {
       this.resources.bridge.unregisterTerminal(this.handleValue)
       this.resources.exports.ghostty_terminal_free(this.handleValue)
       throw cause
     }
+  }
+
+  /**
+   * Encodes the complete terminal state: both screens with scrollback, cursor and saved cursor,
+   * modes and saved modes, per-screen Kitty keyboard stacks, and any escape sequence still
+   * unfinished. Pass it as `state` to a terminal on the same wasm build to restore it; restoring
+   * replays nothing, so it never answers a query again. Bytes written to this terminal after the
+   * call belong after the state, and an unfinished sequence completes once, in the restored one.
+   */
+  serializeState(): Uint8Array {
+    this.ensureActive()
+    return encodeTerminalState(this.resources, this.handleValue)
   }
 
   get renderHeld(): boolean {
@@ -356,6 +375,18 @@ export class GhosttyTerminal {
       scrollbackLength: this.scrollbackLength,
       cursor: this.cursor,
     })
+  }
+
+  private restoredSize(options: TerminalOptions): TerminalSize {
+    return normalizeTerminalSize({
+      ...options,
+      columns: options.columns ?? this.readUint16(TerminalData.Columns, 'COLUMNS'),
+      rows: options.rows ?? this.readUint16(TerminalData.Rows, 'ROWS'),
+    })
+  }
+
+  private nativePwd(): Uint8Array {
+    return encoder.encode(this.readString(TerminalData.Pwd, 'PWD'))
   }
 
   private readString(key: TerminalData, name: string): string {

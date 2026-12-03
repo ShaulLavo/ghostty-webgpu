@@ -163,9 +163,12 @@ export interface ReadLinesOptions {
 export interface TerminalOptions {
   cellHeight?: number
   cellWidth?: number
+  /** Defaults to the restored state's grid when `state` is set. */
   columns?: number
   effects?: TerminalEffects
   rows?: number
+  /** Bytes from `serializeState()` on the same wasm build. Other bytes throw instead of restoring. */
+  state?: Uint8Array
 }
 
 export interface RgbColor {

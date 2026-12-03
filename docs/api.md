@@ -54,6 +54,33 @@ terminal.dispose()
 runtime.dispose()
 ```
 
+## terminal state snapshots
+
+`serializeState()` on `GhosttyTerminal` or `TerminalSession` returns the whole terminal as bytes in
+upstream Ghostty's snapshot format. That covers both screens and their scrollback, the cursor and
+saved cursor, modes and saved modes, the scrolling region, tabstops, charsets, the per-screen Kitty
+keyboard stacks, title and working directory. Pass the bytes as `state` to `createTerminal()` or
+`TerminalSession.create()` to get an equivalent terminal. The grid defaults to the snapshot's;
+naming `columns` or `rows` resizes after the restore.
+
+- Restoring replays nothing, so it never answers a query or rings the bell a second time.
+  To keep one party answering queries, create the restored view without `writePty` or drop its
+  `origin: 'reply'` data.
+- A sequence still unfinished at the cut, such as a CSI or OSC split across writes, travels in
+  the snapshot. Write the bytes that arrive after `serializeState()` to the restored terminal and
+  the sequence completes there exactly once.
+- The format is versioned by the wasm build. Bytes from another build or format version throw a
+  `GhosttyError` instead of restoring.
+
+```ts
+const state = session.serializeState()
+const view = runtime.createTerminal({ state })
+pty.onData((bytes) => {
+  session.write(bytes)
+  view.write(bytes)
+})
+```
+
 ## batched output
 
 `writeBatched(data, { signal })` is an opt-in asynchronous producer path in both entries. It copies

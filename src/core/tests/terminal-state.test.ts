@@ -1,0 +1,306 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { GhosttyRuntime } from '../runtime.js'
+import type { GhosttyTerminal } from '../terminal.js'
+import type { TerminalOptions } from '../types.js'
+
+const decoder = new TextDecoder()
+let runtime: GhosttyRuntime | undefined
+
+afterEach(() => {
+  runtime?.dispose()
+  runtime = undefined
+})
+
+interface Probed {
+  readonly replies: string[]
+  readonly terminal: GhosttyTerminal
+}
+
+const decModes = [
+  1, 3, 5, 6, 7, 12, 25, 45, 47, 66, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1047,
+  1048, 1049, 2004, 2026, 2027, 2031,
+]
+// DECRQM for every mode, CPR, the Kitty flags, and DECRQSS for the style and scrolling region.
+const stateQueries = decModes
+  .map((mode) => `\u001b[?${mode}$p`)
+  .concat(['\u001b[4$p', '\u001b[20$p', '\u001b[6n', '\u001b[?u', '\u001bP$qm\u001b\\'])
+  .concat(['\u001bP$qr\u001b\\'])
+  .join('')
+
+async function ensureRuntime(): Promise<GhosttyRuntime> {
+  runtime ??= await GhosttyRuntime.create()
+  return runtime
+}
+
+async function probed(options: TerminalOptions = {}): Promise<Probed> {
+  const native = await ensureRuntime()
+  const replies: string[] = []
+  const terminal = native.createTerminal({
+    ...options,
+    effects: { writePty: (bytes) => replies.push(decoder.decode(bytes)) },
+  })
+  return { replies, terminal }
+}
+
+async function restore(source: Probed, options: TerminalOptions = {}): Promise<Probed> {
+  return probed({ ...options, state: source.terminal.serializeState() })
+}
+
+function answer(probe: Probed, query: string): string {
+  const start = probe.replies.length
+  probe.terminal.write(query)
+  return probe.replies.slice(start).join('')
+}
+
+function styledText(terminal: GhosttyTerminal): string | undefined {
+  if (!terminal.selectAll()) return undefined
+  const text = terminal.getSelection({ format: 'vt', trim: false, unwrap: false })
+  terminal.clearSelection()
+  return text
+}
+
+function observe(probe: Probed): unknown {
+  const { terminal } = probe
+  const { columns, rows } = terminal.size
+  return {
+    cursor: terminal.cursor,
+    grid: { columns, rows },
+    kitty: terminal.kittyKeyboardFlags,
+    lines: terminal.readLines(0, terminal.totalRows),
+    mouseTracking: terminal.mouseTracking,
+    pwd: terminal.workingDirectory,
+    reports: answer(probe, stateQueries),
+    screen: terminal.activeScreen,
+    scrollback: terminal.scrollbackLength,
+    styled: styledText(terminal),
+    title: terminal.title,
+  }
+}
+
+// Hidden state shows up only after later input: popping a stack, leaving the alternate screen,
+// restoring saved modes or the saved cursor, printing in a designated charset, tabbing.
+const probes = [
+  '',
+  '\u001b[<u',
+  '\u001b[<u',
+  '\u001b8',
+  '\u001b[?1000;1002;1003;1006;2004;1;7;25r',
+  '\u001b[?1049l',
+  '\u001b[<u',
+  '\u001b[<u',
+  '\u001b[?1049l\u001b8',
+  '\r\tA\tB\u000eq\u000fq\u001b(Bq',
+  '\u001b[1;1H\u001b[99B\n\n\nend',
+]
+
+async function expectRoundTrip(stream: string, options: TerminalOptions = {}): Promise<void> {
+  const source = await probed(options)
+  source.terminal.write(stream)
+  const restored = await restore(source)
+  expect(restored.replies).toEqual([])
+  for (const probe of probes) {
+    source.terminal.write(probe)
+    restored.terminal.write(probe)
+    expect(observe(restored), JSON.stringify(probe)).toEqual(observe(source))
+  }
+}
+
+describe('serializeState', () => {
+  it('restores the alternate screen over a saved main screen with per-screen Kitty stacks', async () => {
+    await expectRoundTrip(
+      [
+        'main \u001b[1;31mred\u001b[0m line\r\nsecond\r\n',
+        '\u001b[3;5H\u001b7\u001b[>1u\u001b[>3u\u001b[>5u\u001b[<u',
+        '\u001b[?1049h\u001b[>4u\u001b[>8u\u001b[>9u\u001b[<1u',
+        'alt \u001b[4mscreen\u001b[0m\u001b[2;2H',
+      ].join(''),
+      { columns: 20, rows: 6 },
+    )
+  })
+
+  it('restores modes saved with CSI ? s for a later CSI ? r', async () => {
+    await expectRoundTrip(
+      [
+        '\u001b[?1000h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?7l',
+        '\u001b[?1000;1006;2004;1;7s',
+        '\u001b[?1000l\u001b[?1006l\u001b[?2004l\u001b[?1l\u001b[?7h\u001b[?25l',
+      ].join(''),
+    )
+  })
+
+  it('restores mouse tracking and encoding as the last operation left them', async () => {
+    await expectRoundTrip('\u001b[?1002h\u001b[?1003h\u001b[?1006h\u001b[?1015h\u001b[?1003l')
+    await expectRoundTrip('\u001b[?1000h\u001b[?1002h\u001b[?1005h\u001b[?1004h\u001b[?1007l')
+  })
+
+  it('restores what a DECSTR soft reset kept and what it reset', async () => {
+    await expectRoundTrip(
+      [
+        '\u001b[?1049h\u001b[?2004h\u001b[?1004h\u001b[?1h\u001b[?6h\u001b[2;4r',
+        '\u001b[1;7m\u001b7\u001b(0\u001b[>2u',
+        '\u001b[!p',
+        'after',
+      ].join(''),
+      { columns: 12, rows: 6 },
+    )
+  })
+
+  it('restores wide characters, wrapped lines, and scrollback', async () => {
+    const history = Array.from({ length: 40 }, (_, index) => `line ${index}\r\n`).join('')
+    await expectRoundTrip(
+      `${history}日本語のテキストです 😀👍🏽 é a long line that wraps around twice\r\nx`,
+      { columns: 10, rows: 4 },
+    )
+  })
+
+  it('restores the scrolling region, tabstops, charsets, style, title, and directory', async () => {
+    await expectRoundTrip(
+      [
+        '\u001b]0;state title\u0007\u001b]7;file://host/tmp/work\u0007',
+        '\u001b[3g\u001b[5G\u001bH\u001b[9G\u001bH\u001b[2;5r\u001b[?69h\u001b[2;9s',
+        '\u001b)0\u001b(B\u001b[38;5;202;48;2;1;2;3;3m\u001b[5;3H',
+      ].join(''),
+      { columns: 16, rows: 6 },
+    )
+  })
+
+  it('restores the grid size and resizes when asked', async () => {
+    const source = await probed({ columns: 30, rows: 5 })
+    source.terminal.write('a wrapped line that reflows when the grid narrows')
+    const same = await restore(source)
+    expect(same.terminal.size).toMatchObject({ columns: 30, rows: 5 })
+    const narrow = await restore(source, { columns: 12, rows: 5 })
+    const reference = await probed({ columns: 30, rows: 5 })
+    reference.terminal.write('a wrapped line that reflows when the grid narrows')
+    reference.terminal.resize({ columns: 12 })
+    expect(observe(narrow)).toEqual(observe(reference))
+  })
+
+  it('rejects a snapshot from another format version instead of restoring it', async () => {
+    const source = await probed()
+    source.terminal.write('text')
+    const state = source.terminal.serializeState()
+    expect(decoder.decode(state.subarray(0, 8))).toBe('GHOSTSNP')
+    const future = Uint8Array.from(state)
+    future[8] = 0xff
+    await expect(restore({ ...source, terminal: fakeSource(future) })).rejects.toThrow(
+      /ghostty_snapshot_decoder_decode/,
+    )
+    const truncated = state.subarray(0, state.length - 1)
+    await expect(restore({ ...source, terminal: fakeSource(truncated) })).rejects.toThrow(
+      /ghostty_snapshot_decoder_decode/,
+    )
+    await expect(
+      probed({ state: new TextEncoder().encode('\u001b[2Jnot a snapshot') }),
+    ).rejects.toThrow(/ghostty_snapshot_decoder_decode/)
+    // A failed restore leaves the runtime usable.
+    expect(observe(await restore(source))).toEqual(observe(source))
+  })
+})
+
+function fakeSource(state: Uint8Array): GhosttyTerminal {
+  return { serializeState: () => state } as unknown as GhosttyTerminal
+}
+
+describe('serializeState while output is in flight', () => {
+  const stream = [
+    'prompt$ \u001b[1;32mok\u001b[0m\r\n',
+    '\u001b]0;split title\u0007\u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\',
+    '\u001b[?1049h\u001b[>5u\u001b[2;3Hä日😀\u001b[?2004h\u001b[?1049l',
+    '\u001bP1;1|17/ab\u001b\\',
+    'tail\u001b[38;2;10;20;30mcolor\u001b[m',
+  ].join('')
+
+  it('restores the snapshot plus later bytes to the same state as the whole stream', async () => {
+    const reference = await probed({ columns: 24, rows: 5 })
+    reference.terminal.write(stream)
+    const expected = observe(reference)
+    const bytes = new TextEncoder().encode(stream)
+    for (let cut = 0; cut <= bytes.length; cut += 1) {
+      const source = await probed({ columns: 24, rows: 5 })
+      source.terminal.write(bytes.subarray(0, cut))
+      const restored = await restore(source)
+      restored.terminal.write(bytes.subarray(cut))
+      expect(observe(restored), `cut at byte ${cut}`).toEqual(expected)
+      source.terminal.dispose()
+      restored.terminal.dispose()
+    }
+  })
+
+  it('carries a CSI split across writes into the restored terminal exactly once', async () => {
+    const source = await probed({ columns: 20, rows: 3 })
+    source.terminal.write('abc\u001b[3')
+    const restored = await restore(source)
+    source.terminal.write('1mred\u001b[0m')
+    restored.terminal.write('1mred\u001b[0m')
+    expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('abcred')
+    expect(observe(restored)).toEqual(observe(source))
+  })
+
+  it('carries an OSC split across writes into the restored terminal exactly once', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b]0;hel')
+    const restored = await restore(source)
+    expect(restored.terminal.title).toBe('')
+    restored.terminal.write('lo\u0007after')
+    expect(restored.terminal.title).toBe('hello')
+    expect(restored.terminal.readLines(0, 1)[0]?.text).toBe('after')
+  })
+
+  it('serializes again from a restored terminal that is still mid-sequence', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b]0;ab')
+    const first = await restore(source)
+    first.terminal.write('cd')
+    const second = await restore(first)
+    second.terminal.write('ef\u0007')
+    expect(second.terminal.title).toBe('abcdef')
+  })
+
+  it('keeps tracking unfinished input after reset', async () => {
+    const source = await probed()
+    source.terminal.write('x')
+    source.terminal.reset()
+    source.terminal.write('\u001b]0;re')
+    const restored = await restore(source)
+    restored.terminal.write('set\u0007')
+    expect(restored.terminal.title).toBe('reset')
+  })
+})
+
+describe('serializeState and replies', () => {
+  it('never answers a query the source already answered', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b[c\u001b[6n\u001b[?996n\u001b[>c')
+    expect(source.replies.join('')).toContain('\u001b[?62;')
+    const restored = await restore(source)
+    restored.terminal.write('more output\r\n')
+    expect(restored.replies).toEqual([])
+  })
+
+  it('leaves a split query to whichever terminal receives its final byte', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b[')
+    const restored = await restore(source)
+    expect(restored.replies).toEqual([])
+    source.terminal.write('c')
+    expect(source.replies).toHaveLength(1)
+    expect(source.replies[0]?.startsWith('\u001b[?62;')).toBe(true)
+    // A view restored with no writePty effect answers nothing; this one shows the parser state.
+    restored.terminal.write('c')
+    expect(restored.replies).toEqual(source.replies)
+  })
+
+  it('leaves the source as the only replier when the view has no writePty', async () => {
+    const source = await probed()
+    source.terminal.write('\u001b[?1049h\u001b[')
+    const native = await ensureRuntime()
+    const view = native.createTerminal({ state: source.terminal.serializeState() })
+    view.write('6n\u001b[c')
+    source.terminal.write('6n\u001b[c')
+    expect(source.replies).toHaveLength(2)
+    expect(source.replies[0]?.endsWith('R')).toBe(true)
+    expect(source.replies[1]?.endsWith('c')).toBe(true)
+    expect(view.cursor).toEqual(source.terminal.cursor)
+  })
+})

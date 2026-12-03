@@ -41,6 +41,7 @@ import type {
   TerminalTextMeasurement,
   TerminalLine,
   TerminalLogicalLine,
+  TerminalOptions,
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
   TerminalWorkingDirectory,
@@ -470,6 +471,24 @@ function applyTheme(terminal: GhosttyTerminal, theme: TerminalTheme): void {
   terminal.setDefaultPalette(theme.palette)
 }
 
+// A restored session keeps the snapshot's grid unless the caller names one.
+function nativeTerminalOptions(
+  options: Pick<TerminalSessionOptions, 'appearance' | 'state'>,
+  effects: TerminalEffects,
+): TerminalOptions {
+  const requested = options.appearance?.grid
+  const size = nativeGrid(normalizeGrid(defaultGrid, requested))
+  if (!options.state) return { ...size, effects }
+  return {
+    cellHeight: size.cellHeight,
+    cellWidth: size.cellWidth,
+    columns: requested?.columns,
+    effects,
+    rows: requested?.rows,
+    state: options.state,
+  }
+}
+
 function applyInitialAppearance(terminal: GhosttyTerminal, appearance: TerminalAppearance): void {
   applyTheme(terminal, appearance.theme)
   terminal.setDefaultCursorStyle(appearance.cursor.style)
@@ -658,14 +677,14 @@ export class TerminalSession<TEvent = unknown> {
       const lease = await acquireRuntime(options.runtime)
       partial.runtime = lease.runtime
       ownedRuntime = lease.owned
-      const grid = normalizeGrid(defaultGrid, options.appearance?.grid)
       const colorScheme = normalizeColorScheme(options.appearance?.colorScheme ?? 'dark')
       const effectState = createEffectState(colorScheme, options.clipboardWrite)
-      const terminal = lease.runtime.createTerminal({
-        ...nativeGrid(grid),
-        effects: effectState.effects,
-      })
+      const terminal = lease.runtime.createTerminal(
+        nativeTerminalOptions(options, effectState.effects),
+      )
       partial.terminal = terminal
+      const { columns, rows } = terminal.size
+      const grid = normalizeGrid(defaultGrid, { ...options.appearance?.grid, columns, rows })
       const appearance = createAppearance(terminal, grid, options.appearance)
       applyInitialAppearance(terminal, appearance)
       const renderState = lease.runtime.createRenderState(terminal)
@@ -787,6 +806,12 @@ export class TerminalSession<TEvent = unknown> {
   lineCount(): number {
     this.ensureActive()
     return this.terminal.lineCount()
+  }
+
+  /** Complete terminal state for `TerminalSession.create({ state })`; see `GhosttyTerminal.serializeState`. */
+  serializeState(): Uint8Array {
+    this.ensureActive()
+    return this.terminal.serializeState()
   }
 
   readLines(start: number, end: number, options: ReadLinesOptions = {}): readonly TerminalLine[] {

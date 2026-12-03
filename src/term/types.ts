@@ -158,6 +158,8 @@ export interface TerminalSessionOptions<TEvent = unknown> {
   readonly clipboardWrite?: TerminalClipboardWritePolicy
   readonly links?: LinkResolverOptions<TEvent>
   readonly runtime?: TerminalSessionRuntime
+  /** Bytes from `serializeState()` to restore. The grid defaults to the restored terminal's. */
+  readonly state?: Uint8Array
 }
 
 export type TerminalInputData = string | Uint8Array
