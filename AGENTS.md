@@ -60,3 +60,8 @@ For array construction: combine arrays with `concat` and use fresh array results
 - Use the Zig version in the pinned upstream revision's `build.zig.zon` to rebuild the wasm.
 
 - CI uses Chromium. Firefox and WebKit runs need their Playwright system dependencies installed on the execution host.
+- On the shared build host, other jobs' containers change network interfaces, and Chromium then
+  aborts its in-flight requests, localhost ones included. Run `verify`, `test`, `test:unit` and
+  `test:browser` there through the heavy runner with `--net loopback`; the browser suites refuse to
+  start otherwise:
+  `bun /work/heavy-runner/current/run.js --host local --class suite --net loopback verify -- bun run verify`

@@ -5,11 +5,12 @@ import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { test } from 'vitest'
-import { privateNetworkCommand } from '../../browser/private-network.ts'
+import { beforeAll, test } from 'vitest'
+import { requireLoopback } from '../../browser/require-loopback.ts'
 import { combinedControlModes } from './ios-browser-bound-operations-modes.ts'
 
 const entry = fileURLToPath(new URL('./ios-browser-bound-operations-control.ts', import.meta.url))
+beforeAll(() => requireLoopback('ios-browser-bound-operations-combined'))
 test.concurrent.each(combinedControlModes)(
   'combined admitted DOM, official provider and SDK: %s',
   combinedControl,
@@ -22,8 +23,7 @@ async function combinedControl(mode: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let forced: ReturnType<typeof setTimeout> | undefined
   try {
-    const command = privateNetworkCommand('node', [entry, mode])
-    child = spawn(command.executable, command.args, {
+    child = spawn('node', [entry, mode], {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {

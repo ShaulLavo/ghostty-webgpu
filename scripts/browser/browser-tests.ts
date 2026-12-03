@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { checkoutStatus, checkoutWrites, reportCheckoutWrites } from './checkout-writes.ts'
+import { requireLoopback } from './require-loopback.ts'
 
 const config = 'vitest.browser.config.ts'
 const forwarded = process.argv.slice(2)
@@ -31,6 +32,7 @@ if (forwarded[0] === '--native-ios') {
   )
   process.exitCode = await child.exited
 } else {
+  requireLoopback('test:browser')
   const root = fileURLToPath(new URL('../..', import.meta.url))
   const before = checkoutStatus(root)
   try {
