@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { ReportingFixtureController } from './ios-browser-reporting-controller.ts'
-import type { FrameworkEvent } from 'waffle/testing/page-runner/framework'
+import type { FrameworkEvent } from '@waffle-os/runtime/testing/page-runner/framework'
 
 function state(bodies: string[] = [], messages: string[] = []) {
   return { bodies, messages, hooks: [], clocks: [], flush: null, errorTrace: null }

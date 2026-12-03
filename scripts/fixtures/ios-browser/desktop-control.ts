@@ -12,7 +12,7 @@ import {
   rejectNativeBrowserCommand,
 } from '../../ios-browser/ios-browser.ts'
 import type { ViteDevServer } from 'vite'
-import type { Json } from 'waffle/testing/page-runner/framework'
+import type { Json } from '@waffle-os/runtime/testing/page-runner/framework'
 
 const report = process.env.GHOSTTY_FRAMEWORK_REPORT
 assert.ok(report)
@@ -64,7 +64,7 @@ async function recordLocalEvent(request: IncomingMessage, response: ServerRespon
   response.end('LOCAL_DOUBLE_ACK')
 }
 
-const localObservationSink: import('waffle/testing/page-runner/framework').FrameworkHost['middleware'] =
+const localObservationSink: import('@waffle-os/runtime/testing/page-runner/framework').FrameworkHost['middleware'] =
   (request, response, next) => {
     if (request.url !== '/ghostty-local-event') {
       next()

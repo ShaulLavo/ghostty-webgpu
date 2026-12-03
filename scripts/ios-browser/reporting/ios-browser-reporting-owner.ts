@@ -1,5 +1,5 @@
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
-import type { FrameworkResult } from 'waffle/testing/page-runner/framework'
+import type { FrameworkResult } from '@waffle-os/runtime/testing/page-runner/framework'
 
 const monotonicNow = performance.now.bind(performance)
 const schedule = setTimeout

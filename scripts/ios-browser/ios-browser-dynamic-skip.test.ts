@@ -11,12 +11,12 @@ import {
   FrameworkCollector,
   frameworkEvent,
   type DocumentKind,
-} from '../../node_modules/waffle/tests/page-runner/framework-collector.ts'
+} from '../../node_modules/@waffle-os/runtime/testing/page-runner/framework-collector.ts'
 import type {
   FrameworkEvent,
   FrameworkMiddlewareStack,
   FrameworkUpdate,
-} from 'waffle/testing/page-runner/framework'
+} from '@waffle-os/runtime/testing/page-runner/framework'
 import { createBrowserTestConfig } from '../../vitest.browser.config.ts'
 import { freePort } from '../browser/free-port.ts'
 import { ghosttyFrameworkPlugin } from './ios-browser.ts'

@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import type { ExpectedCase } from 'waffle/testing/page-runner/framework'
+import type { ExpectedCase } from '@waffle-os/runtime/testing/page-runner/framework'
 
 export const atlasRegistryFile = fileURLToPath(
   new URL('../../../src/render/webgpu/atlas-registry.browser.test.ts', import.meta.url),

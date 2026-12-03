@@ -1,8 +1,8 @@
 import { createVitest } from 'vitest/node'
 import { fileURLToPath } from 'node:url'
-import type { FrameworkHost } from 'waffle/testing/page-runner/framework'
+import type { FrameworkHost } from '@waffle-os/runtime/testing/page-runner/framework'
 import type { ViteDevServer } from 'vite'
-import { createFrameworkHost } from 'waffle/testing/page-runner/framework'
+import { createFrameworkHost } from '@waffle-os/runtime/testing/page-runner/framework'
 import { createBrowserTestConfig } from '../../vitest.browser.config.ts'
 import { attachedGhosttyProvider, ghosttyFrameworkPlugin } from './ios-browser.ts'
 import { frameworkEndReporter } from './ios-browser-report.ts'
@@ -67,7 +67,9 @@ async function executeFramework(host: FrameworkHost, options: NativeOptions): Pr
   const servers = new Set<ViteDevServer>()
   const end = frameworkEndReporter()
   let context: Awaited<ReturnType<typeof createVitest>> | undefined
-  let execution: Promise<import('waffle/testing/page-runner/framework').VitestEnd> | undefined
+  let execution:
+    | Promise<import('@waffle-os/runtime/testing/page-runner/framework').VitestEnd>
+    | undefined
   const start: Parameters<FrameworkHost['run']>[0] = async (registerClose) => {
     context = await createVitest(
       'test',

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { until } from './ios-browser-reporting-realm.ts'
 import { reportingArray } from './ios-browser-reporting-page.ts'
-import { getFrameworkObservation } from 'waffle/testing/page-runner/framework-page'
+import { getFrameworkObservation } from '@waffle-os/runtime/testing/page-runner/framework-page'
 
 type ErrorTrace = { kind: string; source?: unknown; payload?: unknown; receiver?: boolean }
 const trace = reportingArray<ErrorTrace>()

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { afterAll, beforeAll, test } from 'vitest'
+import { requireLoopback } from '../browser/require-loopback.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const entry = fileURLToPath(new URL('../fixtures/ios-browser/node-control.ts', import.meta.url))
@@ -14,6 +15,7 @@ let sharedObserverDir = ''
 let sharedObserverPath = ''
 
 beforeAll(async () => {
+  requireLoopback('ios-browser-controls')
   sharedObserverDir = await mkdtemp(join(tmpdir(), 'ghostty-fw-observer-'))
   sharedObserverPath = join(sharedObserverDir, 'desktop-observer.js')
   await bundleObserver(sharedObserverPath)

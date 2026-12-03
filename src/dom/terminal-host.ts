@@ -1450,7 +1450,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private synchronizeRenderVisibility(): void {
     const visible = this.renderVisible
-    if (visible) this.outputTimingTracker?.resume()
+    this.outputTimingTracker?.visibilityChanged(visible)
     if (this.execution.kind === 'async') {
       void this.execution
         .request('visible', [visible])

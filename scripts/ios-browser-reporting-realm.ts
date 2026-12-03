@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
-import type {} from '../node_modules/waffle/tests/page-runner/framework-bootstrap.ts'
-import type { FrameworkObservation } from 'waffle/testing/page-runner/framework-page'
+import type {} from '../node_modules/@waffle-os/runtime/testing/page-runner/framework-bootstrap.ts'
+import type { FrameworkObservation } from '@waffle-os/runtime/testing/page-runner/framework-page'
 
 type Snapshot = {
   pending: number

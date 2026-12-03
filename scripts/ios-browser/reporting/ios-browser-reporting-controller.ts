@@ -8,7 +8,7 @@ import type {
   CollectorDelivery,
   TesterTraceCapture,
   FrameworkTask,
-} from 'waffle/testing/page-runner/framework'
+} from '@waffle-os/runtime/testing/page-runner/framework'
 
 export function realmAsset(
   request: IncomingMessage,
@@ -28,7 +28,7 @@ export function realmAsset(
   const path = fileURLToPath(
     new URL(
       './framework-bootstrap.js',
-      import.meta.resolve('waffle/testing/page-runner/framework'),
+      import.meta.resolve('@waffle-os/runtime/testing/page-runner/framework'),
     ),
   )
   void readFile(path, 'utf8').then((script) => response.end(script), next)
