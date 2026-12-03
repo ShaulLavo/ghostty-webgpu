@@ -178,6 +178,9 @@ export async function nativePinnedImports(
   try {
     server = await createServer({
       appType: 'custom',
+      // The walk requests modules by URL; a root base keeps worker URLs free of a prefix the dev
+      // server would otherwise strip, whatever base the project config serves under.
+      base: '/',
       cacheDir,
       configFile: project.configFile,
       logLevel: 'silent',
@@ -264,14 +267,7 @@ async function executableUrls(environment: DevEnvironment, module: ViteModule): 
   )
   return imports
     .flatMap((dependency) => (dependency ? [dependency.url] : []))
-    .concat(workerScripts(module, parsed.program).map((url) => withoutBase(environment, url)))
-}
-
-// Worker URLs carry the configured `base`, which the dev server strips before transforming.
-function withoutBase(environment: DevEnvironment, url: string): string {
-  const base = environment.config.base
-  if (base === '/' || !url.startsWith(base)) return url
-  return '/' + url.slice(base.length)
+    .concat(workerScripts(module, parsed.program))
 }
 
 function importsModules(record: ParseResult['module']): boolean {

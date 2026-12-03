@@ -191,7 +191,7 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
     },
     helper: 'src/tests/P/helper.ts',
   })),
-  // Under a non-root base, worker URLs carry the base the dev server strips before transforming.
+  // The graph server serves at a root base whatever the project config sets, encoded or not.
   ...(
     [
       [
@@ -203,15 +203,17 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
         "export const start = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })\n",
       ],
     ] as const
-  ).map(([name, entry]) => ({
-    name: `a production ${name} under base /preview/ hiding a test helper`,
-    files: {
-      'vite.config.mjs': "export default { base: '/preview/' }\n",
-      'src/P/entry.ts': entry,
-      'src/P/worker.ts': "import { probe } from '../tests/P/helper.js'\npostMessage(probe)\n",
-    },
-    helper: 'src/tests/P/helper.ts',
-  })),
+  ).flatMap(([name, entry]) =>
+    ['/preview/', '/pr%C3%A9view/'].map((base) => ({
+      name: `a production ${name} under base ${base} hiding a test helper`,
+      files: {
+        'vite.config.mjs': `export default { base: '${base}' }\n`,
+        'src/P/entry.ts': entry,
+        'src/P/worker.ts': "import { probe } from '../tests/P/helper.js'\npostMessage(probe)\n",
+      },
+      helper: 'src/tests/P/helper.ts',
+    })),
+  ),
   {
     name: 'a .cjs import Vite serves as .cts',
     files: {
