@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBrowserTestConfig } from '../../vitest.browser.config.ts'
+import { checkoutStatus, checkoutWrites, reportCheckoutWrites } from './checkout-writes.ts'
 
 export const BROWSER_ENGINES = ['chromium', 'firefox', 'webkit'] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
@@ -621,6 +622,7 @@ async function main(): Promise<void> {
 
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
+  const before = checkoutStatus(root)
   try {
     const { results, exitCode } = await runBrowserShard({
       cwd: root,
@@ -637,6 +639,7 @@ async function main(): Promise<void> {
     if (cancelledSignal) return
     reportResults(results, shardLabel)
     if (exitCode !== 0) process.exitCode = exitCode
+    if (!reportCheckoutWrites(checkoutWrites(before, checkoutStatus(root)))) process.exitCode ||= 1
   } finally {
     process.off('SIGINT', onSignal)
     process.off('SIGTERM', onSignal)

@@ -284,58 +284,10 @@ it('defers GPU handoff during a modified OSC 8 link click', async () => {
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('click-here')
   await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
 
-  const rect = canvas.getBoundingClientRect()
-  const { cellWidth, cellHeight } = terminal.appearance.grid
-  const clientX = rect.left + 5 + cellWidth * 2
-  const clientY = rect.top + 4 + cellHeight * 0.5
-  vi.spyOn(canvas, 'setPointerCapture').mockImplementation(() => {})
-  vi.spyOn(canvas, 'hasPointerCapture').mockReturnValue(true)
-  vi.spyOn(canvas, 'releasePointerCapture').mockImplementation(() => {})
-
-  canvas.dispatchEvent(
-    new PointerEvent('pointerdown', {
-      bubbles: true,
-      button: 0,
-      buttons: 1,
-      cancelable: true,
-      clientX,
-      clientY,
-      ctrlKey: true,
-      pointerId: 1,
-    }),
-  )
-  gpu.release()
-  const staged = gpu.create.mock.results[0]
-  if (staged?.type !== 'return') throw new Error('WebGL2 creation did not start')
-  await staged.value
-  await new Promise<void>((resolve) =>
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-  )
-  expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  const point = await ctrlPressLinkWhileGpuHeld(terminal, canvas, gpu)
   expect(terminal.canvas).toBe(canvas)
 
-  canvas.dispatchEvent(
-    new PointerEvent('pointerup', {
-      bubbles: true,
-      button: 0,
-      buttons: 0,
-      cancelable: true,
-      clientX,
-      clientY,
-      ctrlKey: true,
-      pointerId: 1,
-    }),
-  )
-  canvas.dispatchEvent(
-    new MouseEvent('click', {
-      bubbles: true,
-      button: 0,
-      cancelable: true,
-      clientX,
-      clientY,
-      ctrlKey: true,
-    }),
-  )
+  ctrlReleaseLink(canvas, point)
   await expect.poll(() => activated).toEqual(['https://example.com/click'])
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
   expect(terminal.canvas).not.toBe(canvas)
@@ -411,6 +363,23 @@ it('wakes GPU handoff when the host intercepts a modified link click', async () 
   document.addEventListener('click', suppressClick, { capture: true })
   cleanups.push(() => document.removeEventListener('click', suppressClick, { capture: true }))
 
+  const point = await ctrlPressLinkWhileGpuHeld(terminal, canvas, gpu)
+
+  ctrlReleaseLink(canvas, point)
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(activated).toEqual([])
+})
+
+type HeldWebGl = ReturnType<typeof holdWebGl>
+type LinkPoint = { readonly clientX: number; readonly clientY: number }
+
+// Ctrl-presses the third cell of row 0, then lets the held WebGL2 creation finish while the
+// press is still down; the canvas fallback must keep painting until the gesture ends.
+async function ctrlPressLinkWhileGpuHeld(
+  terminal: Terminal,
+  canvas: HTMLCanvasElement,
+  gpu: HeldWebGl,
+): Promise<LinkPoint> {
   const rect = canvas.getBoundingClientRect()
   const { cellWidth, cellHeight } = terminal.appearance.grid
   const clientX = rect.left + 5 + cellWidth * 2
@@ -418,7 +387,6 @@ it('wakes GPU handoff when the host intercepts a modified link click', async () 
   vi.spyOn(canvas, 'setPointerCapture').mockImplementation(() => {})
   vi.spyOn(canvas, 'hasPointerCapture').mockReturnValue(true)
   vi.spyOn(canvas, 'releasePointerCapture').mockImplementation(() => {})
-
   canvas.dispatchEvent(
     new PointerEvent('pointerdown', {
       bubbles: true,
@@ -439,7 +407,10 @@ it('wakes GPU handoff when the host intercepts a modified link click', async () 
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   )
   expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  return { clientX, clientY }
+}
 
+function ctrlReleaseLink(canvas: HTMLCanvasElement, { clientX, clientY }: LinkPoint): void {
   canvas.dispatchEvent(
     new PointerEvent('pointerup', {
       bubbles: true,
@@ -462,9 +433,7 @@ it('wakes GPU handoff when the host intercepts a modified link click', async () 
       ctrlKey: true,
     }),
   )
-  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
-  expect(activated).toEqual([])
-})
+}
 
 function nextAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))

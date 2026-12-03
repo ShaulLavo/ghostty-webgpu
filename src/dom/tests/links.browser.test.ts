@@ -21,6 +21,8 @@ import { TerminalSession } from '../../term/session.js'
 import { createDomLinkController, type DomLinkSession } from '../links.js'
 import type { CommittedPointerLayout } from '../pointer.js'
 import { Terminal } from '../terminal.js'
+import { deferred } from '../../tests/deferred.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 let runtime: GhosttyRuntime
 const cleanups: Array<() => void> = []
@@ -34,14 +36,6 @@ afterEach(() => {
 })
 
 afterAll(() => runtime.dispose())
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((complete) => {
-    resolve = complete
-  })
-  return { promise, resolve }
-}
 
 function localLinks(
   session: TerminalSession<Event>,
@@ -591,7 +585,7 @@ it('renders and activates a real native OSC link in the main terminal', async ()
   expect(overlay.getAttribute('aria-label')).toBe('Native link label')
   overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   await expect.poll(() => activations).toEqual(['https://native.test'])
-  await page.screenshot({ path: '.artifacts/links-real-terminal.png' })
+  await saveScreenshot('links-real-terminal.png')
 })
 
 it.each(['link-free', 'late-link'] as const)(

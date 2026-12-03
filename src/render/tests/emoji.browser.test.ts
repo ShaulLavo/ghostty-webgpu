@@ -10,6 +10,7 @@ import { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { fittedFont, rgb, TestClock } from '../webgl/tests/fixture.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const font = fittedFont(24, 48, 32)
 const columns = 26
@@ -185,9 +186,8 @@ it.each([
       theme: { background, foreground, minimumContrast: 1 },
     })
     clock.flushFrame()
-    await page.screenshot({
+    await saveScreenshot(`emoji-${backend}.png`, {
       element: fixture,
-      path: `../../../.artifacts/emoji-${backend}.png`,
       scale: 'css',
     })
     const actual = await displayedPixels(canvas)
@@ -354,9 +354,8 @@ it.each([
       const expected = await displayedPixels(reference)
       const differences = mismatchedPixels(actual, expected)
       label.textContent = `${backend} ${phase.name}. Renderer above direct Canvas2D. ${differences} differing pixels.`
-      await page.screenshot({
+      await saveScreenshot(`mixed-${backend}-${phase.name}.png`, {
         element: fixture,
-        path: `../../../.artifacts/mixed-${backend}-${phase.name}.png`,
         scale: 'css',
       })
       expect.soft(differences, phase.name).toBe(0)

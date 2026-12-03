@@ -12,6 +12,7 @@ import type { WebGpuTerminalRendererOptions } from '../../../dist/render/shared/
 import type { GhosttyTerminal } from '../../../dist/core/terminal.js'
 import type { GhosttyRenderState } from '../../../dist/core/render-state.js'
 import { probeFont } from '../dom/tests/probe.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 async function fixture() {
   requireWebGpu()
@@ -88,9 +89,8 @@ it.each([false, true])(
       expect(await page.screenshot({ element: host, save: false, scale: 'css' })).toBe(reference)
       expect(readRetained()).toBe('old before')
       expect(first.dirty).not.toBe(0)
-      await page.screenshot({
+      await saveScreenshot(`b1-deferred-encoded-${readLater}.png`, {
         element: host,
-        path: `.artifacts/b1-deferred-encoded-${readLater}.png`,
       })
       renderer.notifyWrite()
       await expect.poll(readRetained).toBe('NEW before')

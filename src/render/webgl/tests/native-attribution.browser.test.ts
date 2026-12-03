@@ -7,6 +7,7 @@ import { CELL_INSTANCE_BYTES, GLYPH_INSTANCE_BYTES } from '../../shared/instance
 import { WebGlTerminalRenderer } from '../renderer.js'
 import type { WebGlTextPass } from '../text-pass.js'
 import { TestClock, displayedPixels, fittedFont } from './fixture.js'
+import { saveScreenshot } from '../../../tests/artifacts.js'
 
 const disposables: (() => void)[] = []
 
@@ -203,9 +204,8 @@ it('distinguishes native warm builds and ASCII or Unicode missing-glyph retry up
     if (control.name === 'missing') expect(pixels[3]).toBe(255)
     expect(native.painted.at(-1)).toEqual(Array.from({ length: 12 }, (_, index) => index))
     if (control.name === 'unicode')
-      await page.screenshot({
+      await saveScreenshot('native-unicode-attribution.png', {
         element: native.canvas,
-        path: '../../../../.artifacts/native-unicode-attribution.png',
         scale: 'css',
       })
   }

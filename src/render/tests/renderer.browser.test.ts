@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { requireWebGpu } from './webgpu-capability.js'
-import { page } from 'vitest/browser'
 import { attachNativeTestBuilder } from './native-state.js'
 import { limitDeviceBuffers } from './device-limits.js'
 import {
@@ -18,6 +17,7 @@ import type { GhosttyTerminal } from '../../core/terminal.js'
 import { FakeClock } from './fake-clock.js'
 import { FakeRenderState, createCanvas, fittedFont } from './render-fixtures.js'
 import { paintedTextRecorder } from './painted-text.js'
+import { saveScreenshot } from '../../tests/artifacts.js'
 
 const devices = new Set<GPUDevice>()
 const renderers = new Set<WebGpuTerminalRenderer>()
@@ -1659,9 +1659,8 @@ it('retains identical GPU records when output scrolls the viewport', async () =>
     expect(renderer.metrics.uploadedBytes - uploadedBytes).toBeGreaterThan(0)
     expect(renderer.metrics.uploadedBytes - uploadedBytes).toBeLessThan(24 * 3 * (64 + 96))
     expect(renderer.hasPendingFrame).toBe(false)
-    await page.screenshot({
+    await saveScreenshot('webgpu-scroll-refresh.png', {
       element: canvas,
-      path: '../../../.artifacts/webgpu-scroll-refresh.png',
       scale: 'css',
     })
   })

@@ -27,6 +27,7 @@ import type {
   GhosttyWebGpuRendererFactory,
   GhosttyWebGpuTerminalOptions,
 } from '../types.js'
+import { deferred } from '../../tests/deferred.js'
 
 declare module 'vitest/internal/browser' {
   interface BrowserCommands {
@@ -129,14 +130,6 @@ function recordingRendererFactory(recording: RendererRecording): GhosttyWebGpuRe
     recording.renderer = renderer
     return renderer
   }
-}
-
-function deferred<T>(): { promise: Promise<T>; resolve(value: T): void } {
-  let resolveValue: (value: T) => void = () => {}
-  const promise = new Promise<T>((resolve) => {
-    resolveValue = resolve
-  })
-  return { promise, resolve: resolveValue }
 }
 
 function createHost(width = 360, height = 180): HTMLDivElement {

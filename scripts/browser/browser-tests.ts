@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url'
+import { checkoutStatus, checkoutWrites, reportCheckoutWrites } from './checkout-writes.ts'
+
 const config = 'vitest.browser.config.ts'
 const forwarded = process.argv.slice(2)
 
@@ -28,5 +31,11 @@ if (forwarded[0] === '--native-ios') {
   )
   process.exitCode = await child.exited
 } else {
-  await runVitest(['run', '--config', config].concat(forwarded))
+  const root = fileURLToPath(new URL('../..', import.meta.url))
+  const before = checkoutStatus(root)
+  try {
+    await runVitest(['run', '--config', config].concat(forwarded))
+  } finally {
+    if (!reportCheckoutWrites(checkoutWrites(before, checkoutStatus(root)))) process.exitCode = 1
+  }
 }
