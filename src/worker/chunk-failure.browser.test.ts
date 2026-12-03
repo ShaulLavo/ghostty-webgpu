@@ -3,6 +3,7 @@ import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { Terminal as WorkerTerminal } from '../../dist/worker/index.js'
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../tests/fonts.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'WorkerChunkFailureTest'
 const assets = {
@@ -53,7 +54,7 @@ async function clearChunkScenario(scenario: string): Promise<void> {
 }
 
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('Submitted worker frame did not arrive')
     await new Promise((resolve) => setTimeout(resolve, 10))

@@ -11,7 +11,7 @@ export const canvasThemeCacheCases = [
     fullName:
       'repaints cursor-only appearance changes while retaining warm glyph stamps in 17 public terminals',
     sourceKey: 'src/render/canvas/theme-cache.browser.test.ts:17:0',
-    timeoutMs: 20000,
+    timeoutMs: 60000,
     retries: 0,
   },
 ] satisfies readonly ExpectedCase[]

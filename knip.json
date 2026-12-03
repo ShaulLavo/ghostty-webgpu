@@ -9,6 +9,7 @@
         "src/worker/index.ts",
         "src/extensions/hotkeys/index.ts",
         "vitest.browser.config.ts",
+        "src/tests/browser-setup.ts",
         "bench/*-entry.ts",
         "bench/study-worker.ts",
         "bench/write-queue-probe-worker.ts",

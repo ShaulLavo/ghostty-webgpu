@@ -1130,7 +1130,6 @@ describe('Terminal DOM host', () => {
         ])
       })
     },
-    15_000,
   )
 
   it('preserves new text, key and composition boundaries after a consumed browser edit', async () => {

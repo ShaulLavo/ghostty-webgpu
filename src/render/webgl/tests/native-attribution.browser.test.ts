@@ -209,4 +209,4 @@ it('distinguishes native warm builds and ASCII or Unicode missing-glyph retry up
         scale: 'css',
       })
   }
-}, 20_000)
+})

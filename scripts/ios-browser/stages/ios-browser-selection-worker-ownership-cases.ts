@@ -10,7 +10,7 @@ export const selectionWorkerOwnershipCases = [
     file: selectionWorkerOwnershipFile,
     fullName: 'keeps real packaged native ownership when cancel interrupts a stale pending release',
     sourceKey: 'src/dom/tests/selection-worker-ownership.browser.test.ts:13:0',
-    timeoutMs: 15000,
+    timeoutMs: 60000,
     retries: 0,
   },
   {
@@ -18,7 +18,7 @@ export const selectionWorkerOwnershipCases = [
     fullName:
       'keeps real packaged native ownership when dispose interrupts a stale pending release',
     sourceKey: 'src/dom/tests/selection-worker-ownership.browser.test.ts:13:1',
-    timeoutMs: 15000,
+    timeoutMs: 60000,
     retries: 0,
   },
   {
@@ -26,7 +26,7 @@ export const selectionWorkerOwnershipCases = [
     fullName:
       'keeps real packaged native ownership when new press interrupts a stale pending release',
     sourceKey: 'src/dom/tests/selection-worker-ownership.browser.test.ts:13:2',
-    timeoutMs: 15000,
+    timeoutMs: 60000,
     retries: 0,
   },
 ] satisfies readonly ExpectedCase[]

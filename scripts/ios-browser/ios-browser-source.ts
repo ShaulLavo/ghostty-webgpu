@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   createServer,
@@ -30,7 +30,7 @@ export const nativeSourceHashes = {
   'gpu-textures': '36d97f545cd9c4df0da5173519905fa0202940e3b39bd220f71fa0c60bb2db40',
   'displayed-frame-boundaries': 'a8da877053d6f286f9385df38988ea04c1905b19063bced8869dfa1ca5af4abb',
   'canvas-image': '0f996263395c91f353bddb753170cf2f22744337444c1bfd74dff58953e904a4',
-  'selection-worker-ownership': '04967ecf3e1216ab7fbd01ac22ffc501f4d3cb19a7877c8f67c2d5e0733529ff',
+  'selection-worker-ownership': '9fa9bd156d6f7c231b29e7a9a7bfb2ce77200d292f27b4c2151ba2c050c95a0c',
   'glyph-fidelity': '3ce593ef9b04763ab23567d82fd8f45affdacc7aee086d3ee87a7a7e25cf4226',
   'worker-write-queue': '2aa001b11660f19483d562436a19c3343a1efdc1d5f28e3dd4f1728d4ad812e2',
   'managed-fallback': '9e60c1ddcaa14dd6d0cab493021e94ea76ecde8b130053fc263f65600bf68fea',
@@ -40,7 +40,7 @@ export const nativeSourceHashes = {
   'ghostty-keymap': 'd724190310a07fbece20a0e6b30913f4c6810ede92755a70c735b85488b17bee',
   'dom-appearance': 'e8a24dfb18a1ffb105254f7bb17557a5d528286567f1706f855c30bbe90b2286',
   'mounted-scroll': 'f35318fbe0a070112b37b635646a45c52373f25012daee717931d5e1fb657dc0',
-  'canvas-theme-cache': '6b84137d0b0c083257806bf61c94b0aae0de816e3877f1313615e8822b711163',
+  'canvas-theme-cache': 'e65383bd06d3b8d4c170be7f55e197edd5f10110c0c2fe11b4afa01db9a74a7a',
   'canvas-zwj': '3d79a6f37c2c82dd2ecdab524110db44a8e12cb0adef9bc199546834681b3393',
   pixels: 'bd9d33a50d360fe1f7e37e6d24fe7c6898c72354774d17f7ae44319c434f7be7',
   'glyph-constraints': '69ff4afc4d2cd6ddace701f3ea78f0600567385c252814e1e99128e53a8d3688',
@@ -55,7 +55,7 @@ export const nativeSourceHashes = {
   'module-mock': '1c86b14a70f1e4fd5ddd9b34fb1d15e568658f7c6ad5d0af79acef4c510d1d0c',
   history: '79041b297947dd29b15db47c309c67824920e4fa4f6e4d188d0a190237b5073e',
   'readline-layout': 'f77d6fb706f1ab763419bfbc9b79b24f6b95d04728da935ff03c80564bee5eaa',
-  'write-queue': '1c6e1072fb0e68f41aa4c1f34fbd5845b7d57046e19e0bb6c2ed2b657ca5204c',
+  'write-queue': 'd0276b105cc6414a1f221d8017f7c55ac20b5ea5f0870d567edcff3d02ed5af6',
   presentation: '260ba662d05c79c94cf882b41d2fec08bed3729071d8b4a824333623a2f2e004',
   'scrollbar-async': '91523a381d83ef2e6edc4c9e3f7c81413a16245bcdf1923de4e61eeb4862b778',
   synthetic: '03a1e75067aa2b740cb42610398515b727410bd7f84cb3b5bb0d1f97c93cd9a3',
@@ -77,7 +77,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     '2b831cf3e0b99ad0fc3bc63b6999f0c88312220bcb3074e6fb14e3f0b182a2a0',
   'bench/renderer-factory.ts': 'd88799f71ab101d6a9e621d5243f69f9cac9673c8f99ab6828ff8305f3821273',
   'src/bidi/tests/browser-capabilities.ts':
-    '0bfa419fbc181c8ec95e5840c843d4729e025ebf5172b13ed12fec61d8eb0780',
+    '8ddced3586a9b85944ed5fff37949f734210a54d291c2a014e81a7b820825d5e',
   'src/bidi/tests/webgl-capability.worker.ts':
     'c42fe9336072b8b516ef6f854237346c5d67f2bc1f07e53af04f6167bffcc4f2',
   'src/core/tests/bulk-parity.ts':
@@ -130,7 +130,9 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     '23baaf3cbd2ccd235b2085e70e3f8118c82033400d4aebb5ccf51fe483380cb3',
   'src/render/webgl/tests/fixture.ts':
     'f8cda88300bb29bcb53b0f567ede9b2b013b96ba31cfb0a3ed368ace5ab68b03',
+  'src/tests/browser-setup.ts': '206b413d8e6854e778b72056131a9e013ded3c10e2f4fb294508557391341ac6',
   'src/tests/fonts.ts': 'bcd5349102191d841907c49920bb810b3f00d7b8dc604717be2968291ecb1f1c',
+  'src/tests/hang-caps.ts': 'e21e53e4c01f8c22e22a218b2d341c75804ecff0df00ca40e0d0200eb0122833',
   'src/tests/write-queue-cancellation.ts':
     'fc05549c4e182dc35d02c541352d2803c7d29d43c4184378cb45e866793d0fc6',
 }
@@ -158,8 +160,8 @@ function isTestOwned(path: string): boolean {
 }
 
 /**
- * Test-owned repository files the `entries` reach in Vite's dev module graph, built from the
- * browser-test config in `test` mode, so resolution, `exports`, `#imports`, `import.meta.glob`,
+ * Test-owned repository files the `entries` and the config's `setupFiles` reach in Vite's dev
+ * module graph, setup files included, built from the browser-test config in `test` mode, so resolution, `exports`, `#imports`, `import.meta.glob`,
  * workers and `new URL(..., import.meta.url)` assets match what the browser tests load. The walk
  * transforms every executable import outside `node_modules`, production code included, and starts
  * a new root at every worker URL Vite emits. Watch-only and asset edges (`?raw` sources, CSS
@@ -195,18 +197,37 @@ export async function nativePinnedImports(
         ws: false,
       },
     })
-    const reached = new Set<string>()
-    for (const entry of entries) {
-      const path = relative(project.root, entry)
+    // The browser tests run the config's setup files before every test file, stages included.
+    const setup = setupFiles(server.config)
+    const reached = new Set<string>(setup)
+    for (const path of setup.concat(
+      Array.from(entries, (entry) => relative(project.root, entry)),
+    )) {
       const files = await reachedFiles(server.environments.client, project.root, path)
       for (const file of files) reached.add(file)
     }
-    return Array.from(reached).filter(isTestOwned).sort()
+    // Setup files run before every stage wherever they live, so they are pinned by path.
+    return Array.from(reached)
+      .filter((file) => setup.includes(file) || isTestOwned(file))
+      .sort()
   } finally {
     await Promise.resolve(server?.close()).finally(() =>
       rm(cacheDir, { force: true, recursive: true }),
     )
   }
+}
+
+// The Vitest `setupFiles` of a resolved config, relative to its root.
+function setupFiles(config: ViteDevServer['config']): string[] {
+  const { test } = config as {
+    test?: { setupFiles?: string | readonly string[]; projects?: unknown }
+  }
+  // Per-project setup files would run unpinned, so the stage config must declare them at the top.
+  if (test?.projects !== undefined)
+    throw new Error('Native manifest verification does not support Vitest test.projects')
+  return Array.from([test?.setupFiles ?? []].flat(), (file) =>
+    relative(config.root, resolve(config.root, file)),
+  )
 }
 
 // Project files reachable from `path`, excluding it.

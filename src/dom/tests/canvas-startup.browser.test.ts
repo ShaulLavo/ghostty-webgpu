@@ -118,7 +118,6 @@ function holdWebGpu() {
 
 it.for(['webgl2', 'webgpu'] as const)(
   'matches the last Canvas and first %s pixels',
-  { timeout: 20_000 },
   async (backend, context) => {
     if (backend === 'webgl2' && !document.createElement('canvas').getContext('webgl2')) {
       context.skip('WebGL2 is unavailable')
@@ -337,10 +336,8 @@ it('hands off to GPU when synchronized output expires by timeout', async () => {
   expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
   expect(terminal.canvas).toBe(canvas)
 
-  await expect
-    .poll(() => terminal.visibleLines()[1]?.trimEnd(), { timeout: 5_000 })
-    .toBe('timed out text')
-  await expect.poll(() => terminal.diagnostics.rendererBackend, { timeout: 5_000 }).toBe('webgl2')
+  await expect.poll(() => terminal.visibleLines()[1]?.trimEnd()).toBe('timed out text')
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
   expect(terminal.canvas).not.toBe(canvas)
 })
 

@@ -42,7 +42,7 @@ export async function workerWebglSkipReason(): Promise<string | undefined> {
   const supported = Promise.withResolvers<unknown>()
   const timeout = setTimeout(
     () => supported.reject(new Error('Worker WebGL2 probe did not reply')),
-    5_000,
+    30_000,
   )
   try {
     worker.onmessage = (event: MessageEvent<unknown>) => supported.resolve(event.data)

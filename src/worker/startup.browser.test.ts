@@ -241,4 +241,4 @@ it('reports a font failure while the speculative device request is still pending
   expect(messages).not.toContain('device')
   expect(await failure).not.toMatchObject({ code: 'timeout' })
   channel.postMessage('release')
-}, 12_000)
+})

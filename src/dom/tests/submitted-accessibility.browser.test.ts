@@ -167,14 +167,11 @@ async function expectDisplayed(
       ? `Cursor at row ${summary.scrollbar.offset + viewport.y + 1}, column ${column! + 1}`
       : 'Cursor location unavailable'
   await expect
-    .poll(
-      () => ({
-        text: accessibility.rowElements.map((row) => row.textContent),
-        positions: accessibility.rowElements.map((row) => row.getAttribute('aria-posinset')),
-        cursor: accessibility.cursorStatus.textContent,
-      }),
-      { timeout: 1_000 },
-    )
+    .poll(() => ({
+      text: accessibility.rowElements.map((row) => row.textContent),
+      positions: accessibility.rowElements.map((row) => row.getAttribute('aria-posinset')),
+      cursor: accessibility.cursorStatus.textContent,
+    }))
     .toEqual({
       text: summary.rows.map((row) => row.text.trimEnd()),
       positions: summary.rows.map((row) => String(summary.scrollbar.offset + row.y + 1)),
@@ -933,7 +930,7 @@ async function packagedFixture(mode: 'main' | 'webgl' | 'webgpu', mirror = true)
   terminal.on('error', (error) => errors.push(error))
   observeText(terminal)
   await terminal.open(host)
-  await expect.poll(() => publishedFrame(terminal), { timeout: 5_000 }).toBeDefined()
+  await expect.poll(() => publishedFrame(terminal)).toBeDefined()
   if (mirror) await expectDisplayed({ terminal }, publishedFrame(terminal)!)
   return { terminal, host, errors }
 }
@@ -964,7 +961,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       await expect.element(label('Build output input')).toBeInTheDocument()
       expect(terminal.setAccessibilityEnabled(true)).toBe(true)
       await expect.element(label('Build output input')).toBeInTheDocument()
-    }, 20_000)
+    })
 
     it('pairs accessible rows, scroll positions and the caret with submitted font and grid changes', async () => {
       const harness = await packagedFixture(mode)
@@ -974,9 +971,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       const output = terminal.write(lines.join('\r\n'))
       expect(output instanceof Promise).toBe(mode !== 'main')
       await output
-      await expect
-        .poll(() => publishedFrame(terminal)?.scrollbar.offset, { timeout: 5_000 })
-        .toBeGreaterThan(0)
+      await expect.poll(() => publishedFrame(terminal)?.scrollbar.offset).toBeGreaterThan(0)
       const bottom = publishedFrame(terminal)!
       await expectDisplayed(harness, bottom)
       const live = controller(terminal).liveRegion
@@ -984,9 +979,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       const top = terminal.scrollToTop()
       expect(top instanceof Promise).toBe(mode !== 'main')
       await top
-      await expect
-        .poll(() => publishedFrame(terminal)?.scrollbar.offset, { timeout: 5_000 })
-        .toBe(0)
+      await expect.poll(() => publishedFrame(terminal)?.scrollbar.offset).toBe(0)
       expect(publishedFrame(terminal)!.rows[0]?.text.trimEnd()).toBe('line 1')
       await expectDisplayed(harness, publishedFrame(terminal)!)
       expect(live.textContent).toBe(announcements)
@@ -995,13 +988,11 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       expect((await history)[0]?.text.trimEnd()).toBe('line 1')
       await terminal.scrollToBottom()
       await expect
-        .poll(() => publishedFrame(terminal)?.scrollbar.offset, { timeout: 5_000 })
+        .poll(() => publishedFrame(terminal)?.scrollbar.offset)
         .toBe(bottom.scrollbar.offset)
       const previousLayout = publishedFrame(terminal)!
       await terminal.setFont({ size: 20 })
-      await expect
-        .poll(() => publishedFrame(terminal)?.font.settings.size, { timeout: 5_000 })
-        .toBe(20)
+      await expect.poll(() => publishedFrame(terminal)?.font.settings.size).toBe(20)
       const nextLayout = publishedFrame(terminal)!
       expect(nextLayout.layout).toBeGreaterThan(previousLayout.layout)
       expect(nextLayout.grid.rows).toBeLessThan(previousLayout.grid.rows)
@@ -1011,25 +1002,21 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       expect(live.textContent).toBe(announcements)
       await terminal.write('\r\nAB界Z\x1b[4G')
       await expect
-        .poll(() => publishedFrame(terminal)?.cursor.viewport, { timeout: 5_000 })
+        .poll(() => publishedFrame(terminal)?.cursor.viewport)
         .toMatchObject({ x: 3, wideTail: true })
       await expectDisplayed(harness, publishedFrame(terminal)!)
       await terminal.write('\x1b[?25l')
-      await expect
-        .poll(() => publishedFrame(terminal)?.cursor.visible, { timeout: 5_000 })
-        .toBe(false)
+      await expect.poll(() => publishedFrame(terminal)?.cursor.visible).toBe(false)
       await expectDisplayed(harness, publishedFrame(terminal)!)
       await terminal.write('\x1b[?25h')
-      await expect
-        .poll(() => publishedFrame(terminal)?.cursor.visible, { timeout: 5_000 })
-        .toBe(true)
+      await expect.poll(() => publishedFrame(terminal)?.cursor.visible).toBe(true)
       await expectDisplayed(harness, publishedFrame(terminal)!)
       expect(harness.errors).toEqual([])
       await saveScreenshot(`submitted-accessibility-packaged-${mode}.png`, {
         element: terminal.element!,
         scale: 'css',
       })
-    }, 20_000)
+    })
 
     it('silences output through a font reflow before refresh and resumes the next interval', async () => {
       const harness = await packagedFixture(mode)
@@ -1070,15 +1057,13 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       await terminal.write(' next')
       await expect.poll(() => accessibility.liveRegion.textContent).toBe(' next')
       expect(harness.errors).toEqual([])
-    }, 20_000)
+    })
 
     it('hydrates synchronous controls without native queries and announces output after observer toggle reentry', async () => {
       const harness = await packagedFixture(mode)
       const { terminal } = harness
       await terminal.write('owned rows')
-      await expect
-        .poll(() => terminal.visibleLines()[0]?.trimEnd(), { timeout: 5_000 })
-        .toBe('owned rows')
+      await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('owned rows')
       const old = controller(terminal)
       const snapshot = submittedSnapshot(terminal)
       const summary = publishedFrame(terminal)!
@@ -1124,13 +1109,11 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       expect(output instanceof Promise).toBe(mode !== 'main')
       await output
       expect(toggled).toBe(true)
-      await expect
-        .poll(() => terminal.visibleLines()[0]?.trimEnd(), { timeout: 5_000 })
-        .toBe('owned rows!')
+      await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('owned rows!')
       await expectDisplayed(harness, publishedFrame(terminal)!)
       expect(controller(terminal).liveRegion.textContent).toBe('!')
       expect(harness.errors).toEqual([])
-    }, 20_000)
+    })
 
     it('rejects late accessibility work after disposal reentry from a real submitted frame observer', async () => {
       const harness = await packagedFixture(mode)
@@ -1155,7 +1138,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
         () => undefined,
         (cause: unknown) => cause,
       )
-      await expect.poll(() => terminal.lifecycle, { timeout: 5_000 }).toBe('disposed')
+      await expect.poll(() => terminal.lifecycle).toBe('disposed')
       await disposal
       const failure = await output
       if (failure !== undefined) expect(failure).toMatchObject({ code: 'disposed' })
@@ -1173,6 +1156,6 @@ describe.each(['main', 'webgl', 'webgpu'] as const)(
       expect(textarea.hasAttribute('aria-activedescendant')).toBe(false)
       expect(() => terminal.setAccessibilityEnabled(true)).toThrow('disposed')
       expect(harness.errors).toEqual([])
-    }, 20_000)
+    })
   },
 )

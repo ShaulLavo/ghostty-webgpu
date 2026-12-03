@@ -228,7 +228,6 @@ it.each(['webgl2', 'webgpu'] as const)(
     await expectPainted(native)
     expect(native.renderer.metrics.zigFrames).toBeGreaterThan(zigFrames)
   },
-  30_000,
 )
 
 it.each(['webgl2', 'webgpu'] as const)(
@@ -347,7 +346,6 @@ it.each(['webgl2', 'webgpu'] as const)(
     await expectPainted(native)
     expectExactPixels(await native.renderer.capturePixels(), recovered)
   },
-  30_000,
 )
 
 it.each(['webgl2', 'webgpu'] as const)(
