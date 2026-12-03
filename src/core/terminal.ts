@@ -15,6 +15,7 @@ import {
   assertGhosttyResult,
   createGhosttyError,
   reentrantSnapshotError,
+  reentrantWriteError,
   SerializeStateDeferredError,
 } from './error.js'
 import { readTerminalLines, readTerminalLogicalLine } from './grid-text.js'
@@ -286,6 +287,7 @@ export class GhosttyTerminal {
   // Entries that feed native code or run callbacks: write, resize, reset, mode changes. Upstream
   // updates the tracked continuation only once a feed returns, so a snapshot defers while busy.
   private busyDepth = 0
+  private parsing = false
   private readonly writeInput = (pointer: number, length: number): void => {
     this.feed(() =>
       this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length),
@@ -374,17 +376,22 @@ export class GhosttyTerminal {
     }
   }
 
-  // Every native parse runs here. A callback that throws stops the parse mid-sequence before the
+  // Every native parse runs here, one at a time: a parse started from one of its own callbacks
+  // would leave the outer parse mid-sequence. A callback that throws stops the parse before the
   // continuation tracker updates, so the sequence is aborted natively and the parser is at ground.
   private feed<T>(parse: () => T): T {
-    return this.guarded(() => {
-      try {
-        return parse()
-      } catch (cause) {
-        this.resources.bridgeFunctions.bridge_abort_sequence(this.handleValue)
-        throw cause
-      }
-    })
+    if (this.parsing) throw reentrantWriteError()
+    this.parsing = true
+    this.busyDepth += 1
+    try {
+      return parse()
+    } catch (cause) {
+      this.resources.bridgeFunctions.bridge_abort_sequence(this.handleValue)
+      throw cause
+    } finally {
+      this.busyDepth -= 1
+      this.parsing = false
+    }
   }
 
   // A restored parser would rebuild the OSC before the view subscribes, losing its observation.

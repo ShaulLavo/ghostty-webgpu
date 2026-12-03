@@ -85,6 +85,11 @@ name, such as `columns` or a session `theme`, override them.
 
 - A callback that throws during a write ends the write there and aborts the escape sequence it was
   in, as CAN does, so the next write starts between sequences and a snapshot can cut right away.
+- A callback can't write into its own terminal while that terminal's write is still parsing:
+  `write()`, `writeThroughGround()` and `clear()` throw a `GhosttyError` with operation
+  `'terminal.reentry'`. Queue the write, for example with `queueMicrotask`, until the outer write
+  returns. Writing into a different terminal is fine. `TerminalSession` already refuses every
+  operation during its writes and delivers its events after them.
 
 - Not carried: the selection, the viewport scroll position, and the history behind
   `workingDirectoryAt()`, which answers only the current directory after a restore.

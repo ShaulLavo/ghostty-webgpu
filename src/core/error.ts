@@ -48,6 +48,14 @@ export function reentrantSnapshotError(): SerializeStateDeferredError {
   )
 }
 
+/** A write into a terminal from a callback its own in-progress parse fired. */
+export function reentrantWriteError(): GhosttyError {
+  return createGhosttyError(
+    'terminal.reentry',
+    'A terminal cannot be written from a callback of its own write; queue the write until that write returns',
+  )
+}
+
 export function assertGhosttyResult(operation: string, result: number): void {
   if (result === GhosttyResult.Success) return
   const name = resultNames[result] ?? 'unknown result'

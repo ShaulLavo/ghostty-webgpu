@@ -532,6 +532,46 @@ describe('serializeState deferrals', () => {
     },
   )
 
+  it('refuses a DCS a bell callback writes into its own terminal before throwing', async () => {
+    const native = await ensureRuntime()
+    const replies: string[] = []
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          terminal.write('\u001bP$qm')
+          throw new Error('bell handler')
+        },
+        writePty: (bytes) => {
+          replies.push(decoder.decode(bytes))
+          throw new Error('reply failed')
+        },
+      },
+      serializable: true,
+    })
+    expect(() => terminal.write('\u0007')).toThrow(/callback of its own write/)
+    expect(replies).toEqual([])
+    const restored = await probed({ state: terminal.serializeState() })
+    for (const probe of [terminal, restored.terminal]) {
+      probe.write('kept')
+      expect(probe.readLines(0, 1)[0]?.text).toBe('kept')
+    }
+  })
+
+  it('refuses half a UTF-8 character a bell callback writes into its own terminal', async () => {
+    const native = await ensureRuntime()
+    const terminal = native.createTerminal({
+      effects: {
+        bell: () => {
+          terminal.write(Uint8Array.of(0xe6))
+          throw new Error('bell handler')
+        },
+      },
+    })
+    expect(() => terminal.write('\u0007')).toThrow(/callback of its own write/)
+    terminal.write('日')
+    expect(terminal.readLines(0, 1)[0]?.text).toBe('日')
+  })
+
   it('never replays a stale UTF-8 prefix in clear() after a callback interrupted a write', async () => {
     const native = await ensureRuntime()
     const terminal = native.createTerminal({ effects: { bell: failingEffect } })

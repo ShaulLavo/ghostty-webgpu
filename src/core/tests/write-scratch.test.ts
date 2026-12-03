@@ -69,10 +69,11 @@ it('falls back to allocation for input larger than the scratch region', async ()
   expect(screenText(terminal)).toEqual(['é'.repeat(16), 'tail'])
 })
 
-it('gives reentrant writes from native callbacks their own buffer', async () => {
+it('gives writes from native callbacks into another terminal their own buffer', async () => {
   runtime = await GhosttyRuntime.create()
   const replies: number[] = []
   let nested = true
+  const other = runtime.createTerminal({ columns: 20, rows: 2 })
   const terminal = runtime.createTerminal({
     columns: 20,
     rows: 2,
@@ -83,13 +84,14 @@ it('gives reentrant writes from native callbacks their own buffer', async () => 
         nested = false
         // The outer input still occupies the scratch region at this point.
         expect(terminal.scrollbar.total).toBeGreaterThan(0)
-        terminal.write('inner-')
+        other.write('inner-')
       },
     },
   })
   terminal.write('\x1b[cafter')
   expect(replies.length).toBeGreaterThan(0)
-  expect(screenText(terminal)[0]).toBe('inner-after')
+  expect(screenText(terminal)[0]).toBe('after')
+  expect(screenText(other)[0]).toBe('inner-')
   terminal.write('\r\nagain')
   expect(screenText(terminal)[1]).toBe('again')
 })
