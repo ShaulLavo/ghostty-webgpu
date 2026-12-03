@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { realpathSync, readdirSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { existsSync, realpathSync, readdirSync } from 'node:fs'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sourceInventory } from '../fixtures/ios-browser/source-inventory.ts'
 import { test, vi } from 'vitest'
@@ -57,15 +57,12 @@ test('the launcher wrapper rejects changed bytes read from the selected source f
 })
 
 test('every test-owned file a stage original reaches is pinned, and every pin is reached', async () => {
-  const reached = new Set<string>()
-  for (const stage of Object.keys(nativeSourceHashes)) {
+  const entries = Object.keys(nativeSourceHashes).map((stage) => {
     assert(isNativeStage(stage))
-    for (const helper of await nativePinnedImports(nativeStage(stage).file)) {
-      assert(Object.hasOwn(nativeHelperHashes, helper), `${stage} reaches unpinned ${helper}`)
-      reached.add(helper)
-    }
-  }
-  assert.deepEqual(Array.from(reached).sort(), Object.keys(nativeHelperHashes).sort())
+    return nativeStage(stage).file
+  })
+  const reached = await nativePinnedImports(entries)
+  assert.deepEqual(reached, Object.keys(nativeHelperHashes).sort())
 })
 
 test('a changed cancellation assertion inside the shared helper rejects both write-queue stages', async () => {
@@ -85,63 +82,133 @@ test('a changed cancellation assertion inside the shared helper rejects both wri
   await verifyNativeSource('worker-write-queue')
 })
 
-const gutted = 'export async function expectCancelled() {}\n'
-const unpinnedHelperCases = [
+interface ProbeCase {
+  readonly name: string
+  /** Repository-relative files to create; `P` is replaced by a per-case directory name. */
+  readonly files: Readonly<Record<string, string>>
+  readonly helper: string
+}
+
+const helperSource = 'export const probe = 1\n'
+const unpinnedHelperCases: readonly ProbeCase[] = [
   {
     name: 'a relative src tests/ helper',
-    importLine: "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
-    helper: 'src/tests/write-queue-assertions.js',
-    files: {},
+    files: { 'src/P/entry.ts': "import { probe } from '../tests/P/helper.js'\nexport { probe }\n" },
+    helper: 'src/tests/P/helper.ts',
   },
   {
     name: 'a Vite root-relative dynamic import',
-    importLine: "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
-    helper: 'src/tests/write-queue-assertions.js',
-    files: {},
+    files: { 'src/P/entry.ts': "export const load = () => import('/src/tests/P/helper.ts')\n" },
+    helper: 'src/tests/P/helper.ts',
   },
   {
     name: 'a scripts/fixtures helper',
-    importLine:
-      "import { expectCancelled } from '../../../scripts/fixtures/ios-browser/write-queue-assertions.js'",
-    helper: 'scripts/fixtures/ios-browser/write-queue-assertions.js',
-    files: {},
+    files: { 'src/P/entry.ts': "import '../../scripts/fixtures/P/helper.ts'\n" },
+    helper: 'scripts/fixtures/P/helper.ts',
   },
   {
     name: 'a workspace package tests/ helper',
-    importLine:
-      "import { expectCancelled } from '../../../packages/shaders/src/tests/write-queue-assertions.js'",
-    helper: 'packages/shaders/src/tests/write-queue-assertions.js',
-    files: {},
+    files: { 'src/P/entry.ts': "import '../../packages/shaders/src/tests/P/helper.ts'\n" },
+    helper: 'packages/shaders/src/tests/P/helper.ts',
   },
   {
     name: 'a tests/ helper reached only through production src',
-    importLine: "import { expectCancelled } from '../write-queue-bridge.js'",
-    helper: 'src/dom/tests/write-queue-assertions.js',
     files: {
-      'src/dom/write-queue-bridge.js':
-        "export { expectCancelled } from './tests/write-queue-assertions.js'\n",
+      'src/P/entry.ts': "export { probe } from './bridge.js'\n",
+      'src/P/bridge.ts': "export { probe } from '../tests/P/helper.js'\n",
     },
+    helper: 'src/tests/P/helper.ts',
   },
   {
     name: 'a built dist tests/ helper',
-    importLine: "import { expectCancelled } from '../../../dist/tests/write-queue-assertions.js'",
-    helper: 'dist/tests/write-queue-assertions.js',
-    files: {},
+    files: { 'src/P/entry.ts': "import '../../dist/tests/P/helper.js'\n" },
+    helper: 'dist/tests/P/helper.js',
   },
-] as const
+  {
+    name: 'an extensionless directory index re-exporting a helper',
+    files: {
+      'src/P/entry.ts': "export { probe } from './lib'\n",
+      'src/P/lib/index.ts': "export { probe } from '../../tests/P/helper'\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  },
+  {
+    name: 'a #imports alias',
+    files: {
+      'src/P/package.json': '{ "type": "module", "imports": { "#helper": "./tests/helper.ts" } }\n',
+      'src/P/entry.ts': "export { probe } from '#helper'\n",
+    },
+    helper: 'src/P/tests/helper.ts',
+  },
+  {
+    name: 'a wildcard export subpath of a linked package',
+    files: {
+      'src/P/lib/package.json':
+        '{ "name": "pin-probe", "type": "module", "exports": { "./helpers/*": "./tests/*.ts" } }\n',
+      'src/P/entry.ts': "export { probe } from 'pin-probe/helpers/helper'\n",
+    },
+    helper: 'src/P/lib/tests/helper.ts',
+  },
+  {
+    name: 'an import.meta.glob match',
+    files: { 'src/P/entry.ts': "export const helpers = import.meta.glob('../tests/P/*.ts')\n" },
+    helper: 'src/tests/P/helper.ts',
+  },
+]
 
-test.each(unpinnedHelperCases)('$name fails the helper check as not pinned', async (row) => {
-  const entry = nativeStage('write-queue').file
-  const original = await readFile(entry, 'utf8')
-  const files = new Map<string, string>([[entry, `${original}\n${row.importLine}\n`]])
-  const sources = Object.entries<string>(row.files).concat([[row.helper, gutted]])
-  for (const [path, source] of sources) files.set(join(root, path), source)
-  await withReplacedFiles(files, async () => {
-    await assert.rejects(verifyNativeHelpers(entry), {
-      message: `Native manifest helper is not pinned: ${row.helper}`,
+// Writes real files so Vite resolves them; the topmost directory each file needed is removed afterwards.
+async function withProbe(row: ProbeCase, index: number, run: (entry: string) => Promise<void>) {
+  const probe = (text: string) => text.replaceAll('/P/', `/pin-probe-${process.pid}-${index}/`)
+  const name = (path: string) => join(root, probe(path))
+  const files = Object.entries(row.files).concat([[row.helper, helperSource]])
+  if (row.files['src/P/lib/package.json']) files.push(['src/P/node_modules/pin-probe', ''])
+  const created = new Set<string>()
+  try {
+    for (const [path, source] of files) {
+      const file = name(path)
+      const missing = missingRoot(file)
+      if (missing) created.add(missing)
+      await mkdir(dirname(file), { recursive: true })
+      if (path.endsWith('/node_modules/pin-probe')) await symlink('../lib', file)
+      else await writeFile(file, probe(source))
+    }
+    await run(name('src/P/entry.ts'))
+  } finally {
+    for (const path of created) await rm(path, { force: true, recursive: true })
+  }
+}
+
+/** The highest ancestor directory of `file` that does not exist yet. */
+function missingRoot(file: string): string | undefined {
+  let missing: string | undefined
+  for (let dir = dirname(file); !existsSync(dir); dir = dirname(dir)) missing = dir
+  return missing
+}
+
+test.each(unpinnedHelperCases.map((row, index) => ({ ...row, index })))(
+  '$name fails the helper check as not pinned',
+  async ({ index, ...row }) => {
+    await withProbe(row, index, async (entry) => {
+      const helper = row.helper.replace('/P/', `/pin-probe-${process.pid}-${index}/`)
+      await assert.rejects(verifyNativeHelpers(entry), {
+        message: `Native manifest helper is not pinned: ${helper}`,
+      })
     })
+  },
+)
+
+test('an unresolved import fails the helper check', async () => {
+  const row = {
+    name: 'unresolved',
+    files: { 'src/P/entry.ts': "import './missing.js'\n" },
+    helper: 'src/tests/P/helper.ts',
+  }
+  await withProbe(row, unpinnedHelperCases.length, async (entry) => {
+    await assert.rejects(
+      verifyNativeHelpers(entry),
+      /Cannot resolve native manifest imports from src\/pin-probe-/,
+    )
   })
-  await verifyNativeHelpers(entry)
 })
 
 test('the published test-tool dependency stays dev-only, locked, and singly resolved', async () => {

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseSync } from 'oxc-parser'
+import { createServer, isCSSRequest, type DevEnvironment } from 'vite'
 import type { NativeStage } from './ios-browser-options.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 
@@ -75,6 +75,14 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     'ebd8d484aa2c88f45548f766ec46a61105b617fafb5bb2de1b35e9f4379cfbdd',
   'src/dom/tests/displayed-session.ts':
     '836e13354f44dce53a7979d913881f7a836293c19d9305092bf96038a4ce927f',
+  'src/dom/tests/fixtures/font-resource/README.md':
+    'a3c555703d0f4d650e35d0e3b8fa1bab4e6d65e1c6df6cc12c5191067c3f7d11',
+  'src/dom/tests/fixtures/font-resource/before.woff2':
+    'f61cf99b0f36cb22cb533235993c3af50f0037eac413407647743e040517606e',
+  'src/dom/tests/fixtures/font-resource/changed-metrics.woff2':
+    '39a9f6ef45705e1ff88b8fde68e01122efc2c5ed65d9e74738032fbc0f27b438',
+  'src/dom/tests/fixtures/font-resource/replacement.woff2':
+    '2dd0680725446a94aa181d59cfa4736ae3ef059dbec443982346429001a65614',
   'src/render/canvas/tests/font.ts':
     '43c4012cf46a6972b204b6c51ba898ac5aa8c7a99e948049132a968f82b20e63',
   'src/render/canvas/tests/full-repaint.ts':
@@ -83,6 +91,8 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     '450bae25105f15a9caa06bbee98af1bf74becc2aa85657923eca69583392ee35',
   'src/render/canvas/tests/reference-target.ts':
     'ecfcd809a1847529d3d2669d5c0f35f17fc066d5aaa2dfff54883ed333634f98',
+  'src/render/canvas/tests/zwj-emoji.ttf':
+    '0351d72344b62795cfe1410e2166f396f3a69846d23c81de0c60b79d511cce56',
   'src/render/pixels/tests/reference-stamp-cache.ts':
     'e96e50e7dce7a4f77b6bef4ece842223af9ab0335566822421ae8a2d04e5a7e3',
   'src/render/pixels/tests/stamp-storage.ts':
@@ -115,8 +125,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
 }
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const parsedExtensions = /\.(?:[cm]?[jt]sx?)$/
-const parsed = new Map<string, { source: string; imports: string[] }>()
+const browserConfig = join(root, 'vitest.browser.config.ts')
 
 /** Test-owned anywhere in the repository and its workspace packages, built `dist/` included. */
 function isTestOwned(path: string): boolean {
@@ -128,122 +137,84 @@ function isTestOwned(path: string): boolean {
 }
 
 /**
- * Test-owned files reachable from `entry`. The walk follows every local file, production code
- * included, and stops only at installed dependencies and built-ins; only test-owned files are pinned.
+ * Test-owned repository files the `entries` reach in Vite's dev module graph, built from the
+ * browser-test config, so resolution, `exports`, `#imports`, `import.meta.glob` and
+ * `new URL(..., import.meta.url)` assets match what the browser tests load. The walk follows every
+ * module outside `node_modules`, production code included; only test-owned files are pinned.
+ * Any import Vite fails to resolve fails the walk. Non-literal dynamic imports and missing
+ * `new URL` assets stay runtime concerns, as they are for Vite.
  * Threat model: the pin guards checked-in test helpers against accidental drift. Hand-placed files
  * in gitignored build output are out of scope.
  */
-export async function nativePinnedImports(entry: string): Promise<string[]> {
-  const seen = new Set([relative(root, entry)])
-  const pending = [entry]
-  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
-    for (const path of await moduleImports(file)) {
-      if (seen.has(path) || /^\.\.\/|(?:^|\/)node_modules\//.test(path)) continue
-      seen.add(path)
-      pending.push(root + path)
+export async function nativePinnedImports(entries: readonly string[]): Promise<string[]> {
+  const cacheDir = await mkdtemp(join(tmpdir(), 'ghostty-native-graph-'))
+  const server = await createServer({
+    appType: 'custom',
+    cacheDir,
+    configFile: browserConfig,
+    logLevel: 'silent',
+    optimizeDeps: { include: [], noDiscovery: true },
+    root,
+    server: {
+      hmr: false,
+      middlewareMode: true,
+      preTransformRequests: false,
+      watch: null,
+      ws: false,
+    },
+  })
+  try {
+    const reached = new Set<string>()
+    for (const entry of entries) {
+      const path = relative(root, entry)
+      for (const file of await reachedFiles(server.environments.client, path)) reached.add(file)
+    }
+    return Array.from(reached).filter(isTestOwned).sort()
+  } finally {
+    await server.close()
+    await rm(cacheDir, { force: true, recursive: true })
+  }
+}
+
+// Files reachable from `path`, excluding it. Dependencies Vite serves as raw bytes are leaves.
+async function reachedFiles(environment: DevEnvironment, path: string): Promise<Set<string>> {
+  const files = new Set<string>()
+  const visited = new Set<string>()
+  const pending = ['/' + path]
+  for (let url = pending.pop(); url !== undefined; url = pending.pop()) {
+    if (visited.has(url)) continue
+    visited.add(url)
+    for (const module of await importedModules(environment, path, url)) {
+      const file = module.file && relative(root, module.file)
+      if (file?.startsWith('../') || file?.includes('node_modules/')) continue
+      if (file && file !== path) files.add(file)
+      if (servedAsModule(module.url)) pending.push(module.url)
     }
   }
-  seen.delete(relative(root, entry))
-  return Array.from(seen).filter(isTestOwned).sort()
+  return files
 }
 
-async function moduleImports(file: string): Promise<string[]> {
-  if (!parsedExtensions.test(file)) return []
-  const source = await readSource(file)
-  if (source === undefined) return []
-  const cached = parsed.get(file)
-  if (cached?.source === source) return cached.imports
-  const imports = parseImports(file, source)
-  parsed.set(file, { source, imports })
-  return imports
-}
-
-// An unbuilt production file is a leaf; a missing test-owned file still fails its pin check.
-async function readSource(file: string): Promise<string | undefined> {
+async function importedModules(environment: DevEnvironment, entry: string, url: string) {
   try {
-    return await readFile(file, 'utf8')
+    await environment.transformRequest(url)
   } catch (cause) {
-    if (isTestOwned(relative(root, file))) throw cause
-    return undefined
+    const message = cause instanceof Error ? cause.message : String(cause)
+    throw new Error(`Cannot resolve native manifest imports from ${entry}: ${message}`, { cause })
   }
+  const module = await environment.moduleGraph.getModuleByUrl(url)
+  if (!module) throw new Error(`Cannot resolve native manifest imports from ${entry}: ${url}`)
+  return module.importedModules
 }
 
-function parseImports(file: string, source: string): string[] {
-  const { errors, module } = parseSync(file, source)
-  if (errors.length) throw new Error(`Cannot parse native manifest source: ${file}`)
-  const specifiers = module.staticImports
-    .map((entry) => entry.moduleRequest.value)
-    .concat(
-      module.staticExports.flatMap(({ entries }) =>
-        entries.flatMap((entry) => (entry.moduleRequest ? [entry.moduleRequest.value] : [])),
-      ),
-      module.dynamicImports.flatMap(({ moduleRequest }) =>
-        literalSpecifier(source.slice(moduleRequest.start, moduleRequest.end)),
-      ),
-    )
-  return specifiers.flatMap((specifier) => localPaths(file, specifier))
-}
-
-function literalSpecifier(expression: string): string[] {
-  const literal = /^(['"`])([^'"`$]*)\1$/.exec(expression.trim())
-  return literal ? [literal[2]!] : []
-}
-
-// Relative, Vite root-relative and workspace-package specifiers name repository files.
-function localPaths(file: string, specifier: string): string[] {
-  const bare = specifier.replace(/\?.*$/, '')
-  if (bare.startsWith('/')) return [repositoryPath(join(root, bare))]
-  if (bare.startsWith('.')) return [repositoryPath(join(dirname(file), bare))]
-  return workspaceTargets(bare).map((target) => repositoryPath(target))
-}
-
-// Specifiers keep their `.js` spelling unless only the TypeScript source exists.
-function repositoryPath(absolute: string): string {
-  const source = absolute.slice(0, -3) + '.ts'
-  const typed = absolute.endsWith('.js') && !existsSync(absolute) && existsSync(source)
-  return relative(root, typed ? source : absolute)
-}
-
-const workspaces = workspacePackages()
-
-function workspacePackages(): Map<string, string> {
-  const manifest = readManifest(root)
-  const packages = new Map([[manifest.name, root]])
-  for (const pattern of manifest.workspaces.packages) {
-    const directories = pattern.endsWith('/*')
-      ? readdirSync(join(root, pattern.slice(0, -2)), { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => join(root, pattern.slice(0, -2), entry.name))
-      : [join(root, pattern)]
-    for (const directory of directories) packages.set(readManifest(directory).name, directory + '/')
-  }
-  return packages
-}
-
-function readManifest(directory: string) {
-  return JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as {
-    name: string
-    exports?: Record<string, unknown>
-    workspaces: { packages: string[] }
-  }
-}
-
-// Every non-type export condition of a workspace subpath; other bare specifiers are dependencies.
-function workspaceTargets(specifier: string): string[] {
-  const name = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/')
-  const directory = workspaces.get(name)
-  if (!directory) return []
-  const subpath = '.' + specifier.slice(name.length)
-  const targets = exportTargets(readManifest(directory).exports?.[subpath])
-  if (!targets.length) throw new Error(`Cannot resolve workspace import: ${specifier}`)
-  return targets.map((target) => join(directory, target))
-}
-
-function exportTargets(entry: unknown): string[] {
-  if (typeof entry === 'string') return [entry]
-  if (!entry || typeof entry !== 'object') return []
-  return Object.entries(entry).flatMap(([condition, target]) =>
-    condition.startsWith('types') ? [] : exportTargets(target),
+// Mirrors the dev server's transform gate: script, style and `?import` requests run through
+// plugins; everything else (wasm, fonts, images) is served as raw bytes.
+function servedAsModule(url: string): boolean {
+  const path = url.replace(/[?#].*$/, '')
+  return (
+    isCSSRequest(url) ||
+    /[?&]import(?:[=&]|$)/.test(url) ||
+    /\.(?:[jt]sx?|m[jt]s|vue|marko|svelte|astro|imba|mdx)$/.test(path) ||
+    !/\.[^/]*$/.test(path)
   )
 }
 
@@ -261,7 +232,7 @@ export function verifyNativeHelperBytes(helper: string, bytes: string | Uint8Arr
 
 /** Checks every test-owned file `entry` reaches against its pin. */
 export async function verifyNativeHelpers(entry: string): Promise<void> {
-  for (const helper of await nativePinnedImports(entry))
+  for (const helper of await nativePinnedImports([entry]))
     verifyNativeHelperBytes(helper, await readFile(root + helper))
 }
 
