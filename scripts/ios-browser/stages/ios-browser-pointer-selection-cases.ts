@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import type { ExpectedCase } from 'waffle/testing/page-runner/framework'
+import type { ExpectedCase } from '@waffle-os/runtime/testing/page-runner/framework'
 
 export const pointerSelectionFile = fileURLToPath(
   new URL('../../../src/dom/tests/pointer-selection.browser.test.ts', import.meta.url),

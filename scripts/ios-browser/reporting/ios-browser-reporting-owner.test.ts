@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import type { FrameworkResult } from 'waffle/testing/page-runner/framework'
+import type { FrameworkResult } from '@waffle-os/runtime/testing/page-runner/framework'
 import { ReportingNodeOwner } from './ios-browser-reporting-owner.ts'
 
 test('plain Node imports the native source graph and selects every complete fixture', () => {

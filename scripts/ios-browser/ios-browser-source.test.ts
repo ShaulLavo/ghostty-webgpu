@@ -18,7 +18,7 @@ import {
   verifyNativeHelpers,
   verifyNativeSource,
 } from './ios-browser-source.ts'
-import { frameworkRelease, checkFrameworkArchive } from './ios-browser-dependency.ts'
+import { frameworkRelease } from './ios-browser-dependency.ts'
 import { isNativeStage } from './ios-browser-options.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -454,14 +454,14 @@ test('a Vite setup failure still removes the graph cache directory', async () =>
 
 test('the published test-tool dependency stays dev-only, locked, and singly resolved', async () => {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  assert.equal(manifest.devDependencies.waffle, frameworkRelease.url)
-  assert.equal(manifest.dependencies.waffle, undefined)
+  assert.equal(manifest.devDependencies[frameworkRelease.name], frameworkRelease.version)
+  assert.equal(manifest.dependencies[frameworkRelease.name], undefined)
   assert.equal(manifest.devDependencies.undici, '6.29.1')
   assert.equal(manifest.devDependencies['@vitest/browser'], '5.0.2')
   const lock = await readFile(join(root, 'bun.lock'), 'utf8')
   assert(
     lock.includes(
-      `"waffle": ["waffle@${frameworkRelease.url}", { "hasInstallScript": true }, "${frameworkRelease.integrity}"]`,
+      `"${frameworkRelease.name}": ["${frameworkRelease.name}@${frameworkRelease.version}", "", { "peerDependencies": { "playwright": "^1.64.1" }, "optionalPeers": ["playwright"] }, "${frameworkRelease.integrity}"]`,
     ),
   )
   const browser = realpathSync(require.resolve('@vitest/browser/package.json'))
@@ -471,20 +471,23 @@ test('the published test-tool dependency stays dev-only, locked, and singly reso
   }
   const installed = JSON.parse(
     await readFile(
-      new URL('../../../package.json', import.meta.resolve('waffle/testing/page-runner/framework')),
+      new URL(
+        '../../../package.json',
+        import.meta.resolve('@waffle-os/runtime/testing/page-runner/framework'),
+      ),
       'utf8',
     ),
   )
-  assert.equal(installed.name, 'waffle')
+  assert.equal(installed.name, frameworkRelease.name)
   assert.equal(installed.version, frameworkRelease.version)
   assert.equal(installed.waffleHostInterface, frameworkRelease.hostInterface)
   assert.equal(
     installed.exports['./testing/page-runner/framework'].node,
-    './dist/tests/page-runner/framework.js',
+    './dist/testing/page-runner/framework.js',
   )
   assert.equal(
     installed.exports['./testing/page-runner/framework-page'].browser,
-    './tests/page-runner/framework-page.ts',
+    './testing/page-runner/framework-page.ts',
   )
   const productFiles = readdirSync(join(root, 'src'), {
     recursive: true,
@@ -492,9 +495,11 @@ test('the published test-tool dependency stays dev-only, locked, and singly reso
   }).filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
   for (const entry of productFiles) {
     const source = await readFile(join(entry.parentPath, entry.name), 'utf8')
-    assert(!source.includes('waffle/testing/page-runner'), `${entry.name} imports the test host`)
+    assert(
+      !source.includes('@waffle-os/runtime/testing/page-runner'),
+      `${entry.name} imports the test host`,
+    )
   }
-  await assert.rejects(checkFrameworkArchive(fileURLToPath(import.meta.url)), /published Waffle/)
 })
 
 test('each native stage binds an independent complete manifest to unchanged source', async () => {

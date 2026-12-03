@@ -3,7 +3,7 @@ import {
   getFrameworkObservation,
   getFrameworkTraceDocument,
   type FrameworkObservation,
-} from 'waffle/testing/page-runner/framework-page'
+} from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { errorJson, frameworkTasks, frameworkUpdates, taskUpdate } from '../ios-browser-records.ts'
 
 function observe(

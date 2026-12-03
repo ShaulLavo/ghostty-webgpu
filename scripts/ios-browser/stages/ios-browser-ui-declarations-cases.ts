@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import type { ExpectedCase } from 'waffle/testing/page-runner/framework'
+import type { ExpectedCase } from '@waffle-os/runtime/testing/page-runner/framework'
 
 export const uiDeclarationsFile = fileURLToPath(
   new URL('../../../src/dom/tests/ui-declarations.browser.test.ts', import.meta.url),

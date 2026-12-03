@@ -19,7 +19,7 @@ import {
   createFrameworkControl,
   type FrameworkHost,
   type FrameworkResult,
-} from 'waffle/testing/page-runner/framework'
+} from '@waffle-os/runtime/testing/page-runner/framework'
 import { AttachedGhosttyProvider, ghosttyFrameworkPlugin } from '../ios-browser.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { runFrameworkNode } from '../ios-browser-node.ts'

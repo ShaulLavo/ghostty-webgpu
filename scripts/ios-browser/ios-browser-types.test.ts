@@ -59,7 +59,7 @@ test('authoritative native command augmentation coexists with desktop insertText
       `
 import type { BrowserCommandContext, TestProject } from 'vitest/node'
 import type { BrowserCommands } from 'vitest/internal/browser'
-import type { FrameworkHost } from 'waffle/testing/page-runner/framework'
+import type { FrameworkHost } from '@waffle-os/runtime/testing/page-runner/framework'
 type NotAny<T> = 0 extends 1 & T ? false : true
 const callbackTyped: NotAny<BrowserCommands['__vitest_takeScreenshot']> = true
 const registrarTyped: NotAny<NonNullable<TestProject['browser']>['registerCommand']> = true

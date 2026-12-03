@@ -7,7 +7,7 @@ import type {
   TestProject,
 } from 'vitest/node'
 import type { Plugin } from 'vite'
-import type { FrameworkHost } from 'waffle/testing/page-runner/framework'
+import type { FrameworkHost } from '@waffle-os/runtime/testing/page-runner/framework'
 import { fileURLToPath } from 'node:url'
 import type { ScreenshotOptions } from '@vitest/browser/context'
 import type { Buffer } from 'node:buffer'
@@ -145,7 +145,7 @@ function sameDescriptor(
 function nativeSessionCheck(
   current: () => WebdriverIO.Browser | null,
   attached: WebdriverIO.Browser,
-  connection: import('waffle/testing/page-runner/framework').AttachedConnection,
+  connection: import('@waffle-os/runtime/testing/page-runner/framework').AttachedConnection,
 ): () => void {
   const sessionId = connection.sessionId
   const capabilities = attached.capabilities
@@ -337,7 +337,9 @@ export function ghosttyFrameworkPlugin(
     name: 'ghostty-framework-observation',
     enforce: 'pre',
     config() {
-      return { optimizeDeps: { include: ['waffle/testing/page-runner/framework-page'] } }
+      return {
+        optimizeDeps: { include: ['@waffle-os/runtime/testing/page-runner/framework-page'] },
+      }
     },
     configureServer(server) {
       if (Reflect.has(globalThis, documentHook)) throw new Error('Duplicate Ghostty framework host')

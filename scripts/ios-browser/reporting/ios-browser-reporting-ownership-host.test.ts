@@ -5,7 +5,7 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request } from 'undici'
-import { createFrameworkControl } from 'waffle/testing/page-runner/framework'
+import { createFrameworkControl } from '@waffle-os/runtime/testing/page-runner/framework'
 import { ReportingNodeOwner } from './ios-browser-reporting-owner.ts'
 
 test('real public host returns its original deadline and raw result before outer dispatcher close', async () => {
@@ -96,7 +96,8 @@ test('actual dispatcher serves loopback DELETE until the host boundary and physi
       'actual loopback DELETE, not native',
     )
     await deletion
-    const { createFrameworkControl: create } = await import('waffle/testing/page-runner/framework')
+    const { createFrameworkControl: create } =
+      await import('@waffle-os/runtime/testing/page-runner/framework')
     const root = await mkdtemp(join(tmpdir(), 'ghostty-trace-delete-'))
     try {
       const host = create(

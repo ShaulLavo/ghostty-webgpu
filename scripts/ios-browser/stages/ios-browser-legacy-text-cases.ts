@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import type { ExpectedCase } from 'waffle/testing/page-runner/framework'
+import type { ExpectedCase } from '@waffle-os/runtime/testing/page-runner/framework'
 
 export const legacyTextFile = fileURLToPath(
   new URL('../../../bench/comparison-legacy-text.browser.test.ts', import.meta.url),

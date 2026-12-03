@@ -1,5 +1,5 @@
 import type { Reporter, TestModule } from 'vitest/node'
-import type { Json, VitestEnd } from 'waffle/testing/page-runner/framework'
+import type { Json, VitestEnd } from '@waffle-os/runtime/testing/page-runner/framework'
 import { errorJson } from '../ios-browser-records.ts'
 
 function moduleErrors(module: TestModule): Json[] {
