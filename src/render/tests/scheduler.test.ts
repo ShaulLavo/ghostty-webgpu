@@ -1,53 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  RenderScheduler,
-  type RenderFrameState,
-  type RenderSchedulerClock,
-} from '../shared/scheduler.js'
-
-class FakeClock implements RenderSchedulerClock {
-  private nextHandle = 1
-  readonly frames = new Map<number, () => void>()
-  readonly timers = new Map<number, () => void>()
-
-  cancelFrame(handle: number): void {
-    this.frames.delete(handle)
-  }
-
-  clearTimer(handle: number): void {
-    this.timers.delete(handle)
-  }
-
-  requestFrame(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.frames.set(handle, callback)
-    return handle
-  }
-
-  setTimer(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.timers.set(handle, callback)
-    return handle
-  }
-
-  takeFrame(): () => void {
-    return this.take(this.frames, 'frame')
-  }
-
-  takeTimer(): () => void {
-    return this.take(this.timers, 'timer')
-  }
-
-  private take(callbacks: Map<number, () => void>, kind: string): () => void {
-    const entry = callbacks.entries().next().value
-    if (!entry) throw new Error(`No pending ${kind}`)
-    const [handle, callback] = entry
-    callbacks.delete(handle)
-    return callback
-  }
-}
+import { RenderScheduler, type RenderFrameState } from '../shared/scheduler.js'
+import { FakeClock } from './fake-clock.js'
 
 function createScheduler(clock: FakeClock, frames: RenderFrameState[]): RenderScheduler {
   return new RenderScheduler({

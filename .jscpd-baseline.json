@@ -2,32 +2,14 @@
   "version": 1,
   "fingerprints": {
     "0a67f82b049c029e": 1,
-    "14761311142b3be5": 1,
-    "3ace3ec3d026a1a8": 1,
     "51a2d68228699922": 1,
     "642c4e62f8cfc398": 1,
-    "67784eaa01f96bae": 1,
-    "68c1ed299486a23d": 1,
-    "7859c4de7bdfb00c": 1,
-    "80ee1d98efefac04": 1,
-    "ba6786c45979cf8b": 1,
-    "c182dcd675eed322": 1,
-    "e54a7f7a05af68ba": 1,
-    "ef88ceda71d567fa": 1
+    "ba6786c45979cf8b": 1
   },
   "reasons": {
     "0a67f82b049c029e": "Intentionally independent oracles: src/dom/tests/readline-native.test.ts and src/term/tests/measurement.test.ts each spell out the native mode-2027-off unit split for the same string so neither layer's test trusts the other's table",
-    "14761311142b3be5": "Renderer helper copied by src/render/tests/shared-atlas.browser.test.ts is the byte-pinned original of the shared-atlas native iOS stage (scripts/ios-browser/ios-browser-source.ts hash plus line-keyed case identities); the pinned copy cannot import a shared module without re-qualifying that stage on device (src/render/tests/renderer.browser.test.ts:268-308)",
-    "3ace3ec3d026a1a8": "Same FakeClock as the pinned shared-atlas harness; removing the canvas copy regroups the pinned clone (see 68c1ed299486a23d), so the canvas and scheduler copies wait on re-qualifying that iOS stage (src/render/canvas/renderer.browser.test.ts:50-75 and src/render/tests/scheduler.test.ts:8-33)",
     "51a2d68228699922": "Per-frame builder reuse or rebuild inside two unrelated renderer classes' frame paths (src/render/webgl/renderer.ts:463-481 and src/render/webgpu/renderer.ts:611-629); a shared helper would mutate renderer-owned builder state on the hot path and needs renderer benchmark evidence first",
     "642c4e62f8cfc398": "Trivial cursor/focus setter delegations on separate renderer classes (src/render/shared/row-renderer.ts:152-188 and src/render/webgpu/renderer.ts:335-371)",
-    "67784eaa01f96bae": "Both src/render/shared/atlas/glyph-constraints.browser.test.ts and sprites.browser.test.ts are byte-pinned originals of the glyph-constraints and sprites native iOS stages; sharing code would require re-qualifying both on device",
-    "68c1ed299486a23d": "Same FakeClock as the pinned shared-atlas harness; deduplicating the canvas and renderer copies regroups the pinned shared-atlas clone under a new fingerprint, so it waits on re-qualifying that iOS stage (src/render/canvas/renderer.browser.test.ts:48-77 and src/render/tests/renderer.browser.test.ts:74-103)",
-    "7859c4de7bdfb00c": "bench/renderer-benchmark.browser.test.ts is the byte-pinned original of the renderer-benchmark native iOS stage (hash plus line-keyed native and canvas table identities); its two tables cannot be merged without re-qualifying on device",
-    "80ee1d98efefac04": "FakeClock and FakeRenderState harness copied by src/render/tests/shared-atlas.browser.test.ts is the byte-pinned original of the shared-atlas native iOS stage (scripts/ios-browser/ios-browser-source.ts hash plus line-keyed case identities); moving the unpinned copy into a module would only re-point this clone at the pinned file (src/render/tests/renderer.browser.test.ts:82-187)",
-    "ba6786c45979cf8b": "Per-submitted-frame path: the eager and lazy-rows builders each construct one frozen literal; sharing the common fields would add an intermediate snapshot object plus a whole-object spread per frame (src/dom/submitted-frame.ts:119-144 and 173-198)",
-    "c182dcd675eed322": "Both src/dom/tests/write-queue.browser.test.ts and src/worker/write-queue.browser.test.ts are byte-pinned originals of the write-queue and worker-write-queue native iOS stages (scripts/ios-browser/ios-browser-source.ts hash plus line-keyed case identities); sharing code would require re-qualifying both stages on device",
-    "e54a7f7a05af68ba": "Canvas renderer FakeClock also copied by src/render/tests/shared-atlas.browser.test.ts is the byte-pinned original of the shared-atlas native iOS stage (scripts/ios-browser/ios-browser-source.ts hash plus line-keyed case identities); replacing it regroups jscpd's pinned clone with renderer.browser.test.ts under a new fingerprint, so it waits on re-qualifying shared-atlas (src/render/canvas/renderer.browser.test.ts:47-77)",
-    "ef88ceda71d567fa": "src/dom/tests/displayed-frame-boundaries.browser.test.ts is the byte-pinned original of the displayed-frame-boundaries native iOS stage (hash plus line-keyed case identities), so its harness cannot import a shared module without re-qualifying that stage on device"
+    "ba6786c45979cf8b": "Per-submitted-frame path: the eager and lazy-rows builders each construct one frozen literal; sharing the common fields would add an intermediate snapshot object plus a whole-object spread per frame (src/dom/submitted-frame.ts:119-144 and 173-198)"
   }
 }

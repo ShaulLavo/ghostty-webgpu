@@ -23,14 +23,14 @@ export const rendererBenchmarkCases = [
   {
     file: rendererBenchmarkFile,
     fullName: 'selects and paints canvas2d in the benchmark factory',
-    sourceKey: 'bench/renderer-benchmark.browser.test.ts:73:0',
+    sourceKey: 'bench/renderer-benchmark.browser.test.ts:46:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: rendererBenchmarkFile,
     fullName: 'selects and paints canvas2d-pixels in the benchmark factory',
-    sourceKey: 'bench/renderer-benchmark.browser.test.ts:73:1',
+    sourceKey: 'bench/renderer-benchmark.browser.test.ts:46:1',
     timeoutMs: 15000,
     retries: 0,
   },

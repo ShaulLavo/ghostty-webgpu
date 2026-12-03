@@ -11,21 +11,11 @@ import { FrameObserver } from '../shared/frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import { createGhosttyError } from '../../core/error.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
-import type {
-  ReadRowsOptions,
-  RenderCell,
-  RenderCursorSnapshot,
-  RenderRow,
-} from '../../core/types.js'
-import type { TerminalFittedFont, TerminalFontSettings } from '../../term/types.js'
-import {
-  type RendererFrameSnapshot,
-  type RenderStateSource,
-  type WebGpuTerminalRendererOptions,
-} from '../shared/types.js'
+import { type RendererFrameSnapshot, type WebGpuTerminalRendererOptions } from '../shared/types.js'
 import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import type { GhosttyTerminal } from '../../core/terminal.js'
-import type { RenderSchedulerClock } from '../shared/scheduler.js'
+import { FakeClock } from './fake-clock.js'
+import { FakeRenderState, createCanvas, fittedFont } from './render-fixtures.js'
 import { paintedTextRecorder } from './painted-text.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
 
@@ -74,117 +64,6 @@ afterAll(async () => {
   sentinelDevice.destroy()
   await loss
 })
-
-class FakeClock implements RenderSchedulerClock {
-  private nextHandle = 1
-  readonly frames = new Map<number, () => void>()
-  readonly timers = new Map<number, () => void>()
-
-  cancelFrame(handle: number): void {
-    this.frames.delete(handle)
-  }
-
-  clearTimer(handle: number): void {
-    this.timers.delete(handle)
-  }
-
-  requestFrame(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.frames.set(handle, callback)
-    return handle
-  }
-
-  setTimer(callback: () => void): number {
-    const handle = this.nextHandle
-    this.nextHandle += 1
-    this.timers.set(handle, callback)
-    return handle
-  }
-
-  flushFrame(): void {
-    this.take(this.frames, 'frame')()
-  }
-
-  flushTimer(): void {
-    this.take(this.timers, 'timer')()
-  }
-
-  private take(callbacks: Map<number, () => void>, kind: string): () => void {
-    const entry = callbacks.entries().next().value
-    if (!entry) throw new Error(`No pending ${kind}`)
-    callbacks.delete(entry[0])
-    return entry[1]
-  }
-}
-
-class FakeRenderState implements RenderStateSource {
-  acknowledgements = 0
-  private cursor: RenderCursorSnapshot = {
-    blinking: true,
-    passwordInput: false,
-    style: 'block',
-    viewport: { wideTail: false, x: 0, y: 0 },
-    visible: true,
-  }
-  private damage = RenderStateDirty.Full
-  private readonly rows: RenderRow[]
-
-  constructor(columns: number, rows: number) {
-    this.rows = Array.from({ length: rows }, (_, y) => ({
-      cells: Array.from({ length: columns }, (_, x) => fakeCell(x, y)),
-      dirty: true,
-      y,
-    }))
-  }
-
-  acknowledge(): number {
-    const dirty = this.rows.filter((row) => row.dirty).length
-    for (const row of this.rows) row.dirty = false
-    this.damage = RenderStateDirty.False
-    this.acknowledgements += 1
-    return dirty
-  }
-
-  readRows(options: ReadRowsOptions = {}): readonly RenderRow[] {
-    return this.rows.filter(
-      (row) => (!options.dirtyOnly || row.dirty) && (!options.rows || options.rows.has(row.y)),
-    )
-  }
-
-  readCursor(): RenderCursorSnapshot {
-    return {
-      ...this.cursor,
-      viewport: this.cursor.viewport ? { ...this.cursor.viewport } : undefined,
-    }
-  }
-
-  update(): RenderStateDirty {
-    return this.damage
-  }
-
-  dirtyRow(row: number): void {
-    const target = this.rows[row]
-    if (!target) throw new RangeError(`Unknown row ${row}`)
-    target.dirty = true
-    this.damage = RenderStateDirty.Partial
-  }
-
-  setCursor(cursor: RenderCursorSnapshot): void {
-    this.cursor = cursor
-  }
-}
-
-function fakeCell(x: number, y: number): RenderCell {
-  const background = x === 0 && y === 0 ? { b: 30, g: 20, r: 10 } : undefined
-  return {
-    background,
-    continuation: false,
-    selected: false,
-    text: x === 1 ? 'A' : '',
-    x,
-  }
-}
 
 async function createDevice(): Promise<GPUDevice> {
   const adapter = await requestAdapter()
@@ -267,46 +146,6 @@ async function createRenderer(
   })
   renderers.add(renderer)
   return renderer
-}
-
-function createCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  document.body.append(canvas)
-  return canvas
-}
-
-function fittedFont(
-  cellWidth = 8,
-  cellHeight = 16,
-  pixelRatio = 1,
-  settings: Partial<TerminalFontSettings> = {},
-): TerminalFittedFont {
-  const deviceCellWidth = Math.round(cellWidth * pixelRatio)
-  const deviceCellHeight = Math.round(cellHeight * pixelRatio)
-  const size = settings.size ?? 14
-  const deviceCharHeight = Math.min(deviceCellHeight, Math.ceil(size * pixelRatio))
-  const charTop = Math.round((deviceCellHeight - deviceCharHeight) / 2)
-  return Object.freeze({
-    charLeft: 0,
-    charTop,
-    cssCellHeight: deviceCellHeight / pixelRatio,
-    cssCellWidth: deviceCellWidth / pixelRatio,
-    deviceBaseline: charTop + Math.ceil(deviceCharHeight * 0.8),
-    deviceCellHeight,
-    deviceCellWidth,
-    deviceCharHeight,
-    deviceCharWidth: deviceCellWidth,
-    pixelRatio,
-    settings: Object.freeze({
-      boldWeight: 700,
-      family: 'monospace',
-      letterSpacing: 0,
-      lineHeight: deviceCellHeight / deviceCharHeight,
-      size,
-      weight: 400,
-      ...settings,
-    }),
-  })
 }
 
 it('coalesces damage, uploads only dirty rows, and leaves clean idle empty', async () => {

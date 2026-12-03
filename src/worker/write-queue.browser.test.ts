@@ -1,6 +1,7 @@
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { testFontUrl } from '../tests/fonts.js'
+import { expectAbortSkipsOnlyCancelledWrite } from '../tests/write-queue-cancellation.js'
 import { Terminal } from '../../dist/worker/index.js'
 
 const family = 'WriteQueueWorkerTest'
@@ -70,20 +71,7 @@ it('keeps batched output ahead of later write and appearance controls', async ()
 
 it('cancels a queued worker write without cancelling its neighbors', async () => {
   const terminal = await create()
-  const controller = new AbortController()
-  const first = terminal.writeBatched('first\r\n')
-  const cancelled = terminal.writeBatched('cancelled\r\n', { signal: controller.signal })
-  const last = terminal.writeBatched('last')
-  const rejection = cancelled.catch((cause: unknown) => cause)
-
-  controller.abort()
-  await first
-  await last
-  expect(await rejection).toMatchObject({ name: 'AbortError' })
-  const text = (await terminal.readLines(0, 3)).map((line) => line.text).join('\n')
-  expect(text).toContain('first')
-  expect(text).toContain('last')
-  expect(text).not.toContain('cancelled')
+  await expectAbortSkipsOnlyCancelledWrite(terminal)
 })
 
 it('rejects queued worker writes before disposal finishes', async () => {
