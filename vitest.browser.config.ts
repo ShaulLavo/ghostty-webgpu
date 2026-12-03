@@ -5,6 +5,7 @@ import { defineConfig, type ViteUserConfig } from 'vitest/config'
 import { browserFileRoots, counterpartWasmServing } from './scripts/browser/browser-file-roots.ts'
 import { fontLoadingFixture } from './scripts/browser/font-loading-fixture.ts'
 import { startupFixture } from './scripts/startup-fixture.ts'
+import { browserHangCaps } from './src/tests/hang-caps.ts'
 import { workerChunkFixture } from './scripts/browser/worker-chunk-fixture.ts'
 import { swiftShaderArgs, swiftShaderEnv } from './scripts/browser/swiftshader-launch.mjs'
 
@@ -91,11 +92,10 @@ export function createBrowserTestConfig() {
         screenshotFailures: false,
         commands: { insertText },
       },
-      // Polls and tests wait for outcomes, so these are hang caps, not speed limits. Firefox can
-      // stop every refresh-driver tick, requestAnimationFrame included, for about 10 s while a
-      // compositor transaction stays pending ("entering wait mode"), so both caps sit well above it.
-      expect: { poll: { timeout: 30_000 } },
-      testTimeout: 60_000,
+      expect: { poll: { timeout: browserHangCaps.wait } },
+      testTimeout: browserHangCaps.test,
+      // Gives `vi.waitFor` and `vi.waitUntil` the same hang cap as `expect.poll`.
+      setupFiles: ['src/tests/browser-setup.ts'],
       // SwiftShader can lose adapters when browser files churn WebGPU devices concurrently.
       fileParallelism: false,
       include: [

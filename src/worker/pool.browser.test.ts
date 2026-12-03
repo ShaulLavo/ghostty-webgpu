@@ -5,6 +5,7 @@ import { testFontUrl } from '../tests/fonts.js'
 import { Terminal, TerminalWorkerPool } from '../../dist/worker/index.js'
 import type { TerminalOutputReady } from './protocol.js'
 import { fillShare } from '../render/tests/fill-share.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'PooledWorkerTest'
 const active: Terminal[] = []
@@ -17,7 +18,7 @@ afterEach(async () => {
 })
 
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('condition did not hold')
     await new Promise((resolve) => setTimeout(resolve, 10))

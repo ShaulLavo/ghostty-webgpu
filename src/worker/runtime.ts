@@ -65,6 +65,17 @@ function layoutEquals(left: WorkerLayout, right: WorkerLayout): boolean {
   )
 }
 
+/**
+ * A cleanup failure keeps the `cleanup` operation, so the page can tell it apart from the open
+ * failure that started the cleanup.
+ */
+function cleanupFailure(cause: unknown): TerminalWorkerError {
+  if (cause instanceof TerminalWorkerError && cause.operation === 'cleanup') return cause
+  return workerError('execution', 'cleanup', {
+    causeType: cause instanceof Error ? cause.name : typeof cause,
+  })
+}
+
 export class TerminalWorkerRuntime {
   private startupExecution?: Promise<LocalTerminalExecution>
   private execution?: LocalTerminalExecution
@@ -665,12 +676,7 @@ export class TerminalWorkerRuntime {
     } catch (cause) {
       const state = this.state()
       const failure =
-        request.command === 'open'
-          ? await this.cleanup().then(
-              () => cause,
-              (cleanupCause: unknown) => cleanupCause,
-            )
-          : cause
+        request.command === 'open' ? await this.cleanup().then(() => cause, cleanupFailure) : cause
       this.post({
         ...this.watermarks(),
         type: 'reply',

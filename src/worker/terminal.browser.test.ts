@@ -11,6 +11,9 @@ import {
   TerminalWorkerPool,
 } from '../../dist/worker/index.js'
 import { workerOpenTimeout, workerOperationTimeout } from '../../dist/worker/protocol.js'
+import { WorkerTerminalExecution } from '../../dist/worker/execution.js'
+import { Terminal as SessionTerminal } from '../../dist/dom/terminal.js'
+import { serializeWorkerFailure, workerError } from '../../dist/transport/worker-errors.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../dist/render/webgl/renderer.js'
 import { WebGpuTerminalRenderer } from '../../dist/render/webgpu/renderer.js'
@@ -27,6 +30,7 @@ import { observeDevice, type DeviceLifecycleCounts } from './tests/device-lifecy
 import { rendererPlatforms } from '../render/tests/platforms.js'
 import { stubRendererNavigator, restoreRendererNavigator } from '../render/tests/navigator.js'
 import { saveScreenshot } from '../tests/artifacts.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'PackagedWorkerTest'
 const fontUrl = testFontUrl
@@ -50,8 +54,7 @@ function container(): HTMLDivElement {
   return value
 }
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  // A hang cap above Firefox's ~10 s compositor pending-transaction stall, which pauses frames.
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('Submitted worker frame did not arrive')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -1357,7 +1360,7 @@ it.each(['generation', 'control'] as const)(
       new Promise<import('./protocol.js').WorkerMessage>((resolve, reject) => {
         const timeout = setTimeout(
           () => reject(new DOMException('Actor reply timed out', 'TimeoutError')),
-          30_000,
+          browserHangCaps.wait,
         )
         channel.port1.onmessage = ({ data }) => {
           clearTimeout(timeout)
@@ -1516,6 +1519,94 @@ it('completes a dispose queued behind an open that fails', async () => {
     expect(terminal.lifecycle).toBe('disposed')
   } finally {
     requests.restore()
+  }
+})
+
+it('rejects a dispose queued behind an open whose cleanup fails', async () => {
+  const terminal = await create('webgl')
+  const requests = holdOpenRequests()
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const disposal = terminal.dispose()!.then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 2)
+    // The worker's reply when the open fails and the cleanup that follows times out.
+    const [{ port, args }] = requests.held as [HeldRequest]
+    const open = args[0] as { terminal: string; generation: number; id: number; control: number }
+    const failure = serializeWorkerFailure(workerError('timeout', 'cleanup', {}), 'open')
+    port.dispatchEvent(
+      new MessageEvent('message', {
+        data: {
+          type: 'reply',
+          terminal: open.terminal,
+          generation: open.generation,
+          id: open.id,
+          control: open.control,
+          state: {},
+          failure,
+        },
+      }),
+    )
+    expect(await disposal).toMatchObject({ code: 'timeout', operation: 'cleanup' })
+    // Its disposal already settled, with that failure.
+    active.splice(active.indexOf(terminal), 1)
+    expect(await opening).toMatchObject({ name: 'AbortError' })
+  } finally {
+    requests.restore()
+  }
+})
+
+it('gives siblings the operation guard when an open fails, even inside its error listeners', async () => {
+  await requireWorkerWebGl()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const pooled = async () => {
+    const execution = await WorkerTerminalExecution.create({
+      assets,
+      appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+      backend: 'webgl',
+      faces: [{ family, source: { url: fontUrl } }],
+      pool,
+    })
+    const terminal = SessionTerminal.fromWorker(execution, {})
+    active.push(terminal)
+    return { execution, terminal }
+  }
+  const first = await pooled()
+  await first.terminal.open(container())
+  const second = await pooled()
+  const requests = holdOpenRequests()
+  const timers = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    const opening = second.terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => requests.held.length === 1)
+    const guard = timers.mock.calls.find(([, delay]) => delay === workerOpenTimeout)
+    if (!guard) throw new Error('The open hang guard was not armed')
+    let sibling: Promise<unknown> | undefined
+    let siblingGuards: unknown[] = []
+    second.execution.on('error', () => {
+      timers.mockClear()
+      sibling = first.execution.frameSnapshot()
+      siblingGuards = timers.mock.calls
+        .map(([, delay]) => delay ?? 0)
+        .filter((delay) => delay >= workerOperationTimeout)
+    })
+    // The open's guard fires as if the worker stayed blocked past it.
+    ;(guard[0] as () => void)()
+    expect(siblingGuards).toEqual([workerOperationTimeout])
+    await sibling
+    expect(await opening).toMatchObject({ code: 'timeout', operation: 'open' })
+  } finally {
+    requests.restore()
+    timers.mockRestore()
   }
 })
 

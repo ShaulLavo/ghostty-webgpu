@@ -8,6 +8,7 @@ import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import type { GhosttyWebGpuTerminalCopy } from '../types.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
+import { browserHangCaps } from '../../tests/hang-caps.js'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -21,7 +22,7 @@ const assets = {
 }
 
 async function eventually(condition: () => boolean | Promise<boolean>) {
-  const deadline = performance.now() + 30_000
+  const deadline = performance.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (performance.now() > deadline) expect.fail('Packaged selection did not settle')
     await new Promise((resolve) => setTimeout(resolve, 10))

@@ -362,8 +362,14 @@ export class WorkerTerminalExecution {
     if (!pending) {
       // `dispose` stops waiting on `open`, but a failed open still tears this terminal down in the
       // worker, which then never answers the `dispose` queued behind it. That teardown is the
-      // disposal, as it is when `dispose` follows a failed open.
-      if (openReply && message.failure && this.disposed) this.settleDispose()
+      // disposal, as it is when `dispose` follows a failed open, and its own failure is the
+      // disposal's failure.
+      if (openReply && message.failure && this.disposed)
+        this.settleDispose(
+          message.failure.operation === 'cleanup'
+            ? new TerminalWorkerError(message.failure)
+            : undefined,
+        )
       return
     }
     clearTimeout(pending.timer)
@@ -645,11 +651,12 @@ export class WorkerTerminalExecution {
       : this.request('dispose', []).finally(() => this.stop())
     return this.disposePromise
   }
-  private settleDispose(): void {
+  private settleDispose(failure?: TerminalWorkerError): void {
     // Requests other than `dispose` are rejected once disposal starts, so only it can be pending.
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer)
-      pending.resolve(undefined)
+      if (failure) pending.reject(failure)
+      else pending.resolve(undefined)
     }
     this.pending.clear()
   }
@@ -663,6 +670,8 @@ export class WorkerTerminalExecution {
   private fail(cause: TerminalWorkerError): void {
     if (this.failure) return
     this.failure = cause
+    // Error listeners may call sibling terminals on this worker; this open no longer holds it.
+    this.openSettled()
     this.rejectPending(cause)
     this.emitters.get('error')?.emit({ cause, operation: cause.operation })
     this.stop()

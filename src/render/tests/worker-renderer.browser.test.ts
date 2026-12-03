@@ -11,6 +11,7 @@ import type {
 } from './fixtures/worker-protocol.js'
 
 import { WorkerRunCollector, type WorkerRun } from './fixtures/worker-run.js'
+import { browserHangCaps } from '../../tests/hang-caps.js'
 
 type WorkerScenario = 'success' | 'expected-error' | 'unexpected-error'
 
@@ -37,7 +38,8 @@ async function runWorker(backend: WorkerBackend, scenario: WorkerScenario): Prom
       }
       timeout = setTimeout(
         () => reject(createGhosttyError('worker test', 'Dedicated worker test timed out')),
-        45_000,
+        // Above the worker's own frame guard, so its more specific failure arrives first.
+        browserHangCaps.wait + 15_000,
       )
       worker.onerror = (event) => {
         event.preventDefault()
