@@ -265,11 +265,12 @@ export class GhosttyTerminal {
   private writing = false
   private readonly writeInput = (pointer: number, length: number): void => {
     // Upstream updates the tracked continuation only once the whole write returns.
+    const outer = this.writing
     this.writing = true
     try {
       this.resources.exports.ghostty_terminal_vt_write(this.handleValue, pointer, length)
     } finally {
-      this.writing = false
+      this.writing = outer
     }
   }
 
@@ -338,7 +339,7 @@ export class GhosttyTerminal {
       )
     }
     const state = this.encodeState(ground)
-    this.assertNoPendingCustomOsc(state)
+    if (!ground) this.assertNoPendingCustomOsc(state)
     return state
   }
 
@@ -469,16 +470,26 @@ export class GhosttyTerminal {
   private adoptRestoredState(options: TerminalOptions, header: StateHeader): void {
     this.defaultCursorStyleValue = header.cursor.style
     this.defaultCursorBlinkValue = header.cursor.blink
-    this.sizeValue = normalizeTerminalSize({
-      cellHeight: options.cellHeight ?? header.size.cellHeight,
-      cellWidth: options.cellWidth ?? header.size.cellWidth,
-      columns: options.columns ?? header.size.columns,
-      rows: options.rows ?? header.size.rows,
+    // Size reports answer from the configured size, which DECCOLM leaves behind the live grid.
+    // Without overrides the restore keeps both as they were. Each explicit dimension wins, and
+    // the others come from the live grid and the configured cells.
+    this.sizeValue = header.size
+    const live: TerminalSize = {
+      cellHeight: header.size.cellHeight,
+      cellWidth: header.size.cellWidth,
+      columns: this.readUint16(TerminalData.Columns, 'COLUMNS'),
+      rows: this.readUint16(TerminalData.Rows, 'ROWS'),
+    }
+    const target = normalizeTerminalSize({
+      cellHeight: options.cellHeight ?? live.cellHeight,
+      cellWidth: options.cellWidth ?? live.cellWidth,
+      columns: options.columns ?? live.columns,
+      rows: options.rows ?? live.rows,
     })
-    if (sameSize(header.size, this.sizeValue)) return
+    if (sameSize(live, target)) return
     // Upstream's resize ends synchronized output; the snapshot's frame stays held on a new grid.
     const held = this.isModeEnabled(TerminalMode.SynchronizedOutput)
-    this.resize(this.sizeValue)
+    this.resize(target)
     if (held) this.setMode(TerminalMode.SynchronizedOutput, true)
   }
 

@@ -52,6 +52,19 @@ describe('TerminalSession state', () => {
     ])
   })
 
+  it('honors a requested column count after DECCOLM widened the source', async () => {
+    const source = await createSession({ appearance: { grid: { columns: 80, rows: 24 } } })
+    source.write('\u001b[?40h\u001b[?3h')
+    expect(source.geometry().columns).toBe(132)
+    const view = await createSession({
+      appearance: { grid: { columns: 80 } },
+      state: source.serializeState(),
+    })
+
+    expect(view.geometry()).toMatchObject({ columns: 80, rows: 24 })
+    expect(view.grid).toMatchObject({ columns: 80, rows: 24 })
+  })
+
   it('keeps the restored colors, cursor defaults and scrollback budget', async () => {
     const base = await createSession()
     const theme = { ...base.appearance.theme, foreground: { b: 0x38, g: 0x22, r: 0x0c } }

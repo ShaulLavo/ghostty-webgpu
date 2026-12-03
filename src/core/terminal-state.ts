@@ -143,15 +143,20 @@ function readHeader(state: Uint8Array): StateHeader {
       `Not a terminal state from this build (state format ${stateVersion} expected)`,
     )
   }
-  const style = cursorStyles[view.getUint8(18)]
-  if (!style) throw createGhosttyError('terminal.restore', 'The state header is corrupt')
   const size = {
     cellHeight: view.getUint32(14, true),
     cellWidth: view.getUint32(10, true),
     columns: view.getUint16(6, true),
     rows: view.getUint16(8, true),
   }
-  return { cursor: { blink: view.getUint8(19) === 1, style }, size }
+  const style = cursorStyles[view.getUint8(18)]
+  const blink = view.getUint8(19)
+  const sizeValid = Object.values(size).every((value) => value > 0)
+  // Checked before native decoding, so a corrupt header never leaves JS and native disagreeing.
+  if (!sizeValid || !style || blink > 1) {
+    throw createGhosttyError('terminal.restore', 'The terminal state header is corrupt')
+  }
+  return { cursor: { blink: blink === 1, style }, size }
 }
 
 function decodeStaged(

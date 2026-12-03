@@ -208,6 +208,23 @@ describe('serializeState', () => {
     for (const bad of [upstream, state.subarray(0, state.length - 1)]) {
       expect(() => native.createTerminal({ state: bad })).toThrow(/ghostty_snapshot_decoder_decode/)
     }
+    // Every header field is checked before native decoding touches any state.
+    const corruptions: [number, number][] = [
+      [6, 0], // columns
+      [8, 0], // rows
+      [10, 0], // cell width
+      [14, 0], // cell height
+      [18, 9], // cursor style
+      [19, 2], // cursor blink
+    ]
+    for (const [offset, value] of corruptions) {
+      const corrupt = Uint8Array.from(state)
+      corrupt.fill(0, offset, offset === 10 || offset === 14 ? offset + 4 : offset + 1)
+      corrupt[offset] = value
+      expect(() => native.createTerminal({ state: corrupt }), `byte ${offset}`).toThrow(
+        /header is corrupt/,
+      )
+    }
     // A failed restore leaves the runtime usable.
     expect(observe(await restore(source))).toEqual(observe(source))
   })
@@ -266,6 +283,26 @@ describe('restoring leaves the snapshot state alone', () => {
     expect(answer(restored, reports)).toBe(answer(source, reports))
     expect(answer(source, '\u001b[16t')).toBe('\u001b[6;18;9t')
     expect(observe(restored)).toEqual(observe(source))
+  })
+
+  it('lets each explicit dimension win after DECCOLM and keeps the rest live', async () => {
+    const source = await probed({ cellHeight: 18, cellWidth: 9, columns: 80, rows: 24 })
+    source.terminal.write('\u001b[?40h\u001b[?3h')
+    const cases: [TerminalOptions, { columns: number; rows: number }][] = [
+      [{ columns: 80 }, { columns: 80, rows: 24 }],
+      [{ rows: 25 }, { columns: 132, rows: 25 }],
+      [
+        { columns: 100, rows: 30 },
+        { columns: 100, rows: 30 },
+      ],
+    ]
+    for (const [override, grid] of cases) {
+      const restored = await restore(source, override)
+      const label = JSON.stringify(override)
+      expect(restored.terminal.size, label).toMatchObject({ ...grid, cellHeight: 18, cellWidth: 9 })
+      expect(answer(restored, '\u001b[18t'), label).toBe(`\u001b[8;${grid.rows};${grid.columns}t`)
+      expect(restored.replies, label).toEqual([`\u001b[8;${grid.rows};${grid.columns}t`])
+    }
   })
 
   it('keeps the default cursor style and blink', async () => {
