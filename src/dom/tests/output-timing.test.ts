@@ -87,6 +87,18 @@ function write(clock: FakeClock, timing: OutputTimingTracker, at: number): void 
   timing.applied(timing.output())
 }
 
+function setVisible(
+  clock: FakeClock,
+  timing: OutputTimingTracker,
+  view: { visible: boolean },
+  visible: boolean,
+  at: number,
+): void {
+  clock.time = at
+  view.visible = visible
+  timing.visibilityChanged(visible)
+}
+
 describe('OutputTimingTracker', () => {
   it('reports one burst with ordered input, output, draw and presentation times', () => {
     const clock = new FakeClock()
@@ -286,7 +298,7 @@ describe('OutputTimingTracker', () => {
     expect(clock.timers.size).toBe(0)
 
     visible = true
-    timing.resume()
+    timing.visibilityChanged(true)
     clock.time = 1_005
     timing.drawn()
     clock.runFrame(1_010)
@@ -381,27 +393,109 @@ describe('OutputTimingTracker', () => {
     expect(emitted[0]?.drawnAt).toBeUndefined()
   })
 
-  it('pauses the draw wait while hidden, so repeated hide and show still ends it', () => {
+  it('restarts the draw wait on every hide, so it ends 2 s after the terminal stays shown', () => {
     const clock = new FakeClock()
-    let visible = true
-    const { timing, emitted } = tracker(clock, { visible: () => visible, pending: () => true })
+    const view = { visible: true }
+    const { timing, emitted } = tracker(clock, { visible: () => view.visible, pending: () => true })
 
     write(clock, timing, 0)
-    // Visible for 1 s, then hidden for 1 s, over and over; the wait started at the first quiet check.
-    for (let at = 50; at <= 10_000; at += 50) {
-      const shown = Math.floor(at / 1_000) % 2 === 0
-      if (shown && !visible) {
-        visible = true
-        clock.time = at
-        timing.resume()
-      }
-      visible = shown
+    // Visible for 1 s, then hidden for 1 s, until it stays shown from 6 s.
+    for (let at = 50; at <= 7_950; at += 50) {
+      const shown = at >= 6_000 || Math.floor(at / 1_000) % 2 === 0
+      if (shown !== view.visible) setVisible(clock, timing, view, shown, at)
       clock.advance(at)
-      if (at === 3_950) expect(emitted).toEqual([])
     }
+    expect(emitted).toEqual([])
+    clock.advance(8_000)
 
     expect(emitted).toHaveLength(1)
     expect(emitted[0]).toMatchObject({ hidden: false })
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('gives a full draw wait after a show when it hid just after going quiet', () => {
+    const clock = new FakeClock()
+    const view = { visible: true }
+    const { timing, emitted } = tracker(clock, {
+      visible: () => view.visible,
+      pending: () => true,
+      quietMs: 10_000,
+    })
+
+    write(clock, timing, 0)
+    clock.advance(10_000)
+    setVisible(clock, timing, view, false, 10_001)
+    clock.advance(12_000)
+    setVisible(clock, timing, view, true, 20_000)
+    clock.advance(21_999)
+    expect(emitted).toEqual([])
+    clock.advance(22_000)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('restarts the draw wait for a hide and show between two checks', () => {
+    const clock = new FakeClock()
+    const view = { visible: true }
+    const { timing, emitted } = tracker(clock, {
+      visible: () => view.visible,
+      pending: () => true,
+      quietMs: 10_000,
+    })
+
+    write(clock, timing, 0)
+    clock.advance(10_000)
+    setVisible(clock, timing, view, false, 10_500)
+    setVisible(clock, timing, view, true, 11_000)
+    clock.advance(12_999)
+    expect(emitted).toEqual([])
+    clock.advance(13_000)
+
+    expect(emitted).toHaveLength(1)
+  })
+
+  it('gives a full draw wait after a hold that outlasts a show is released', () => {
+    const clock = new FakeClock()
+    const view = { visible: false }
+    let held = true
+    const { timing, emitted } = tracker(clock, {
+      visible: () => view.visible,
+      held: () => held,
+      pending: () => true,
+      quietMs: 10_000,
+    })
+
+    write(clock, timing, 0)
+    clock.advance(10_000)
+    setVisible(clock, timing, view, true, 12_000)
+    clock.advance(13_999)
+    held = false
+    clock.advance(14_000)
+    clock.advance(15_999)
+    expect(emitted).toEqual([])
+    clock.advance(16_000)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('restarts the draw wait when a hold starts after the burst went quiet', () => {
+    const clock = new FakeClock()
+    let held = false
+    const { timing, emitted } = tracker(clock, { held: () => held, pending: () => true })
+
+    write(clock, timing, 0)
+    for (let at = 50; at <= 1_900; at += 50) {
+      held = at >= 1_000 && at < 1_900
+      clock.advance(at)
+    }
+    // The check at 1.9 s is the first to see the hold released.
+    for (let at = 1_950; at < 3_900; at += 50) clock.advance(at)
+    expect(emitted).toEqual([])
+    clock.advance(3_900)
+
+    expect(emitted).toHaveLength(1)
     expect(emitted[0]?.drawnAt).toBeUndefined()
   })
 

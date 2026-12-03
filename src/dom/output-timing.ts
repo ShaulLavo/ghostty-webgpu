@@ -44,7 +44,7 @@ export interface OutputTimingOptions {
   readonly measuresPresentation: boolean
   renderHeld?(): boolean
   pendingFrame(): boolean
-  /** False while painting is paused; a quiet burst then waits for `resume`. */
+  /** False while painting is paused; a quiet burst then waits for `visibilityChanged(true)`. */
   visible(): boolean
   describe(): Pick<TerminalOutputTiming, 'desynchronized' | 'presentation' | 'rendererBackend'>
   emit(timing: TerminalOutputTiming): void
@@ -61,15 +61,13 @@ interface Burst {
   presenting: boolean
   quiet: boolean
   hidden: boolean
-  /** Draw wait left when the current visible wait began. */
-  drawWaitLeft: number
-  /** Start of the visible, unheld wait for a draw; unset while hidden, held or still writing. */
-  waitingSince?: number
+  /** When a quiet burst still waiting for a draw gives up; unset while writing, hidden or held. */
+  drawDeadline?: number
 }
 
-// A quiet burst still waiting for a pending draw (failed renderer) ends after this long visible and
-// unheld. Hidden time pauses the wait and a released hold restarts it; a slow frame that draws
-// sooner keeps its real times.
+// A quiet burst still waiting for a pending draw (failed renderer) ends after this long without
+// being hidden or held. Every hide or hold restarts the wait; a slow frame that draws sooner keeps
+// its real times.
 const drawWaitMs = 2_000
 
 export class OutputTimingTracker {
@@ -111,7 +109,6 @@ export class OutputTimingTracker {
         presenting: false,
         quiet: false,
         hidden: false,
-        drawWaitLeft: drawWaitMs,
       }
       this.burst = burst
       this.lastInputAt = undefined
@@ -149,12 +146,18 @@ export class OutputTimingTracker {
     else clock.requestFrame(settle)
   }
 
-  /** Painting resumed, so a burst that waited while hidden can be drawn and finish. */
-  resume(): void {
+  /** Painting paused or resumed; showing again lets a burst that waited while hidden draw and finish. */
+  visibilityChanged(visible: boolean): void {
     const burst = this.burst
-    if (!burst?.quiet || this.disposed) return
+    if (!burst || this.disposed) return
+    if (!visible) {
+      burst.drawDeadline = undefined
+      return
+    }
+    if (!burst.quiet) return
     const now = this.options.clock.now()
-    burst.waitingSince ??= now
+    // A held burst starts its wait at the first check that sees the hold released.
+    if (!this.options.renderHeld?.()) burst.drawDeadline ??= now + drawWaitMs
     this.armTimer(this.nextCheckMs(burst, now))
   }
 
@@ -196,38 +199,32 @@ export class OutputTimingTracker {
     burst.quiet = true
     if (this.options.renderHeld?.()) {
       // The first check that sees the output released starts a full draw wait.
-      burst.drawWaitLeft = drawWaitMs
-      burst.waitingSince = undefined
+      burst.drawDeadline = undefined
       burst.hidden = !this.options.visible()
-      if (!burst.hidden) this.armTimer(this.quietMs)
+      if (!burst.hidden) this.armTimer(this.nextCheckMs(burst, now))
       return
     }
     if (this.finishIfSettled()) return
     burst.hidden = !this.options.visible()
     if (burst.hidden) {
-      // Showing again resumes the wait with the time it had left.
-      burst.drawWaitLeft = this.drawWaitRemaining(burst, now)
-      burst.waitingSince = undefined
+      // Showing again starts a full draw wait.
+      burst.drawDeadline = undefined
       return
     }
     // A drawn burst finishes when the frame carrying it is presented.
     if (burst.presenting) return
-    burst.waitingSince ??= now
-    if (this.drawWaitRemaining(burst, now) <= 0) {
+    burst.drawDeadline ??= now + drawWaitMs
+    if (now >= burst.drawDeadline) {
       this.finish()
       return
     }
     this.armTimer(this.nextCheckMs(burst, now))
   }
 
-  private drawWaitRemaining(burst: Burst, now: number): number {
-    if (burst.waitingSince === undefined) return burst.drawWaitLeft
-    return burst.drawWaitLeft - (now - burst.waitingSince)
-  }
-
   // Polls every quiet period for a draw that came without notice, and wakes at the draw deadline.
   private nextCheckMs(burst: Burst, now: number): number {
-    return Math.max(0, Math.min(this.quietMs, this.drawWaitRemaining(burst, now)))
+    const deadline = burst.drawDeadline ?? now + drawWaitMs
+    return Math.max(0, Math.min(this.quietMs, deadline - now))
   }
 
   private finishIfSettled(): boolean {
