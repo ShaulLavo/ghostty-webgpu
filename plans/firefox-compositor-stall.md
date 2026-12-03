@@ -4,25 +4,35 @@ Status: Idea
 
 ## Problem
 
-Under CPU load, Firefox 155 sometimes stops rendering a page for about 10 seconds just after a worker
-terminal is torn down and another terminal starts. During the stall the content process's refresh
-driver waits for one compositor transaction to complete and skips every tick, so no
-`requestAnimationFrame` callback runs. The page shows nothing new until Firefox's fixed recovery,
-then rendering resumes on its own.
+Under CPU load, Firefox 155 sometimes stops rendering a page for 10 or 20 seconds. During the
+stall the content process's refresh driver waits for one compositor transaction to complete and
+skips every tick, so no `requestAnimationFrame` callback runs. The page shows nothing new until
+the transaction completes, then rendering resumes on its own. It shows up most often around worker
+terminal teardown, but it also hit a main-thread terminal test.
 
 In browser tests this showed up as three Firefox-only timeouts: the xterm case of
 `src/render/tests/held-output.browser.test.ts` (it ran right after the prototype-worker case), worker
 canvas geometry in `src/worker/terminal.browser.test.ts`, and `main returns to the bottom` in the
-same file. Those tests now have hang caps above the stall. A user who disposes a worker terminal and
-opens another one in Firefox could see the same 10 s freeze. It has not been reported outside CI.
+same file. Those tests now have hang caps above the stall. A user in Firefox could see the same
+freeze. It has not been reported outside CI.
 
-The stall can also fail a worker terminal outright. With the test caps raised, 2 of 64 loaded runs
-of `src/worker/terminal.browser.test.ts` failed on the product's own 15 s `workerOperationTimeout`
-(`src/worker/protocol.ts`): once on `open` in the canvas geometry test, once on `dispose` in
-`webgl cancels opening authority explicitly`. The CI geometry failure ran 20 s and hit the 15 s test
-cap while `open` was still pending, so caps alone do not fix that test. Either the operation
-timeout must cover a stall plus loaded startup, or `open` and `dispose` must stop waiting on
-anything frame-paced while the refresh driver is stalled.
+## Worker open during a stall
+
+A worker's `getContext('webgl2')` on its `OffscreenCanvas` blocks for as long as the stall lasts.
+The call returns within about 20 ms of the stalled transaction completing, so Firefox
+appears to wait on the compositor inside it. Nothing in our protocol waits on a frame. The worker thread is simply stuck
+inside that call, so it can't reply to `open` or to anything queued behind it. Replying to `open`
+earlier wouldn't help, because every later request waits behind the same blocked thread.
+
+With a 20 s stall this ran past the 15 s `workerOperationTimeout`, so `open` failed. A `dispose`
+sent during that `open` failed the same way. `WorkerTerminalExecution` now gives `open`, and every
+request sent before the worker replies to it, `workerOpenTimeout` (60 s, `src/worker/protocol.ts`).
+All other requests keep the 15 s guard. The page tracks the outstanding `open` by request id until
+the worker's reply arrives, because `dispose` stops waiting on `open` locally before it sends its
+own request.
+
+Known gap: a pooled worker serves several terminals. While one terminal's `open` is blocked, a
+request from another terminal on the same worker still gets the 15 s guard.
 
 ## Evidence
 
@@ -37,6 +47,10 @@ llvmpipe WebGL2, on 4 parallel containers plus 12 busy loops.
   10,050 ms later.
 - The held-output xterm case failed in about 8% of loaded runs (9/96) with the worker case before
   it, and 0/64 without the worker case.
+- A step trace of the worker's `open` showed `getContext('webgl2')` entered at 09:14:21.187,
+  inside a stall that ran from 09:14:21.088 to 09:14:41.097 (20.01 s). The page's 15 s timeout
+  fired while the call was still blocked. In 128 loaded runs, all 4 slow `getContext` calls
+  (4.9–9.9 s) returned 13–17 ms after a stall ended. The trace is saved next to the log.
 
 ## Teardown orders tried
 
@@ -62,8 +76,5 @@ Inside the full held-output file, at 64 runs each: no `loseContext()` 1/64, canv
    ready-to-file entry in `/work/reports/upstream-bugs/README.md`.
 2. Check whether hardware WebGL (not llvmpipe) and an unloaded machine still show it, to judge
    whether real users can hit it.
-3. Find what the worker's `open` and `dispose` replies wait on during a stall (worker
-   `requestAnimationFrame` through `frameCoordinator`, OffscreenCanvas commits, or plain CPU
-   starvation), then decide with the owner whether to change that path or `workerOperationTimeout`.
-4. If a teardown order avoids it in the standalone page, change `TerminalHost.dispose()` and add a
+3. If a teardown order avoids it in the standalone page, change `TerminalHost.dispose()` and add a
    Firefox regression test for worker teardown followed by a new terminal.

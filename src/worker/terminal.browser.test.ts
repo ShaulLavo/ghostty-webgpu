@@ -6,6 +6,7 @@ import { page } from 'vitest/browser'
 import { Terminal as MainTerminal, type GhosttyWebGpuRendererFactory } from '../../dist/index.js'
 import { attachTerminalHotkeys } from '../../dist/extensions/hotkeys/index.js'
 import { Terminal as WorkerTerminal, TerminalWorkerError } from '../../dist/worker/index.js'
+import { workerOpenTimeout, workerOperationTimeout } from '../../dist/worker/protocol.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../dist/render/webgl/renderer.js'
 import { WebGpuTerminalRenderer } from '../../dist/render/webgpu/renderer.js'
@@ -1420,6 +1421,47 @@ it.each(['webgl', 'webgpu'] as const)(
     expect(() => terminal.geometry()).toThrow('disposed')
   },
 )
+
+it('gives open and the requests queued behind it the open hang guard', async () => {
+  const terminal = await create('webgl')
+  const post = MessagePort.prototype.postMessage
+  // Holding requests from open onward stands in for a worker blocked in WebGL context creation.
+  const held: { port: MessagePort; args: Parameters<MessagePort['postMessage']> }[] = []
+  const send = vi.spyOn(MessagePort.prototype, 'postMessage').mockImplementation(function (
+    this: MessagePort,
+    ...args
+  ) {
+    const message = args[0] as { type?: string; command?: string } | undefined
+    const request = message?.type === 'request'
+    if (request && (held.length > 0 || message.command === 'open')) held.push({ port: this, args })
+    else post.apply(this, args)
+  })
+  const timeout = vi.spyOn(globalThis, 'setTimeout')
+  const guards = () =>
+    timeout.mock.calls
+      .map(([, delay]) => delay ?? 0)
+      .filter((delay) => delay >= workerOperationTimeout)
+  try {
+    const opening = terminal.open(container()).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    )
+    await eventually(() => held.length === 1)
+    expect(guards()).toEqual([workerOpenTimeout])
+    timeout.mockClear()
+    const disposal = terminal.dispose()
+    await eventually(() => held.length === 2)
+    expect(guards()).toEqual([workerOpenTimeout])
+    send.mockRestore()
+    for (const { port, args } of held) post.apply(port, args)
+    await disposal
+    await opening
+    expect(terminal.lifecycle).toBe('disposed')
+  } finally {
+    send.mockRestore()
+    timeout.mockRestore()
+  }
+})
 
 it('invalidates the host after a producer sequence error', async () => {
   const terminal = await create('webgl')

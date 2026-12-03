@@ -32,7 +32,7 @@ import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
 import { freezeWorkerValue } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
-import { workerOperationTimeout } from './protocol.js'
+import { workerOpenTimeout, workerOperationTimeout } from './protocol.js'
 import {
   dedicatedWorkerLease,
   leasePooledWorker,
@@ -65,6 +65,8 @@ export class WorkerTerminalExecution {
   private readonly worker: WorkerLease
   private readonly port: MessagePort
   private readonly pending = new Map<number, Pending>()
+  /** The `open` request the worker hasn't replied to, even if this side stopped waiting for it. */
+  private openRequest?: number
   private readonly emitters = new Map<TerminalSessionEventType, EventEmitter<unknown>>()
   private readonly terminal: string
   private readonly generation = 1
@@ -265,13 +267,17 @@ export class WorkerTerminalExecution {
   }
 
   private wait(id: number, operation: string): Promise<unknown> {
+    // Until the worker replies to `open` it may be blocked creating its renderer, and the worker
+    // handles requests in order, so everything sent meanwhile gets the open hang guard too.
+    if (operation === 'open') this.openRequest = id
+    const timeout = this.openRequest === undefined ? workerOperationTimeout : workerOpenTimeout
     return new Promise((resolve, reject) => {
       const timer = setTimeout(
         () =>
           this.fail(
             workerError('timeout', operation, { id, control: this.control, output: this.output }),
           ),
-        workerOperationTimeout,
+        timeout,
       )
       this.pending.set(id, { operation, resolve, reject, timer })
     })
@@ -345,6 +351,7 @@ export class WorkerTerminalExecution {
       this.emitters.get(message.event)?.emit(value)
       return
     }
+    if (message.id === this.openRequest) this.openRequest = undefined
     const pending = this.pending.get(message.id)
     if (!pending) return
     clearTimeout(pending.timer)
