@@ -160,7 +160,7 @@ function assertCleanCheckout(root: string): void {
   if (status.trim() === '') return
   throw new Error(
     'release:version needs a clean checkout. Commit new changesets first; after a failed run, ' +
-      `reset to the commit it started from (git checkout -- . && git clean -fd) and retry:\n${status}`,
+      `reset to the commit it started from (git restore --source=HEAD --staged --worktree . && git clean -fd) and retry:\n${status}`,
   )
 }
 

@@ -201,7 +201,9 @@ test('refuses a dirty checkout, so a run after a partial Changesets failure cann
 
   expect((await readJson(join(root, 'packages/addon/package.json'))).version).toBe('0.0.5')
 
-  git('checkout', '-q', '--', '.')
+  // The recovery the error message gives, with a staged write to prove it resets the index too.
+  git('add', 'packages/addon/package.json')
+  git('restore', '--source=HEAD', '--staged', '--worktree', '.')
   git('clean', '-qfd')
   await version()
 
