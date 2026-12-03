@@ -31,6 +31,7 @@ export const GHOSTTY_VT_FEATURES = [
   '+selection',
   '+formatter',
   '+grid_introspection',
+  '+snapshot',
 ] as const
 
 export const TERMINAL_BUILD_ARGS = [

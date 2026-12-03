@@ -12,7 +12,11 @@ import {
   TerminalMode,
   TerminalScreen,
 } from '../core/abi.js'
-import { createGhosttyError } from '../core/error.js'
+import {
+  createGhosttyError,
+  reentrantSnapshotError,
+  SerializeStateDeferredError,
+} from '../core/error.js'
 import {
   GhosttyKeyEncoder,
   GhosttyMouseEncoder,
@@ -41,6 +45,7 @@ import type {
   TerminalTextMeasurement,
   TerminalLine,
   TerminalLogicalLine,
+  TerminalOptions,
   TerminalScrollbar,
   TerminalSelectionFormatOptions,
   TerminalWorkingDirectory,
@@ -58,6 +63,7 @@ import {
   nativeGrid,
   normalizeColorScheme,
   normalizeGrid,
+  sessionGrid,
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
@@ -471,12 +477,45 @@ function applyTheme(terminal: GhosttyTerminal, theme: TerminalTheme): void {
   terminal.setDefaultPalette(theme.palette)
 }
 
-function applyInitialAppearance(terminal: GhosttyTerminal, appearance: TerminalAppearance): void {
-  applyTheme(terminal, appearance.theme)
-  terminal.setDefaultCursorStyle(appearance.cursor.style)
-  terminal.setDefaultCursorBlink(appearance.cursor.blink)
-  terminal.setScrollbackLimit(appearance.scrollbackLimit)
-  terminal.setScrollbackByteLimit(appearance.scrollbackByteLimit)
+type CreationOptions = Pick<TerminalSessionOptions, 'appearance' | 'serializable' | 'state'>
+
+// A restored session keeps the snapshot's grid unless the caller names one.
+function nativeTerminalOptions(
+  options: CreationOptions,
+  effects: TerminalEffects,
+): TerminalOptions {
+  const requested = options.appearance?.grid
+  const size = nativeGrid(normalizeGrid(defaultGrid, requested))
+  const serializable = options.serializable
+  if (!options.state) return { ...size, effects, serializable }
+  return {
+    cellHeight: requested?.cellHeight === undefined ? undefined : size.cellHeight,
+    cellWidth: requested?.cellWidth === undefined ? undefined : size.cellWidth,
+    columns: requested?.columns,
+    effects,
+    rows: requested?.rows,
+    serializable,
+    state: options.state,
+  }
+}
+
+// A restored terminal already holds its colors, cursor defaults and scrollback budgets.
+function applyInitialAppearance(
+  terminal: GhosttyTerminal,
+  appearance: TerminalAppearance,
+  options: CreationOptions,
+): void {
+  const requested = options.appearance ?? {}
+  const restored = options.state !== undefined
+  if (!restored || requested.theme) applyTheme(terminal, appearance.theme)
+  if (!restored || requested.cursor) {
+    terminal.setDefaultCursorStyle(appearance.cursor.style)
+    terminal.setDefaultCursorBlink(appearance.cursor.blink)
+  }
+  if (!restored || requested.scrollbackLimit !== undefined)
+    terminal.setScrollbackLimit(appearance.scrollbackLimit)
+  if (!restored || requested.scrollbackByteLimit !== undefined)
+    terminal.setScrollbackByteLimit(appearance.scrollbackByteLimit)
 }
 
 function readScrollSnapshot(terminal: GhosttyTerminal): TerminalScrollEvent {
@@ -661,16 +700,15 @@ export class TerminalSession<TEvent = unknown> {
       const lease = await acquireRuntime(options.runtime)
       partial.runtime = lease.runtime
       ownedRuntime = lease.owned
-      const grid = normalizeGrid(defaultGrid, options.appearance?.grid)
       const colorScheme = normalizeColorScheme(options.appearance?.colorScheme ?? 'dark')
       const effectState = createEffectState(colorScheme, options.clipboardWrite)
-      const terminal = lease.runtime.createTerminal({
-        ...nativeGrid(grid),
-        effects: effectState.effects,
-      })
+      const terminal = lease.runtime.createTerminal(
+        nativeTerminalOptions(options, effectState.effects),
+      )
       partial.terminal = terminal
+      const grid = sessionGrid(terminal, options.appearance?.grid)
       const appearance = createAppearance(terminal, grid, options.appearance)
-      applyInitialAppearance(terminal, appearance)
+      applyInitialAppearance(terminal, appearance, options)
       const renderState = lease.runtime.createRenderState(terminal)
       partial.renderState = renderState
       const key = new GhosttyKeyEncoder(terminal)
@@ -790,6 +828,24 @@ export class TerminalSession<TEvent = unknown> {
   lineCount(): number {
     this.ensureActive()
     return this.terminal.lineCount()
+  }
+
+  /**
+   * Complete terminal state for `TerminalSession.create({ state })`; see
+   * `GhosttyTerminal.serializeState`. Also defers with reason `'pending-clear'` while a clear waits
+   * for an escape sequence to end, so a snapshot never misses that clear.
+   */
+  serializeState(): Uint8Array {
+    // The core's busy state owns reentrancy; check it before the session's generic write guard.
+    if (this.terminal.busy) throw reentrantSnapshotError()
+    this.ensureActive()
+    if (this.pendingClearBytes !== undefined) {
+      throw new SerializeStateDeferredError(
+        'pending-clear',
+        'A clear is waiting for an unfinished escape sequence; retry after the next write',
+      )
+    }
+    return this.terminal.serializeState()
   }
 
   readLines(start: number, end: number, options: ReadLinesOptions = {}): readonly TerminalLine[] {

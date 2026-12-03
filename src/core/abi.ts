@@ -308,6 +308,11 @@ export const enum FormatterOption {
   Selection = 4,
 }
 
+export const enum SnapshotDecoderOption {
+  MaxContinuationBytes = 1,
+  RetainContinuation = 2,
+}
+
 export const enum SelectionOrder {
   Forward = 0,
 }
@@ -589,6 +594,21 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
     bufferLength: number,
     outWritten: number,
   ): number
+  ghostty_snapshot_encode_alloc(
+    terminal: number,
+    allocator: number,
+    outPointer: number,
+    outLength: number,
+  ): number
+  ghostty_snapshot_decoder_new_buf(
+    allocator: number,
+    outDecoder: number,
+    data: number,
+    length: number,
+  ): number
+  ghostty_snapshot_decoder_set(decoder: number, option: number, value: number): number
+  ghostty_snapshot_decoder_decode(decoder: number, outTerminal: number): number
+  ghostty_snapshot_decoder_free(decoder: number): void
   ghostty_terminal_selection_ordered(
     terminal: number,
     selection: number,
@@ -713,6 +733,7 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
 }
 
 export interface BridgeFunctions {
+  bridge_abort_sequence(terminal: number): void
   bridge_pwd_suffix_is_empty(
     terminal: number,
     columns: number,

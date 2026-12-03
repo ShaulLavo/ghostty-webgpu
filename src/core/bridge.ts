@@ -35,6 +35,7 @@ const callbackNames = [
 ] as const
 
 const nativeFunctions = {
+  bridge_abort_sequence: true,
   bridge_acknowledge: true,
   bridge_build_bidi_frame: true,
   bridge_build_frame: true,
@@ -294,6 +295,10 @@ export class CallbackBridge {
       target.customOsc.delete(number)
       if (target.customOsc.size === 0) this.configureCustomOsc(terminal, false)
     }
+  }
+
+  customOscNumbers(terminal: number): readonly number[] {
+    return Array.from(this.targets.get(terminal)?.customOsc.keys() ?? [])
   }
 
   private configureCustomOsc(terminal: number, enabled: boolean): void {

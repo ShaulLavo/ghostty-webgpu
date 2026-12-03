@@ -158,6 +158,10 @@ export interface TerminalSessionOptions<TEvent = unknown> {
   readonly clipboardWrite?: TerminalClipboardWritePolicy
   readonly links?: LinkResolverOptions<TEvent>
   readonly runtime?: TerminalSessionRuntime
+  /** Track up to 4 KiB of unfinished input so `serializeState()` can cut mid-sequence. */
+  readonly serializable?: boolean
+  /** Bytes from `serializeState()` to restore. Grid, theme, cursor and scrollback default to the restored terminal's. */
+  readonly state?: Uint8Array
 }
 
 export type TerminalInputData = string | Uint8Array

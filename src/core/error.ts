@@ -22,6 +22,40 @@ export class GhosttyError extends Error {
   }
 }
 
+/** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
+export type SerializeStateDeferral =
+  | 'custom-osc'
+  | 'pending-clear'
+  | 'reentrant'
+  | 'unfinished-sequence'
+
+/** `serializeState()` can't cut at this point in the stream. Every other failure is a `GhosttyError`. */
+export class SerializeStateDeferredError extends GhosttyError {
+  readonly reason: SerializeStateDeferral
+
+  constructor(reason: SerializeStateDeferral, message: string, cause?: unknown) {
+    super(message, { cause, operation: 'terminal.serializeState' })
+    this.name = 'SerializeStateDeferredError'
+    this.reason = reason
+  }
+}
+
+/** The deferral for a snapshot taken while the terminal is busy; see `GhosttyTerminal.busy`. */
+export function reentrantSnapshotError(): SerializeStateDeferredError {
+  return new SerializeStateDeferredError(
+    'reentrant',
+    'serializeState() ran inside a write or terminal callback; retry after it returns',
+  )
+}
+
+/** A write into a terminal from a callback its own in-progress parse fired. */
+export function reentrantWriteError(): GhosttyError {
+  return createGhosttyError(
+    'terminal.reentry',
+    'A terminal cannot be written from a callback of its own write; queue the write until that write returns',
+  )
+}
+
 export function assertGhosttyResult(operation: string, result: number): void {
   if (result === GhosttyResult.Success) return
   const name = resultNames[result] ?? 'unknown result'

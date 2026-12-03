@@ -54,6 +54,59 @@ terminal.dispose()
 runtime.dispose()
 ```
 
+## terminal state snapshots
+
+`serializeState()` on `GhosttyTerminal` or `TerminalSession` returns the whole terminal as bytes in
+upstream Ghostty's snapshot format. That covers both screens and their scrollback, the cursor and
+saved cursor, modes and saved modes, the scrolling region, tabstops, charsets, the per-screen Kitty
+keyboard stacks, colors, default cursor style, scrollback budgets, cell size, title and working
+directory. Pass the bytes as `state` to `createTerminal()` or `TerminalSession.create()` to get an
+equivalent terminal. Grid, colors, cursor and scrollback default to the snapshot's; options you
+name, such as `columns` or a session `theme`, override them.
+
+- Restoring replays nothing and changes nothing the snapshot carries, so it never answers a query,
+  sends a size report or rings the bell a second time. To keep one party answering queries, create
+  the restored view without `writePty` or drop its `origin: 'reply'` data.
+- Every terminal tracks its unfinished input in one native buffer, which `clear()` reads too: 4
+  bytes by default, enough for a split UTF-8 character or a short CSI. Create the source with
+  `serializable: true` to track up to 4 KiB, so most escape sequences can be cut. The pending bytes
+  travel in the snapshot: write the bytes that arrive after `serializeState()` to the restored
+  terminal and the sequence completes there exactly once.
+- When it can't cut at this point in the stream, `serializeState()` throws
+  `SerializeStateDeferredError`, a `GhosttyError` whose `reason` says why:
+  - `'reentrant'`: called while the terminal is `busy`, inside a write, resize, reset or mode
+    change or a callback one fires, such as `bell` or a clipboard policy.
+  - `'unfinished-sequence'`: the unfinished input is longer than the terminal tracks.
+  - `'custom-osc'`: a custom OSC the source subscribes to is unfinished, so its `customOSC` event
+    fires exactly once, on the source.
+  - `'pending-clear'`, on a `TerminalSession`: a `clear()` waits for an escape sequence to end.
+
+  Retry after the next write. Any other error is a real failure.
+
+- A callback that throws during a write ends the write there and aborts the escape sequence it was
+  in, as CAN does, so the next write starts between sequences and a snapshot can cut right away.
+- A callback can't write into its own terminal while that terminal's write is still parsing:
+  `write()`, `writeThroughGround()` and `clear()` throw a `GhosttyError` with operation
+  `'terminal.reentry'`. Queue the write, for example with `queueMicrotask`, until the outer write
+  returns. Writing into a different terminal is fine. `TerminalSession` already refuses every
+  operation during its writes and delivers its events after them.
+
+- Not carried: the selection, the viewport scroll position, and the history behind
+  `workingDirectoryAt()`, which answers only the current directory after a restore.
+- The format is versioned by the wasm build. Bytes from another build or format version throw a
+  `GhosttyError` instead of restoring.
+
+```ts
+const session = await TerminalSession.create({ serializable: true })
+// Retry when this throws SerializeStateDeferredError; surface anything else.
+const state = session.serializeState()
+const view = runtime.createTerminal({ state })
+pty.onData((bytes) => {
+  session.write(bytes)
+  view.write(bytes)
+})
+```
+
 ## batched output
 
 `writeBatched(data, { signal })` is an opt-in asynchronous producer path in both entries. It copies

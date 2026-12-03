@@ -28,6 +28,7 @@
         "scripts/performance/queue-lifecycle.ts",
         "scripts/performance/queue-lifecycle-entry.ts",
         "scripts/performance/selection-copy-probe.ts",
+        "scripts/performance/terminal-state-benchmark.ts",
         "scripts/performance/upload-gap-benchmark.ts",
         "scripts/performance/x7-publication-benchmark.ts",
         "scripts/wasm-provenance.ts"

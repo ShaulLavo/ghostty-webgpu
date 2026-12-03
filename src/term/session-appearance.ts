@@ -41,11 +41,6 @@ const defaultFont: TerminalFontSettings = Object.freeze({
   weight: 400,
 })
 
-const defaultCursor: TerminalCursorSettings = Object.freeze({
-  blink: false,
-  style: 'block',
-})
-
 function validatePositive(name: string, value: number, integer: boolean): number {
   if (!Number.isFinite(value) || value <= 0) {
     throw new RangeError(`${name} must be a finite positive number`)
@@ -143,6 +138,22 @@ export function normalizeGrid(
   })
 }
 
+/** The grid a session over this terminal shows: its size, with cells in CSS pixels. */
+export function sessionGrid(
+  terminal: GhosttyTerminal,
+  requested: Partial<TerminalGrid> = {},
+): TerminalGrid {
+  const { cellHeight, cellWidth, columns, rows } = terminal.size
+  const pixelRatio = requested.pixelRatio ?? defaultGrid.pixelRatio
+  return normalizeGrid(defaultGrid, {
+    cellHeight: requested.cellHeight ?? cellHeight / pixelRatio,
+    cellWidth: requested.cellWidth ?? cellWidth / pixelRatio,
+    columns,
+    pixelRatio,
+    rows,
+  })
+}
+
 export function nativeGrid(grid: TerminalGrid): TerminalSize {
   const geometry = normalizeCellGeometry(grid)
   return {
@@ -206,8 +217,15 @@ function normalizeBackgroundOpacity(value: number): number {
   throw new TypeError(`backgroundOpacity must be between 0 and 1: ${String(value)}`)
 }
 
+// Starts from the terminal's own defaults, which a restored terminal brings from its snapshot.
 function createDefaultTheme(terminal: GhosttyTerminal): TerminalTheme {
-  return copyTheme({ ...defaultRendererTheme, palette: terminal.defaultPalette })
+  return copyTheme({
+    ...defaultRendererTheme,
+    background: terminal.defaultBackgroundColor ?? defaultRendererTheme.background,
+    cursor: terminal.defaultCursorColor ?? defaultRendererTheme.cursor,
+    foreground: terminal.defaultForegroundColor ?? defaultRendererTheme.foreground,
+    palette: terminal.defaultPalette,
+  })
 }
 
 export function createAppearance(
@@ -219,12 +237,15 @@ export function createAppearance(
   return freezeAppearance({
     backgroundOpacity: normalizeBackgroundOpacity(options.backgroundOpacity ?? 1),
     colorScheme: normalizeColorScheme(options.colorScheme ?? 'dark'),
-    cursor: normalizeCursor(defaultCursor, options.cursor),
+    cursor: normalizeCursor(
+      { blink: terminal.defaultCursorBlink, style: terminal.defaultCursorStyle },
+      options.cursor,
+    ),
     font: normalizeFont(defaultFont, options.font),
     grid,
     rendererTheme: copyRendererTheme(theme),
     scrollbackByteLimit: options.scrollbackByteLimit ?? terminal.scrollbackByteLimit,
-    scrollbackLimit: options.scrollbackLimit,
+    scrollbackLimit: options.scrollbackLimit ?? terminal.scrollbackLimit,
     theme,
   })
 }
