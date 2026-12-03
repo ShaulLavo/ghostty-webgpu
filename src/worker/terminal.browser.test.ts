@@ -45,7 +45,8 @@ function container(): HTMLDivElement {
   return value
 }
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5_000
+  // A hang cap above Firefox's ~10 s compositor pending-transaction stall, which pauses frames.
+  const deadline = Date.now() + 30_000
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('Submitted worker frame did not arrive')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -763,7 +764,6 @@ it.each(['normal', 'held', 'retired-held', 'replacement-held'] as const)(
       terminate.mockRestore()
     }
   },
-  10_000,
 )
 
 it.each(['release', 'deadline'] as const)(
@@ -887,7 +887,6 @@ it.each(['release', 'deadline'] as const)(
       channel.close()
     }
   },
-  10_000,
 )
 
 it('rejects unfinished worker cleanup at the shared shutdown deadline', async () => {
@@ -947,7 +946,7 @@ it('rejects unfinished worker cleanup at the shared shutdown deadline', async ()
     terminate.mockRestore()
     timeout.mockRestore()
   }
-}, 20_000)
+})
 
 it('reacquires a live device and repaints after public worker device loss', async () => {
   requireWebGpu()
@@ -1010,7 +1009,7 @@ it('reacquires a live device and repaints after public worker device loss', asyn
     )
     channel.close()
   }
-}, 15_000)
+})
 
 async function expectBottom(terminal: TerminalApi): Promise<void> {
   await eventually(() => {
@@ -1086,7 +1085,6 @@ it.each(['main', 'webgl', 'webgpu'] as const)(
     terminal.textarea!.dispatchEvent(paste)
     await expectBottom(terminal)
   },
-  20_000,
 )
 
 describe.each(['main', 'webgl', 'webgpu'] as const)('%s shared await-style terminal', (mode) => {
@@ -1161,7 +1159,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s shared await-style termi
     })
     await terminal.reset()
     await eventually(() => terminal.visibleLines().every((line) => line.trim() === ''))
-  }, 25_000)
+  })
 })
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1185,7 +1183,6 @@ it.each(['webgl', 'webgpu'] as const)(
       window.requestAnimationFrame = request
     }
   },
-  20_000,
 )
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1228,7 +1225,6 @@ it.each(['webgl', 'webgpu'] as const)(
     expect(Object.isFrozen(terminal.submittedFrame!.theme)).toBe(true)
     expect(terminal.submittedFrame!.font.settings.family).toBe(family)
   },
-  20_000,
 )
 
 it.each(['webgl', 'webgpu'] as const)(
@@ -1266,7 +1262,6 @@ it.each(['webgl', 'webgpu'] as const)(
     )
     expect(terminal.visibleLines()[0]).toHaveLength(fitted)
   },
-  20_000,
 )
 
 it('processes transferred producer output before an explicit control fence and actor disposal', async () => {
@@ -1307,7 +1302,7 @@ it('processes transferred producer output before an explicit control fence and a
   channel.port1.postMessage({ ...identity, type: 'output', sequence: 2, data: tail }, [tail.buffer])
   await disposal
   channel.port1.close()
-}, 20_000)
+})
 
 it('rejects pending authority at host disposal and awaits worker cleanup', async () => {
   await requireWorkerWebGl()
@@ -1357,7 +1352,7 @@ it.each(['generation', 'control'] as const)(
       new Promise<import('./protocol.js').WorkerMessage>((resolve, reject) => {
         const timeout = setTimeout(
           () => reject(new DOMException('Actor reply timed out', 'TimeoutError')),
-          5_000,
+          30_000,
         )
         channel.port1.onmessage = ({ data }) => {
           clearTimeout(timeout)
@@ -2399,7 +2394,6 @@ it.each(['main', 'webgpu', 'webgl'] as const)(
     await new Promise((resolve) => setTimeout(resolve, 1300))
     expect(frames).toBe(settled)
   },
-  15_000,
 )
 
 it.each(['main', 'webgpu', 'webgl'] as const)(
@@ -2424,5 +2418,4 @@ it.each(['main', 'webgpu', 'webgl'] as const)(
     )
     expect(frames).toBe(settled)
   },
-  15_000,
 )

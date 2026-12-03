@@ -91,8 +91,11 @@ export function createBrowserTestConfig() {
         screenshotFailures: false,
         commands: { insertText },
       },
-      // Polls wait for an outcome; one pixel screenshot on a loaded CI runner can use most of the 1s default.
-      expect: { poll: { timeout: 10_000 } },
+      // Polls and tests wait for outcomes, so these are hang caps, not speed limits. Firefox can
+      // stop every refresh-driver tick, requestAnimationFrame included, for about 10 s while a
+      // compositor transaction stays pending ("entering wait mode"), so both caps sit well above it.
+      expect: { poll: { timeout: 30_000 } },
+      testTimeout: 60_000,
       // SwiftShader can lose adapters when browser files churn WebGPU devices concurrently.
       fileParallelism: false,
       include: [
