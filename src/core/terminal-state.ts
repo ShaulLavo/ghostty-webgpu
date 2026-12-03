@@ -31,7 +31,7 @@ interface NativeState {
   readonly memory: WasmMemory
 }
 
-export interface CursorDefaults {
+interface CursorDefaults {
   readonly blink: boolean
   readonly style: TerminalCursorStyle
 }
