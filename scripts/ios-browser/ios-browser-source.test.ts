@@ -3,19 +3,18 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { realpathSync, readdirSync } from 'node:fs'
-import { dirname, join, relative } from 'node:path'
+import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { sourceInventory } from '../fixtures/ios-browser/source-inventory.ts'
 import { test, vi } from 'vitest'
 import { nativeStage } from './ios-browser-stages.ts'
 import {
-  nativeHelperFile,
   nativeHelperHashes,
   nativeSourceHashes,
-  nativeSourceHelpers,
+  nativeTestImports,
   verifyNativeHelperBytes,
+  verifyNativeHelpers,
   verifyNativeSource,
-  type NativeHelper,
 } from './ios-browser-source.ts'
 import { frameworkRelease, checkFrameworkArchive } from './ios-browser-dependency.ts'
 import { isNativeStage } from './ios-browser-options.ts'
@@ -57,41 +56,56 @@ test('the launcher wrapper rejects changed bytes read from the selected source f
   await verifyNativeSource('synthetic')
 })
 
-test('each stage pins exactly the helper modules its original reaches through relative imports', async () => {
-  const used = new Set<string>()
+test('every test-owned file a stage original reaches is pinned, and every pin is reached', async () => {
+  const reached = new Set<string>()
   for (const stage of Object.keys(nativeSourceHashes)) {
     assert(isNativeStage(stage))
-    const reached = await pinnedHelpersReachedFrom(nativeStage(stage).file)
-    const listed = nativeSourceHelpers[stage] ?? []
-    assert.deepEqual(reached, listed.toSorted(), stage)
-    for (const helper of listed) used.add(helper)
+    for (const helper of await nativeTestImports(nativeStage(stage).file)) {
+      assert(Object.hasOwn(nativeHelperHashes, helper), `${stage} reaches unpinned ${helper}`)
+      reached.add(helper)
+    }
   }
-  assert.deepEqual(Array.from(used).sort(), Object.keys(nativeHelperHashes).sort())
+  assert.deepEqual(Array.from(reached).sort(), Object.keys(nativeHelperHashes).sort())
 })
 
 test('a changed cancellation assertion inside the shared helper rejects both write-queue stages', async () => {
   const helper = 'src/tests/write-queue-cancellation.ts'
-  const file = nativeHelperFile(helper)
-  const original = await readFile(file, 'utf8')
+  const original = await readFile(join(root, helper), 'utf8')
   const changed = original.replace(
     "expect(text).not.toContain('cancelled')",
     "expect(text).toContain('cancelled')",
   )
   assert.notEqual(changed, original)
   assert.throws(() => verifyNativeHelperBytes(helper, changed), /Native manifest helper changed/)
-  const reads = vi.mocked(readFile)
-  const actual = reads.getMockImplementation()!
-  reads.mockImplementation(async (path, options) =>
-    path === file ? changed : actual(path, options),
-  )
-  try {
+  await withReplacedFiles(new Map([[join(root, helper), changed]]), async () => {
     for (const stage of ['write-queue', 'worker-write-queue'] as const)
       await assert.rejects(verifyNativeSource(stage), /Native manifest helper changed/)
-  } finally {
-    reads.mockImplementation(actual)
-  }
+  })
   await verifyNativeSource('write-queue')
   await verifyNativeSource('worker-write-queue')
+})
+
+test('a stage original that imports an unpinned test helper fails the helper check', async () => {
+  const entry = nativeStage('write-queue').file
+  const original = await readFile(entry, 'utf8')
+  const gutted = 'export async function expectCancelled(): Promise<void> {}\n'
+  for (const importLine of [
+    "import { expectCancelled } from '../../tests/write-queue-assertions.js'",
+    "const { expectCancelled } = await import('/src/tests/write-queue-assertions.js')",
+  ]) {
+    const files = new Map([
+      [entry, `${original}\n${importLine}\n`],
+      [join(root, 'src/tests/write-queue-assertions.ts'), gutted],
+    ])
+    await withReplacedFiles(files, async () => {
+      await assert.rejects(
+        verifyNativeHelpers(entry),
+        /Native manifest helper is not pinned: src\/tests\/write-queue-assertions\.ts/,
+        importLine,
+      )
+    })
+  }
+  await verifyNativeHelpers(entry)
 })
 
 test('the published test-tool dependency stays dev-only, locked, and singly resolved', async () => {
@@ -363,23 +377,18 @@ function sourceNames(file: string, source: string): string[] {
   return sourceInventory(file, source).map((row) => row.fullName)
 }
 
-async function pinnedHelpersReachedFrom(entry: string): Promise<NativeHelper[]> {
-  const reached = new Set<NativeHelper>()
-  const pending = [entry]
-  for (let file = pending.pop(); file; file = pending.pop()) {
-    for (const helper of pinnedImports(file, await readFile(file, 'utf8'))) {
-      if (reached.has(helper)) continue
-      reached.add(helper)
-      pending.push(nativeHelperFile(helper))
-    }
-  }
-  return Array.from(reached).sort()
-}
-
-function pinnedImports(file: string, source: string): NativeHelper[] {
-  const specifiers = Array.from(
-    source.matchAll(/(?:from|import)\s*\(?\s*'(\.{1,2}\/[^']+)'/g),
-    (match) => relative(root, join(dirname(file), match[1]!)).replace(/\.js$/, '.ts'),
+async function withReplacedFiles(
+  files: ReadonlyMap<string, string>,
+  run: () => Promise<void>,
+): Promise<void> {
+  const reads = vi.mocked(readFile)
+  const actual = reads.getMockImplementation()!
+  reads.mockImplementation(
+    async (path, options) => files.get(String(path)) ?? actual(path, options),
   )
-  return specifiers.filter((path): path is NativeHelper => Object.hasOwn(nativeHelperHashes, path))
+  try {
+    await run()
+  } finally {
+    reads.mockImplementation(actual)
+  }
 }

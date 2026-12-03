@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseSync } from 'oxc-parser'
 import type { NativeStage } from './ios-browser-options.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 
@@ -53,39 +56,116 @@ export const nativeSourceHashes = {
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
 } satisfies Record<NativeStage, string>
 
-// Test-owned modules that stage originals import, pinned by repository path alongside them.
-export const nativeHelperHashes = {
+// Test-owned files reached from stage originals, pinned by repository path alongside them.
+export const nativeHelperHashes: Readonly<Record<string, string>> = {
+  'bench/comparison-fixtures.ts':
+    '3b1ac9fd005cfca5886d643ddf005e2eab8c79d6aa801d4aeccd5c1e7604496a',
+  'bench/comparison-legacy-text.ts':
+    '313af5565d05a3059cef73f964c3d0f81fb4abebda82254a18457de12991e59c',
+  'bench/comparison-metrics.ts': '41033e1512dc2e4127becb655ff3642085801befc73bd2753fd67bf5912cffda',
+  'bench/native-state.ts': 'a1ced0882936b915b09e8a2ce52ac7f7041952a4abbdbac6351dd93a58d8118f',
+  'bench/renderer-benchmark-types.ts':
+    '2b831cf3e0b99ad0fc3bc63b6999f0c88312220bcb3074e6fb14e3f0b182a2a0',
+  'bench/renderer-factory.ts': 'd88799f71ab101d6a9e621d5243f69f9cac9673c8f99ab6828ff8305f3821273',
+  'src/bidi/tests/browser-capabilities.ts':
+    '0bfa419fbc181c8ec95e5840c843d4729e025ebf5172b13ed12fec61d8eb0780',
+  'src/core/tests/bulk-parity.ts':
+    'efab329db7c64257ed495c704e5d175edd6d34a67a2c1d4ed792bd6f04bb38af',
+  'src/core/tests/per-cell-reader.ts':
+    'ebd8d484aa2c88f45548f766ec46a61105b617fafb5bb2de1b35e9f4379cfbdd',
   'src/dom/tests/displayed-session.ts':
     '836e13354f44dce53a7979d913881f7a836293c19d9305092bf96038a4ce927f',
+  'src/render/canvas/tests/font.ts':
+    '43c4012cf46a6972b204b6c51ba898ac5aa8c7a99e948049132a968f82b20e63',
+  'src/render/canvas/tests/full-repaint.ts':
+    'a84faaa2ddcb4756d9364b347bfb5d7a0a85b2d6fbfaed4bd969352ef76c3699',
+  'src/render/canvas/tests/reference-renderer.ts':
+    '450bae25105f15a9caa06bbee98af1bf74becc2aa85657923eca69583392ee35',
+  'src/render/canvas/tests/reference-target.ts':
+    'ecfcd809a1847529d3d2669d5c0f35f17fc066d5aaa2dfff54883ed333634f98',
+  'src/render/pixels/tests/reference-stamp-cache.ts':
+    'e96e50e7dce7a4f77b6bef4ece842223af9ab0335566822421ae8a2d04e5a7e3',
+  'src/render/pixels/tests/stamp-storage.ts':
+    '59bed01ff2d75fac7acd584350483aa749e95b2d6902dcdd74cd8491411b5a83',
   'src/render/tests/comparison-sheet.ts':
     '7d24f1734991148c399e2e65503c22b642a5851324adba55ac61a4d542ddc7c8',
+  'src/render/tests/device-limits.ts':
+    '73eb106c1eb787962bde7d795e0563adb36e08d986ff8be8da52004511ce82d5',
   'src/render/tests/fake-clock.ts':
     '196ebb8f7d6447612769c5ae9e94d0abee47063672eca1abaa6998fb4e681c8c',
+  'src/render/tests/fixture-png.ts':
+    '70532feacfc00cb0279f7ccabd48e3b6204af3e6c1657d4a45a4e9ba3dd448a5',
+  'src/render/tests/native-state.ts':
+    'fa1eecaf4f082fb365c5ee9efd4e01a86f3fea5ddbd255317d97ea21b46ac9fa',
+  'src/render/tests/navigator.ts':
+    '669d7d55665d2f72b9cc05ee840f9eb8749f0ffe09b858fffea5707b9eff32d9',
+  'src/render/tests/platforms.ts':
+    '9109991c7d24a32f24dfdb5e30dc0ba086dbe875c1d9daa10a9082105d703e93',
   'src/render/tests/render-fixtures.ts':
     '8d2fc77fdcf5282d3ca255c8ac12b26cf51eb054a73d4414553fb5762316ee7c',
+  'src/render/tests/webgpu-capability.ts':
+    'a5717c796e8e8a5c4abf2be904fcf1b508594afebabdf16f767cbbdab950b370',
+  'src/render/tests/worker-webgl-capability.ts':
+    '23baaf3cbd2ccd235b2085e70e3f8118c82033400d4aebb5ccf51fe483380cb3',
+  'src/render/webgl/tests/fixture.ts':
+    'f8cda88300bb29bcb53b0f567ede9b2b013b96ba31cfb0a3ed368ace5ab68b03',
+  'src/tests/fonts.ts': 'bcd5349102191d841907c49920bb810b3f00d7b8dc604717be2968291ecb1f1c',
   'src/tests/write-queue-cancellation.ts':
     'fc05549c4e182dc35d02c541352d2803c7d29d43c4184378cb45e866793d0fc6',
-} as const
-
-export type NativeHelper = keyof typeof nativeHelperHashes
-
-// Every pinned helper a stage original reaches through its imports.
-export const nativeSourceHelpers: Partial<Record<NativeStage, readonly NativeHelper[]>> = {
-  'shared-atlas': ['src/render/tests/fake-clock.ts', 'src/render/tests/render-fixtures.ts'],
-  'displayed-frame-boundaries': [
-    'src/dom/tests/displayed-session.ts',
-    'src/render/tests/fake-clock.ts',
-  ],
-  'write-queue': ['src/tests/write-queue-cancellation.ts'],
-  'worker-write-queue': ['src/tests/write-queue-cancellation.ts'],
-  'glyph-constraints': ['src/render/tests/comparison-sheet.ts'],
-  sprites: ['src/render/tests/comparison-sheet.ts'],
 }
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
+const parsedExtensions = /\.(?:[cm]?[jt]sx?)$/
 
-export function nativeHelperFile(helper: NativeHelper): string {
-  return root + helper
+/** Test code: under a `tests/` directory, a `*.test.ts` file, or anything under `bench/`. */
+function isTestOwned(path: string): boolean {
+  return /(?:^|\/)tests\//.test(path) || path.endsWith('.test.ts') || path.startsWith('bench/')
+}
+
+/** Test-owned files reachable from `entry` through static and literal dynamic imports. */
+export async function nativeTestImports(entry: string): Promise<string[]> {
+  const found = new Set<string>()
+  const pending = [entry]
+  for (let file = pending.pop(); file !== undefined; file = pending.pop()) {
+    if (!parsedExtensions.test(file)) continue
+    for (const path of moduleImports(file, await readFile(file, 'utf8'))) {
+      if (!isTestOwned(path) || found.has(path) || root + path === entry) continue
+      found.add(path)
+      pending.push(root + path)
+    }
+  }
+  return Array.from(found).sort()
+}
+
+function moduleImports(file: string, source: string): string[] {
+  const { errors, module } = parseSync(file, source)
+  if (errors.length) throw new Error(`Cannot parse native manifest source: ${file}`)
+  const specifiers = module.staticImports
+    .map((entry) => entry.moduleRequest.value)
+    .concat(
+      module.staticExports.flatMap(({ entries }) =>
+        entries.flatMap((entry) => (entry.moduleRequest ? [entry.moduleRequest.value] : [])),
+      ),
+      module.dynamicImports.flatMap(({ moduleRequest }) =>
+        literalSpecifier(source.slice(moduleRequest.start, moduleRequest.end)),
+      ),
+    )
+  return specifiers.flatMap((specifier) => repositoryPath(file, specifier))
+}
+
+function literalSpecifier(expression: string): string[] {
+  const literal = /^(['"`])([^'"`$]*)\1$/.exec(expression.trim())
+  return literal ? [literal[2]!] : []
+}
+
+// Relative and Vite root-relative specifiers name repository files; packages do not.
+function repositoryPath(file: string, specifier: string): string[] {
+  const bare = specifier.replace(/\?.*$/, '')
+  if (!bare.startsWith('.') && !bare.startsWith('/')) return []
+  const absolute = bare.startsWith('/') ? join(root, bare) : join(dirname(file), bare)
+  const typed =
+    absolute.endsWith('.js') && !existsSync(absolute) ? absolute.slice(0, -3) + '.ts' : absolute
+  return [relative(root, typed)]
 }
 
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
@@ -93,13 +173,21 @@ export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint
   throw new Error(`Native manifest source changed: ${nativeStage(stage).file}`)
 }
 
-export function verifyNativeHelperBytes(helper: NativeHelper, bytes: string | Uint8Array): void {
-  if (createHash('sha256').update(bytes).digest('hex') === nativeHelperHashes[helper]) return
+export function verifyNativeHelperBytes(helper: string, bytes: string | Uint8Array): void {
+  const pinned = nativeHelperHashes[helper]
+  if (!pinned) throw new Error(`Native manifest helper is not pinned: ${helper}`)
+  if (createHash('sha256').update(bytes).digest('hex') === pinned) return
   throw new Error(`Native manifest helper changed: ${helper}`)
 }
 
+/** Checks every test-owned file `entry` reaches against its pin. */
+export async function verifyNativeHelpers(entry: string): Promise<void> {
+  for (const helper of await nativeTestImports(entry))
+    verifyNativeHelperBytes(helper, await readFile(root + helper))
+}
+
 export async function verifyNativeSource(stage: NativeStage): Promise<void> {
-  verifyNativeSourceBytes(stage, await readFile(nativeStage(stage).file))
-  for (const helper of nativeSourceHelpers[stage] ?? [])
-    verifyNativeHelperBytes(helper, await readFile(nativeHelperFile(helper)))
+  const { file } = nativeStage(stage)
+  verifyNativeSourceBytes(stage, await readFile(file))
+  await verifyNativeHelpers(file)
 }
