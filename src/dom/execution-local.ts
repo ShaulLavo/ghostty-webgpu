@@ -64,6 +64,7 @@ type SessionCommands = Pick<
   | 'sendInput'
   | 'paste'
   | 'key'
+  | 'clear'
   | 'reset'
   | 'scrollToTop'
   | 'scrollToBottom'

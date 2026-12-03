@@ -88,6 +88,7 @@ type NativeCommands = Pick<
   | 'writeAndReadGeometry'
   | 'write'
   | 'writeln'
+  | 'clear'
   | 'reset'
   | 'scrollToTop'
   | 'scrollToBottom'
@@ -228,6 +229,7 @@ export const workerCommandNames: ReadonlySet<string> = new Set([
   'sendInput',
   'paste',
   'key',
+  'clear',
   'reset',
   'lineCount',
   'readLines',

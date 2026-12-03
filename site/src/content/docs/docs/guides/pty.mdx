@@ -70,6 +70,10 @@ A fast compiler or `cat` on a multi-megabyte log can outpace the browser if your
   </div>
 </details>
 
+## Clearing the screen
+
+`terminal.clear()` erases the active screen, its scrollback and the selection, and moves the cursor home. Modes such as bracketed paste and cursor keys, the title and colors stay as they were. If output stopped partway through a UTF-8 character, the screen clears at once and the character finishes after the clear. If it stopped partway through an escape sequence, the clear waits for the byte that ends the sequence, so the sequence is never split. That wait covers at most 64 KiB of further output. If the sequence is still open after that, the clear is cancelled, the terminal emits an `error` event with operation `terminal.clear`, and the output is left exactly as it arrived. To get the shell's prompt back, send Ctrl+L (form feed, byte `0x0C`) to the PTY after clearing.
+
 ## Handling reconnects cleanly
 
 Opening a fresh WebSocket needs an explicit session policy on the server:

@@ -1464,37 +1464,180 @@ describe('TerminalSession', () => {
     expect(session.scrollbar).toEqual({ length: 3, offset: 0, total: 3 })
   })
 
-  it('rejects non-ground clear without changing facade state or events', async () => {
+  it('defers a clear requested mid-OSC to the byte that ends the sequence', async () => {
     const session = await createSession({ appearance: { grid: grid({ columns: 5 }) } })
-    session.write('safe')
-    session.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 })
+    session.write('r0\r\nr1\r\nr2\r\nr3\r\nsafe')
+    session.selectRange({ x: 0, y: 2 }, { x: 3, y: 2 })
     session.write('\u001b]0;par')
     const before = {
       coordinates: session.selectionCoordinates(),
       cursor: session.cursor,
+      lines: session.readLines(0, Infinity),
       revision: session.revision,
-      selection: session.getSelection(),
     }
-    const events: string[] = []
+    const timeline: string[] = []
     const titles: string[] = []
-    session.on('selection', () => events.push('selection'))
-    session.on('scroll', () => events.push('scroll'))
-    session.on('renderRequest', () => events.push('render'))
+    session.on('selection', ({ hasSelection }) => timeline.push(`selection:${hasSelection}`))
+    session.on('scroll', ({ scrollbar }) => timeline.push(`scroll:${scrollbar.offset}`))
+    session.on('renderRequest', () => timeline.push('render'))
     session.on('title', ({ title }) => titles.push(title))
 
-    expect(() => session.clear()).toThrow(
-      'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
-    )
+    expect(session.clear()).toEqual({ revision: before.revision })
+    expect(session.clear()).toEqual({ revision: before.revision })
+    expect(timeline).toEqual([])
     expect({
       coordinates: session.selectionCoordinates(),
       cursor: session.cursor,
+      lines: session.readLines(0, Infinity),
       revision: session.revision,
-      selection: session.getSelection(),
     }).toEqual(before)
-    expect(events).toEqual([])
 
-    session.write('ser\u0007')
+    session.write('se')
+    expect(timeline).toEqual(['render'])
+    expect(session.readLines(0, Infinity)).toEqual(before.lines)
+
+    timeline.length = 0
+    expect(session.write('r\u0007next')).toEqual({ revision: before.revision + 2 })
     expect(titles).toEqual(['parser'])
+    expect(timeline).toEqual(['selection:false', 'scroll:0', 'render'])
+    expect(session.scrollbackLength).toBe(0)
+    expect(session.selectionCoordinates()).toBeUndefined()
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['next', ''])
+    expect(session.cursor).toMatchObject({ x: 4, y: 0 })
+
+    session.write('\r\nmore')
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['next', 'more'])
+  })
+
+  it('lands a deferred clear between a split CSI and the styled output after it', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 12 }) } })
+    session.write('old\r\nrows\u001b[3')
+    session.clear()
+    session.write(';4')
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['old', 'rows'])
+
+    session.write('mred\u001b[0m plain')
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['red plain', ''])
+    expect(session.cursor).toMatchObject({ x: 9, y: 0 })
+    session.renderState.update()
+    const cells = session.renderState.readRows()[0]!.cells
+    expect(cells[0]!.style).toMatchObject({ italic: true, underline: 1 })
+    expect(cells[4]!.style?.italic ?? false).toBe(false)
+  })
+
+  it('clears at once around a split UTF-8 character, which completes after the clear', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 6 }) } })
+    session.write(Uint8Array.of(0x61, 0xf0))
+    const revision = session.revision
+    expect(session.clear()).toEqual({ revision: revision + 1 })
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual([''])
+    session.write(Uint8Array.of(0x9f, 0x98, 0x84, 0x62))
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['\u{1F604}b'])
+  })
+
+  it('keeps the text after a malformed UTF-8 tail when clearing', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('old')
+    session.write(Uint8Array.of(0xf0))
+    session.clear()
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual([''])
+    session.write('ABC')
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['�ABC'])
+  })
+
+  it('cancels a clear when an escape sequence stays open for 64 KiB', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: Array<{ cause: unknown; operation: string }> = []
+    session.on('error', (error) => errors.push(error))
+    session.write('old\u001b]0;')
+    session.clear()
+    const chunk = 'x'.repeat(16 * 1024)
+    for (let index = 0; index < 3; index += 1) session.write(chunk)
+    expect(errors).toEqual([])
+    session.write(chunk + 'tail')
+    expect(errors).toHaveLength(1)
+    expect(errors[0]!.operation).toBe('terminal.clear')
+    expect(errors[0]!.cause).toMatchObject({ message: expect.stringContaining('Clear cancelled') })
+
+    session.write('\u0007new')
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['oldnew'])
+  })
+
+  it('writes the rest of a long unterminated sequence after cancelling the clear', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: string[] = []
+    session.on('error', ({ operation }) => errors.push(operation))
+    session.write('old\u001b]0;')
+    session.clear()
+    session.write('y'.repeat(8 * 1024 * 1024))
+    expect(errors).toEqual(['terminal.clear'])
+    session.write('\u0007\r\nnext')
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['old', 'next'])
+  })
+
+  it('clears at a terminator that arrives late but inside the limit', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    const errors: string[] = []
+    session.on('error', ({ operation }) => errors.push(operation))
+    session.write('old\u001b]0;')
+    session.clear()
+    session.write('z'.repeat(60 * 1024))
+    session.write('z'.repeat(4 * 1024 - 1) + '\u0007next')
+    expect(errors).toEqual([])
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['next'])
+  })
+
+  it('keeps the rest of a write when a clipboard callback mutates and detaches its buffer', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('old\u001b]52;c;QUJD')
+    session.clear()
+    const input = new TextEncoder().encode('\u0007ABC')
+    const writes: string[] = []
+    session.setClipboardWritePolicy((write) => {
+      writes.push(decoder.decode(write.contents[0]!.data))
+      input.fill(0x58)
+      structuredClone(input.buffer, { transfer: [input.buffer] })
+      return 'success'
+    })
+
+    session.write(input)
+
+    expect(writes).toEqual(['ABC'])
+    expect(input.byteLength).toBe(0)
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual(['ABC'])
+  })
+
+  it('applies a deferred clear inside writeAndReadGeometry', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('one\r\ntwo\u001b[')
+    session.clear()
+    const geometry = session.writeAndReadGeometry('Hdone')
+    expect(geometry.cursor).toMatchObject({ x: 4, y: 0 })
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['done', ''])
+  })
+
+  it('drops a pending clear when the terminal is reset', async () => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('x\u001b[')
+    session.clear()
+    session.reset()
+    session.write('2;3Hc')
+    expect(session.cursor).toMatchObject({ x: 3, y: 1 })
+    expect(session.readLines(0, 2).map((line) => line.text)).toEqual(['', '  c'])
+  })
+
+  it.each(['idle', 'deferred'] as const)('keeps input modes across a %s clear', async (timing) => {
+    const session = await createSession({ appearance: { grid: grid({ columns: 8 }) } })
+    session.write('\u001b[?2004h\u001b[?1h\u001b[?1004htext')
+    if (timing === 'deferred') session.write('\u001b[3')
+    session.clear()
+    if (timing === 'deferred') session.write('1m')
+    expect(session.readLines(0, 1).map((line) => line.text)).toEqual([''])
+    expect(decoder.decode(session.paste('a'))).toBe('\u001b[200~a\u001b[201~')
+    expect(
+      decoder.decode(session.key({ action: 'press', code: 'ArrowUp', composing: false, text: '' })),
+    ).toBe('\u001bOA')
+    expect(session.focusReportingEnabled).toBe(true)
   })
 
   it('copies clipboard writes, defaults to deny, and converts policy failures into errors', async () => {
