@@ -378,6 +378,10 @@ export const enum ClipboardWriteResult {
   IoError = 5,
 }
 
+export const enum TerminalBoundary {
+  Ground = 1,
+}
+
 export const enum TerminalOption {
   Userdata = 1,
   WritePty = 2,
@@ -555,6 +559,19 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
     outWritten: number,
   ): number
   ghostty_terminal_vt_write(terminal: number, data: number, length: number): void
+  ghostty_terminal_vt_write_until(
+    terminal: number,
+    data: number,
+    length: number,
+    boundaries: number,
+    outStop: number,
+  ): number
+  ghostty_terminal_continuation_buf(
+    terminal: number,
+    buffer: number,
+    length: number,
+    outWritten: number,
+  ): number
   ghostty_terminal_scroll_viewport(terminal: number, viewport: number): number
   ghostty_terminal_grid_ref(terminal: number, point: number, outRef: number): number
   ghostty_terminal_grid_ref_track(terminal: number, point: number, outRef: number): number

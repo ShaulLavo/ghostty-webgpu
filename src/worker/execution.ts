@@ -524,6 +524,9 @@ export class WorkerTerminalExecution {
   key(...args: Parameters<WorkerCommands['key']>) {
     return this.request('key', args)
   }
+  clear() {
+    return this.request('clear', [])
+  }
   reset() {
     return this.request('reset', [])
   }

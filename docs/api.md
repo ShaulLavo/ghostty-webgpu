@@ -67,15 +67,18 @@ name, such as `columns` or a session `theme`, override them.
 - Restoring replays nothing and changes nothing the snapshot carries, so it never answers a query,
   sends a size report or rings the bell a second time. To keep one party answering queries, create
   the restored view without `writePty` or drop its `origin: 'reply'` data.
-- Create the source with `serializable: true` to cut while a sequence is unfinished. It keeps up to
-  4 KiB of the pending sequence, which travels in the snapshot: write the bytes that arrive after
-  `serializeState()` to the restored terminal and the sequence completes there exactly once.
+- Every terminal tracks its unfinished input in one native buffer, which `clear()` reads too: 4
+  bytes by default, enough for a split UTF-8 character or a short CSI. Create the source with
+  `serializable: true` to track up to 4 KiB, so most escape sequences can be cut. The pending bytes
+  travel in the snapshot: write the bytes that arrive after `serializeState()` to the restored
+  terminal and the sequence completes there exactly once.
 - When it can't cut at this point in the stream, `serializeState()` throws
   `SerializeStateDeferredError`, a `GhosttyError` whose `reason` says why: `'reentrant'` inside a
-  write or a terminal callback such as `bell`, `'unfinished-sequence'` while a sequence is
-  unfinished on a terminal that isn't serializable or is longer than 4 KiB, and `'custom-osc'`
-  while a custom OSC the source subscribes to is unfinished, so its `customOSC` event fires exactly
-  once, on the source. Retry after the next write. Any other error is a real failure.
+  write or a terminal callback such as `bell`, `'unfinished-sequence'` while the unfinished input is
+  longer than the terminal tracks, `'custom-osc'` while a custom OSC the source subscribes to is
+  unfinished, so its `customOSC` event fires exactly once, on the source, and, on a
+  `TerminalSession`, `'pending-clear'` while a `clear()` waits for an escape sequence to end.
+  Retry after the next write. Any other error is a real failure.
 - Not carried: the selection, the viewport scroll position, and the history behind
   `workingDirectoryAt()`, which answers only the current directory after a restore.
 - The format is versioned by the wasm build. Bytes from another build or format version throw a

@@ -68,6 +68,8 @@ export interface TerminalPointerController {
   readonly pressedButtonCount: number
   readonly wheelResidual: number
   cancel(): void
+  /** Ends only a selection drag; mouse reporting and held buttons are left alone. */
+  cancelSelection(): void
   dispose(): void
 }
 
@@ -302,6 +304,19 @@ class PointerRoutingController implements TerminalPointerController {
   cancel(): void {
     if (this.disposed) return
     this.cancelSafely('pointer.cancel')
+  }
+
+  cancelSelection(): void {
+    if (this.disposed || this.ownerValue !== 'selection') return
+    const pointerId = this.activePointerId
+    this.activePointerId = undefined
+    this.setOwner('none')
+    try {
+      this.selection.cancel()
+    } catch (cause) {
+      this.reportError(cause, 'pointer.cancelSelection')
+    }
+    this.releaseCapture(pointerId)
   }
 
   dispose(): void {

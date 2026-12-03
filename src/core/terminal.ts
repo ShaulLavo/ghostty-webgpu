@@ -5,17 +5,13 @@ import {
   TerminalCursorStyle as NativeTerminalCursorStyle,
   TerminalData,
   TerminalMode,
+  TerminalBoundary,
   TerminalOption,
   TerminalScreen,
 } from './abi.js'
 import type { AbiLayout, AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
-import {
-  assertGhosttyResult,
-  createGhosttyError,
-  GhosttyError,
-  SerializeStateDeferredError,
-} from './error.js'
+import { assertGhosttyResult, createGhosttyError, SerializeStateDeferredError } from './error.js'
 import { readTerminalLines, readTerminalLogicalLine } from './grid-text.js'
 import { fieldOffset, requireLayout, type WasmMemory } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
@@ -26,7 +22,8 @@ import {
   decodeTerminalState,
   encodeTerminalState,
   pendingCustomOsc,
-  snapshotContinuation,
+  readContinuation,
+  scalarContinuationBytes,
   type StateHeader,
   trackContinuation,
 } from './terminal-state.js'
@@ -61,20 +58,26 @@ const uint32Max = 0xffffffff
 const int32Min = -0x80000000
 const int32Max = 0x7fffffff
 const visualClearSequence = '\x1b[22J\x1b[3J\x1b[H'
+const nul = Uint8Array.of(0)
+const emptyBytes = new Uint8Array()
+
+function utf8ScalarLength(lead: number): number {
+  if (lead >= 0xc2 && lead <= 0xdf) return 2
+  if (lead >= 0xe0 && lead <= 0xef) return 3
+  if (lead >= 0xf0 && lead <= 0xf4) return 4
+  return 0
+}
+
+/** Escape-sequence continuations start with ESC or a complete UTF-8-encoded C1 control. */
+function isUnfinishedScalar(bytes: Uint8Array): boolean {
+  return bytes.length > 0 && bytes.length < utf8ScalarLength(bytes[0]!)
+}
 
 const defaultSize: TerminalSize = {
   cellHeight: 16,
   cellWidth: 8,
   columns: 80,
   rows: 24,
-}
-
-function isUnavailableContinuation(cause: unknown): boolean {
-  if (!(cause instanceof GhosttyError)) return false
-  return (
-    cause.operation === 'ghostty_snapshot_encode_alloc' &&
-    cause.result === GhosttyResult.InvalidValue
-  )
 }
 
 function sameSize(first: TerminalSize, second: TerminalSize): boolean {
@@ -254,7 +257,7 @@ export class GhosttyTerminal {
   private readonly renderHoldListeners = new Set<(held: boolean) => void>()
   private renderHoldTimer?: ReturnType<typeof setTimeout>
   private disposed = false
-  private readonly serializable: boolean
+  private readonly continuationBytes: number
   private handleValue: number
   private sizeValue: TerminalSize
   private scrollbarLayout?: ScrollbarAbi
@@ -281,9 +284,10 @@ export class GhosttyTerminal {
     this.resources.ensureActive()
     this.effects = options.effects ?? {}
     this.sizeValue = normalizeTerminalSize(options)
-    this.serializable = options.serializable === true
+    const serializable = options.serializable === true
+    this.continuationBytes = serializable ? continuationLimitBytes : scalarContinuationBytes
     const restored = options.state
-      ? decodeTerminalState(this.resources, options.state, this.serializable)
+      ? decodeTerminalState(this.resources, options.state, serializable)
       : undefined
     this.handleValue = restored?.handle ?? this.createHandle()
     this.directoryHistory = new WorkingDirectoryHistory(
@@ -293,9 +297,12 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
-      // A restore applies size overrides before effects exist, so it can't emit a size report.
+      // A serializable restore keeps the decoded continuation and its cap; any other terminal
+      // starts tracking here. A restore applies size overrides before effects exist, so it can't
+      // emit a size report.
+      if (!restored?.retained)
+        trackContinuation(this.resources, this.handleValue, this.continuationBytes)
       if (restored) this.adoptRestoredState(options, restored.header)
-      else if (this.serializable) trackContinuation(this.resources, this.handleValue)
       this.resources.bridge.registerTerminal(
         this.handleValue,
         this.effects,
@@ -320,8 +327,9 @@ export class GhosttyTerminal {
    * restoring replays nothing, so it never answers a query again. Bytes written to this terminal
    * after the call belong after the state, and an unfinished sequence completes once, in the
    * restored one. Throws `SerializeStateDeferredError` when it can't cut here: during a write or a
-   * terminal callback, while a sequence is unfinished unless the terminal is `serializable` and the
-   * sequence fits 4 KiB, and while a subscribed custom OSC is unfinished. Retry after the next write.
+   * terminal callback, while unfinished input is longer than the terminal tracks (4 bytes, or
+   * 4 KiB when `serializable`), and while a subscribed custom OSC is unfinished. Retry after the
+   * next write.
    */
   serializeState(): Uint8Array {
     this.ensureActive()
@@ -331,41 +339,25 @@ export class GhosttyTerminal {
         'serializeState() ran inside a write or terminal callback; retry after it returns',
       )
     }
-    const ground = this.readBoolean(TerminalData.VtGround, 'VT_GROUND')
-    if (!ground && !this.serializable) {
+    const continuation = this.continuation()
+    if (!continuation) {
       throw new SerializeStateDeferredError(
         'unfinished-sequence',
-        'The parser is mid-sequence and the terminal is not serializable; retry after the next write',
+        `The parser holds more unfinished input than the ${this.continuationBytes} bytes it tracks; retry after the next write`,
       )
     }
-    const state = this.encodeState(ground)
-    if (!ground) this.assertNoPendingCustomOsc(state)
-    return state
-  }
-
-  private encodeState(ground: boolean): Uint8Array {
-    const header: StateHeader = {
+    this.assertNoPendingCustomOsc(continuation)
+    return encodeTerminalState(this.resources, this.handleValue, {
       cursor: { blink: this.defaultCursorBlinkValue, style: this.defaultCursorStyleValue },
       size: this.sizeValue,
-    }
-    try {
-      return encodeTerminalState(this.resources, this.handleValue, header)
-    } catch (cause) {
-      // Upstream reports a continuation it couldn't keep, one past the cap, as an invalid value.
-      if (ground || !isUnavailableContinuation(cause)) throw cause
-      throw new SerializeStateDeferredError(
-        'unfinished-sequence',
-        `The unfinished sequence is longer than ${continuationLimitBytes} bytes; retry after the next write`,
-        cause,
-      )
-    }
+    })
   }
 
   // A restored parser would rebuild the OSC before the view subscribes, losing its observation.
-  private assertNoPendingCustomOsc(state: Uint8Array): void {
+  private assertNoPendingCustomOsc(continuation: Uint8Array): void {
+    if (continuation.length === 0) return
     const subscribed = this.resources.bridge.customOscNumbers(this.handleValue)
-    if (subscribed.length === 0) return
-    const number = pendingCustomOsc(snapshotContinuation(state), subscribed)
+    const number = pendingCustomOsc(continuation, subscribed)
     if (number === undefined) return
     throw new SerializeStateDeferredError(
       'custom-osc',
@@ -597,6 +589,11 @@ export class GhosttyTerminal {
 
   get viewportActive(): boolean {
     return this.readBoolean(TerminalData.ViewportActive, 'VIEWPORT_ACTIVE')
+  }
+
+  /** True when the VT parser is between sequences, so inserted VT cannot split one. */
+  get vtGround(): boolean {
+    return this.readBoolean(TerminalData.VtGround, 'VT_GROUND')
   }
 
   get hasSelection(): boolean {
@@ -896,6 +893,30 @@ export class GhosttyTerminal {
     this.resources.memory.withBytes(value, this.writeInput)
   }
 
+  /**
+   * Writes `value`, calling `atGround` between the bytes the moment the parser returns to ground
+   * within the first `limit` bytes. Returns whether that happened. The input is staged once before
+   * parsing, so callbacks that run mid-write cannot change or detach what is left to write.
+   */
+  writeThroughGround(value: Uint8Array, limit: number, atGround: () => void): boolean {
+    this.ensureActive()
+    // A fractional limit would truncate the prefix and suffix separately in wasm and drop bytes.
+    validateUnsigned('limit', limit, Number.MAX_SAFE_INTEGER, 'terminal.write_through_ground')
+    let reached = false
+    this.resources.memory.withBytes(value, (pointer, length) => {
+      const window = Math.min(length, limit)
+      const consumed = this.writeRangeUntilGround(pointer, window)
+      if (consumed === undefined) {
+        this.writeInput(pointer + window, length - window)
+        return
+      }
+      reached = true
+      atGround()
+      this.writeInput(pointer + consumed, length - consumed)
+    })
+    return reached
+  }
+
   resize(size: Partial<TerminalSize>): void {
     this.ensureActive()
     const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
@@ -915,17 +936,29 @@ export class GhosttyTerminal {
   }
 
   clear(): void {
+    if (this.tryClear()) return
+    throw createGhosttyError(
+      'terminal.clear',
+      'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
+    )
+  }
+
+  /**
+   * Clears like `clear` and returns true at ground, or when the only unfinished input is a UTF-8
+   * scalar, which is replayed after the clear. Returns false and writes nothing mid-sequence.
+   */
+  tryClear(): boolean {
     this.ensureActive()
-    if (!this.readBoolean(TerminalData.VtGround, 'VT_GROUND')) {
-      throw createGhosttyError(
-        'terminal.clear',
-        'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
-      )
-    }
+    const scalar = this.vtGround ? emptyBytes : this.pendingScalar()
+    if (!scalar) return false
+    // NUL ends the unfinished scalar as U+FFFD before the clear; the replay lets it finish after.
+    if (scalar.length > 0) this.write(nul)
     // E3 removes the moved rows; final CUP resolves home under the preserved origin and margins.
     this.write(visualClearSequence)
+    if (scalar.length > 0) this.write(scalar)
     this.directoryHistory.resetPositions()
     this.clearSelection()
+    return true
   }
 
   reset(): void {
@@ -945,6 +978,41 @@ export class GhosttyTerminal {
     this.resources.untrack(this)
     this.disposed = true
     this.handleValue = 0
+  }
+
+  /** Bytes consumed through the one that returned the parser to ground, if any did. */
+  private writeRangeUntilGround(pointer: number, length: number): number | undefined {
+    if (length === 0) return undefined
+    const memory = this.resources.memory
+    const layout = requireLayout(this.resources.layouts, 'GhosttyTerminalWriteStop')
+    const out = memory.allocate(layout.size)
+    try {
+      memory.view.setUint32(out + fieldOffset(layout, 'size'), layout.size, true)
+      const result = this.resources.exports.ghostty_terminal_vt_write_until(
+        this.handleValue,
+        pointer,
+        length,
+        TerminalBoundary.Ground,
+        out,
+      )
+      if (result === GhosttyResult.NoValue) return undefined
+      assertGhosttyResult('ghostty_terminal_vt_write_until', result)
+      return memory.view.getUint32(out + fieldOffset(layout, 'consumed'), true)
+    } finally {
+      memory.free(out, layout.size)
+    }
+  }
+
+  /** The bytes of an unfinished UTF-8 scalar when that is all the parser holds. */
+  private pendingScalar(): Uint8Array | undefined {
+    // Longer or untracked continuations are escape sequences, never a single scalar.
+    const bytes = this.continuation()
+    return bytes && isUnfinishedScalar(bytes) ? bytes : undefined
+  }
+
+  /** The parser's unfinished input from the one native tracker; undefined when unavailable. */
+  private continuation(): Uint8Array | undefined {
+    return readContinuation(this.resources, this.handleValue, this.continuationBytes)
   }
 
   private createHandle(): number {

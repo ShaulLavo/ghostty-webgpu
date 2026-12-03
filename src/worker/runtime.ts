@@ -726,6 +726,8 @@ export class TerminalWorkerRuntime {
         return native.commands.paste(request.args[0])
       case 'key':
         return native.commands.key(request.args[0])
+      case 'clear':
+        return native.commands.clear()
       case 'reset':
         return native.commands.reset()
       case 'lineCount':

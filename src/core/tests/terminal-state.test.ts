@@ -319,13 +319,25 @@ describe('restoring leaves the snapshot state alone', () => {
 })
 
 describe('serializeState input tracking', () => {
-  it('refuses a mid-sequence cut on a terminal that does not track input', async () => {
+  it('tracks only 4 bytes of unfinished input on a terminal that is not serializable', async () => {
     const source = await probed({ serializable: false })
     source.terminal.write('\u001b]0;ti')
     expect(deferral(() => source.terminal.serializeState())).toBe('unfinished-sequence')
     source.terminal.write('tle\u0007')
     const restored = await restore(source)
     expect(restored.terminal.title).toBe('title')
+    // A short CSI and a split UTF-8 scalar fit the same tracker that clear() reads.
+    source.terminal.write('\u001b[3')
+    const csi = await restore(source, { serializable: false })
+    csi.terminal.write('1m')
+    source.terminal.write('1m')
+    expect(observe(csi)).toEqual(observe(source))
+    const bytes = new TextEncoder().encode('\u65e5')
+    source.terminal.write(bytes.subarray(0, 2))
+    const scalar = await restore(source, { serializable: false })
+    scalar.terminal.write(bytes.subarray(2))
+    source.terminal.write(bytes.subarray(2))
+    expect(observe(scalar)).toEqual(observe(source))
   })
 
   it('tracks up to 4 KiB of unfinished input and recovers once the parser reaches ground', async () => {
@@ -384,8 +396,12 @@ describe('serializeState deferrals', () => {
     const source = await probed()
     source.terminal.write('\u001b[31')
     const failure = new RangeError('output slot')
-    vi.spyOn(runtime!.memory, 'allocate').mockImplementationOnce(() => {
-      throw failure
+    const memory = runtime!.memory
+    const allocate = memory.allocate.bind(memory)
+    // The encoder's output slot is the only 8-byte allocation on this path.
+    vi.spyOn(memory, 'allocate').mockImplementation((length) => {
+      if (length === 8) throw failure
+      return allocate(length)
     })
     expect(() => source.terminal.serializeState()).toThrow(failure)
     vi.restoreAllMocks()
@@ -394,7 +410,7 @@ describe('serializeState deferrals', () => {
 
   it('gives every deferral a typed reason that is a GhosttyError', async () => {
     const plain = await probed({ serializable: false })
-    plain.terminal.write('\u001b[3')
+    plain.terminal.write('\u001b]0;longer than four bytes')
     let caught: unknown
     try {
       plain.terminal.serializeState()

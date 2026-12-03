@@ -65,6 +65,37 @@ describe('TerminalSession state', () => {
     expect(view.grid).toMatchObject({ columns: 80, rows: 24 })
   })
 
+  it('defers while a clear waits, then restores the cleared screen like the full stream', async () => {
+    const grid = { columns: 20, rows: 4 }
+    const source = await createSession({ appearance: { grid }, serializable: true })
+    source.write('old\u001b[3')
+    source.clear()
+    let reason: unknown
+    try {
+      source.serializeState()
+    } catch (error) {
+      reason = error instanceof SerializeStateDeferredError ? error.reason : error
+    }
+    expect(reason).toBe('pending-clear')
+    source.write('1mnext')
+    const view = await createSession({ state: source.serializeState() })
+    const reference = await createSession({ appearance: { grid } })
+    reference.write('old\u001b[3')
+    reference.clear()
+    reference.write('1mnext')
+    const replies = (session: TerminalSession): string[] => {
+      const seen: string[] = []
+      session.on('data', ({ bytes }) => seen.push(decoder.decode(bytes)))
+      session.write('\u001bP$qm\u001b\\\u001b[6n')
+      return seen
+    }
+
+    expect(view.readLines(0, 4)).toEqual(reference.readLines(0, 4))
+    expect(view.readLines(0, 1)[0]?.text).toBe('next')
+    expect(view.cursor).toEqual(reference.cursor)
+    expect(replies(view)).toEqual(replies(reference))
+  })
+
   it('keeps the restored colors, cursor defaults and scrollback budget', async () => {
     const base = await createSession()
     const theme = { ...base.appearance.theme, foreground: { b: 0x38, g: 0x22, r: 0x0c } }

@@ -23,7 +23,11 @@ export class GhosttyError extends Error {
 }
 
 /** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
-export type SerializeStateDeferral = 'custom-osc' | 'reentrant' | 'unfinished-sequence'
+export type SerializeStateDeferral =
+  | 'custom-osc'
+  | 'pending-clear'
+  | 'reentrant'
+  | 'unfinished-sequence'
 
 /** `serializeState()` can't cut at this point in the stream. Every other failure is a `GhosttyError`. */
 export class SerializeStateDeferredError extends GhosttyError {

@@ -1,12 +1,16 @@
-import { SnapshotDecoderOption, TerminalOption } from './abi.js'
+import { GhosttyResult, SnapshotDecoderOption, TerminalOption } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import type { WasmMemory } from './memory.js'
 import type { GhosttyWasmExports } from './abi.js'
 import type { TerminalCursorStyle, TerminalSize } from './types.js'
 
-// Upstream's tracker starts with a 4 KiB buffer and never grows past its cap, so this keeps one
-// fixed allocation per serializable terminal. It covers titles, OSC 7/8 and every custom OSC the
-// bridge captures (2 KiB); a longer unfinished sequence defers serializeState until ground.
+// Every terminal tracks its unfinished input in upstream's continuation buffer, the one record
+// that `clear()` and `serializeState()` both read. An unfinished UTF-8 scalar holds at most 3
+// bytes, so 4 bytes is enough to replay one after a clear.
+export const scalarContinuationBytes = 4
+// Serializable terminals also keep unfinished escape sequences. Upstream allocates
+// min(cap, 4 KiB) up front and never grows past the cap, so this is one fixed buffer. It covers
+// titles, OSC 7/8 and every custom OSC the bridge captures (2 KiB).
 export const continuationLimitBytes = 4096
 
 // Our state header carries what the JS side answers for and upstream's snapshot does not: the
@@ -17,14 +21,6 @@ const stateMagic = 'GWTS'
 const stateVersion = 1
 const stateHeaderBytes = 20
 const cursorStyles: readonly TerminalCursorStyle[] = ['bar', 'block', 'underline', 'outline']
-
-// Upstream format 1: an envelope (8-byte magic, u16 version) and records, each a 10-byte header
-// (u16 tag, u32 payload length, u32 CRC) and payload. The continuation record holds the raw
-// pending bytes.
-const envelopeBytes = 10
-const recordHeaderBytes = 10
-const readyRecordTag = 5
-const continuationRecordTag = 7
 
 interface NativeState {
   readonly exports: GhosttyWasmExports
@@ -44,20 +40,48 @@ export interface StateHeader {
 export interface DecodedState {
   readonly handle: number
   readonly header: StateHeader
+  /** The terminal kept the snapshot's continuation and tracks up to the 4 KiB cap. */
+  readonly retained: boolean
 }
 
-/** Keeps the bytes of an unfinished sequence so a snapshot can carry the parser mid-sequence. */
-export function trackContinuation(native: NativeState, terminal: number): void {
+/** Keeps up to `maxBytes` of unfinished input in the native continuation buffer. */
+export function trackContinuation(native: NativeState, terminal: number, maxBytes: number): void {
   // Not the shared scratch: creating a terminal must leave its cold allocation to the first write.
   const pointer = native.memory.allocate(4)
   try {
-    native.memory.view.setUint32(pointer, continuationLimitBytes, true)
+    native.memory.view.setUint32(pointer, maxBytes, true)
     assertGhosttyResult(
       'ghostty_terminal_set(CONTINUATION_MAX_BYTES)',
       native.exports.ghostty_terminal_set(terminal, TerminalOption.ContinuationMaxBytes, pointer),
     )
   } finally {
     native.memory.free(pointer, 4)
+  }
+}
+
+/**
+ * The unfinished input the parser holds, empty at ground. Undefined when it isn't available:
+ * longer than `capacity`, past the tracking cap, or begun before tracking.
+ */
+export function readContinuation(
+  native: NativeState,
+  terminal: number,
+  capacity: number,
+): Uint8Array | undefined {
+  const { exports, memory } = native
+  const out = memory.allocate(capacity + 4)
+  try {
+    const result = exports.ghostty_terminal_continuation_buf(
+      terminal,
+      out,
+      capacity,
+      out + capacity,
+    )
+    if (result !== GhosttyResult.Success) return undefined
+    const length = memory.view.getUint32(out + capacity, true)
+    return memory.bytes.slice(out, out + length)
+  } finally {
+    memory.free(out, capacity + 4)
   }
 }
 
@@ -114,7 +138,8 @@ export function decodeTerminalState(
   const header = readHeader(state)
   const input = native.memory.allocateBytes(state.subarray(stateHeaderBytes))
   try {
-    return { handle: decodeStaged(native, input.pointer, input.length, retainContinuation), header }
+    const handle = decodeStaged(native, input.pointer, input.length, retainContinuation)
+    return { handle, header, retained: retainContinuation }
   } finally {
     native.memory.freeBytes(input)
   }
@@ -209,19 +234,4 @@ function setDecoderOption(
   } finally {
     native.memory.free(pointer, 4)
   }
-}
-
-/** The unfinished input a state carries, read from its continuation record. */
-export function snapshotContinuation(state: Uint8Array): Uint8Array {
-  const view = new DataView(state.buffer, state.byteOffset, state.byteLength)
-  let offset = stateHeaderBytes + envelopeBytes
-  while (offset + recordHeaderBytes <= state.length) {
-    const tag = view.getUint16(offset, true)
-    const start = offset + recordHeaderBytes
-    const end = start + view.getUint32(offset + 2, true)
-    if (tag === continuationRecordTag) return state.subarray(start, end)
-    if (tag === readyRecordTag) break
-    offset = end
-  }
-  return new Uint8Array()
 }
