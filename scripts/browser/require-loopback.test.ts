@@ -14,14 +14,17 @@ test('reads every interface, including ones that carry no traffic', () => {
   assert.deepEqual(interfaceNames(table), ['lo', 'docker0'])
 })
 
-test('refuses a shared host whose network other jobs can change', () => {
-  assert.throws(
-    () => requireLoopback('suite-name', { shared: true, interfaces: interfaceNames(table) }),
-    /suite-name needs a loopback-only network.*can see docker0\.\nRun it as: .*--net loopback/,
-  )
+test('refuses a shared host whose network other jobs can change, with a command to copy', () => {
+  const host = { shared: true, interfaces: interfaceNames(table) }
+  assert.throws(() => requireLoopback('suite-name', ['bun', 'a file.ts', "-t=it's"], host), {
+    message:
+      'suite-name needs a loopback-only network on this host, but can see docker0.\n' +
+      'Run it as: bun /work/heavy-runner/current/run.js --host local --class browser ' +
+      "--net loopback suite-name -- bun 'a file.ts' '-t=it'\\''s'",
+  })
 })
 
 test('runs in a loopback-only network, and on hosts that are not shared', () => {
-  requireLoopback('suite-name', { shared: true, interfaces: ['lo'] })
-  requireLoopback('suite-name', { shared: false, interfaces: ['lo', 'eth0'] })
+  requireLoopback('suite-name', ['true'], { shared: true, interfaces: ['lo'] })
+  requireLoopback('suite-name', ['true'], { shared: false, interfaces: ['lo', 'eth0'] })
 })

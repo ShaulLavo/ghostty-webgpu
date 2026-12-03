@@ -15,7 +15,12 @@ let sharedObserverDir = ''
 let sharedObserverPath = ''
 
 beforeAll(async () => {
-  requireLoopback('ios-browser-controls')
+  requireLoopback('ios-browser-controls', [
+    'bunx',
+    'vitest',
+    'run',
+    'scripts/ios-browser/ios-browser-controls.test.ts',
+  ])
   sharedObserverDir = await mkdtemp(join(tmpdir(), 'ghostty-fw-observer-'))
   sharedObserverPath = join(sharedObserverDir, 'desktop-observer.js')
   await bundleObserver(sharedObserverPath)

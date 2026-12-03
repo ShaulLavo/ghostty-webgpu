@@ -18,13 +18,23 @@ function currentHost(): SuiteHost {
   return { shared: true, interfaces: interfaceNames(readFileSync('/proc/net/dev', 'utf8')) }
 }
 
+function shellWord(word: string): string {
+  if (/^[\w./:=@-]+$/.test(word)) return word
+  return `'${word.replaceAll("'", `'\\''`)}'`
+}
+
 // Chromium aborts in-flight requests, loopback ones included, when any host address changes.
-export function requireLoopback(suite: string, host: SuiteHost = currentHost()): void {
+export function requireLoopback(
+  suite: string,
+  command: readonly string[],
+  host: SuiteHost = currentHost(),
+): void {
   if (!host.shared) return
   const outside = host.interfaces.filter((name) => name !== 'lo')
   if (outside.length === 0) return
   throw new Error(
     `${suite} needs a loopback-only network on this host, but can see ${outside.join(', ')}.\n` +
-      `Run it as: bun ${runner} --host local --class browser --net loopback <label> -- <command>`,
+      `Run it as: bun ${runner} --host local --class browser --net loopback ${suite} -- ` +
+      command.map(shellWord).join(' '),
   )
 }
