@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  browserOutputTimingClock,
   outputTimingLimits,
   OutputTimingTracker,
   type OutputTimingClock,
@@ -60,18 +61,23 @@ function tracker(
     presentation?: boolean
     visible?: () => boolean
     held?: () => boolean
+    quietMs?: number
+    onEmit?: () => void
   },
 ) {
   const emitted: TerminalOutputTiming[] = []
   const timing = new OutputTimingTracker({
     clock,
-    limits: { quietMs: 50, inputWindowMs: 500 },
+    limits: { quietMs: options.quietMs ?? 50, inputWindowMs: 500 },
     measuresPresentation: options.presentation ?? true,
     pendingFrame: options.pending ?? (() => false),
     visible: options.visible ?? (() => true),
     renderHeld: options.held,
     describe: () => ({ desynchronized: false, presentation: 'frame', rendererBackend: 'webgl2' }),
-    emit: (event) => emitted.push(event),
+    emit: (event) => {
+      emitted.push(event)
+      options.onEmit?.()
+    },
   })
   return { timing, emitted }
 }
@@ -343,9 +349,120 @@ describe('OutputTimingTracker', () => {
     expect(emitted[0]).toMatchObject({ drawnAt: 3_310, presentedAt: 3_316 })
   })
 
+  it('gives up on a frame that never comes two seconds after quiet, whatever the quiet period', () => {
+    const clock = new FakeClock()
+    const { timing, emitted } = tracker(clock, { pending: () => true, quietMs: 10_000 })
+
+    write(clock, timing, 0)
+    clock.advance(10_000)
+    clock.advance(11_999)
+    expect(emitted).toEqual([])
+    clock.advance(12_000)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('gives a full draw wait from the first check that sees a hold released', () => {
+    const clock = new FakeClock()
+    let held = true
+    const { timing, emitted } = tracker(clock, { held: () => held, pending: () => true })
+
+    write(clock, timing, 0)
+    clock.advance(50)
+    held = false
+    // The next check is delayed well past the old wait, as in a throttled tab.
+    clock.advance(3_000)
+    for (let at = 3_050; at < 5_000; at += 50) clock.advance(at)
+    expect(emitted).toEqual([])
+    clock.advance(5_000)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('pauses the draw wait while hidden, so repeated hide and show still ends it', () => {
+    const clock = new FakeClock()
+    let visible = true
+    const { timing, emitted } = tracker(clock, { visible: () => visible, pending: () => true })
+
+    write(clock, timing, 0)
+    // Visible for 1 s, then hidden for 1 s, over and over; the wait started at the first quiet check.
+    for (let at = 50; at <= 10_000; at += 50) {
+      const shown = Math.floor(at / 1_000) % 2 === 0
+      if (shown && !visible) {
+        visible = true
+        clock.time = at
+        timing.resume()
+      }
+      visible = shown
+      clock.advance(at)
+      if (at === 3_950) expect(emitted).toEqual([])
+    }
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]).toMatchObject({ hidden: false })
+    expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('keeps a write made by a listener of the finished burst ordered inside the next burst', () => {
+    const clock = new FakeClock()
+    let timing: OutputTimingTracker | undefined
+    let rewrite = true
+    const setup = tracker(clock, {
+      pending: () => true,
+      onEmit: () => {
+        if (!rewrite || !timing) return
+        rewrite = false
+        write(clock, timing, 105)
+      },
+    })
+    timing = setup.timing
+
+    write(clock, timing, 0)
+    clock.advance(50)
+    write(clock, timing, 100)
+    for (let at = 150; at <= 2_200; at += 50) clock.advance(at)
+
+    expect(setup.emitted).toHaveLength(2)
+    expect(setup.emitted[1]).toMatchObject({ firstOutputAt: 105, lastOutputAt: 105, writes: 2 })
+  })
+
   it('rejects limits that are not positive', () => {
     expect(() => outputTimingLimits({ quietMs: 0 })).toThrow(RangeError)
     expect(() => outputTimingLimits({ inputWindowMs: Number.NaN })).toThrow(RangeError)
     expect(outputTimingLimits(undefined)).toEqual({ quietMs: 100, inputWindowMs: 2_000 })
+  })
+})
+
+describe('browserOutputTimingClock', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('cancels its pending animation frame on dispose and requests none afterwards', () => {
+    const requested = new Map<number, () => void>()
+    const cancelled: number[] = []
+    let nextHandle = 1
+    vi.stubGlobal('window', {
+      requestAnimationFrame: (callback: () => void) => {
+        const handle = nextHandle++
+        requested.set(handle, callback)
+        return handle
+      },
+      cancelAnimationFrame: (handle: number) => cancelled.push(handle),
+    })
+    const clock = browserOutputTimingClock()
+    let ran = 0
+
+    clock.requestFrame(() => (ran += 1))
+    clock.requestFrame(() => (ran += 1))
+    requested.get(1)?.()
+    clock.dispose()
+    clock.requestFrame(() => (ran += 1))
+
+    expect(ran).toBe(1)
+    expect(cancelled).toEqual([2])
+    expect(requested.size).toBe(2)
   })
 })

@@ -61,12 +61,15 @@ interface Burst {
   presenting: boolean
   quiet: boolean
   hidden: boolean
-  /** When the burst went quiet, or was last shown again; bounds the wait for a draw. */
-  waitingSince: number
+  /** Draw wait left when the current visible wait began. */
+  drawWaitLeft: number
+  /** Start of the visible, unheld wait for a draw; unset while hidden, held or still writing. */
+  waitingSince?: number
 }
 
-// A visible burst still waiting for a pending draw (failed renderer) ends this long after it went
-// quiet. A slow frame that draws sooner keeps its real times.
+// A quiet burst still waiting for a pending draw (failed renderer) ends after this long visible and
+// unheld. Hidden time pauses the wait and a released hold restarts it; a slow frame that draws
+// sooner keeps its real times.
 const drawWaitMs = 2_000
 
 export class OutputTimingTracker {
@@ -89,8 +92,9 @@ export class OutputTimingTracker {
 
   /** Records a write and returns its sequence for `applied`. */
   output(): number {
-    const at = this.options.clock.now()
+    // A listener of the finished burst can write first, so read the clock after it returns.
     if (this.burst?.quiet) this.finish()
+    const at = this.options.clock.now()
     const sequence = ++this.sequence
     let burst = this.burst
     if (!burst) {
@@ -107,7 +111,7 @@ export class OutputTimingTracker {
         presenting: false,
         quiet: false,
         hidden: false,
-        waitingSince: at,
+        drawWaitLeft: drawWaitMs,
       }
       this.burst = burst
       this.lastInputAt = undefined
@@ -149,8 +153,9 @@ export class OutputTimingTracker {
   resume(): void {
     const burst = this.burst
     if (!burst?.quiet || this.disposed) return
-    burst.waitingSince = this.options.clock.now()
-    this.armTimer(this.quietMs)
+    const now = this.options.clock.now()
+    burst.waitingSince ??= now
+    this.armTimer(this.nextCheckMs(burst, now))
   }
 
   dispose(): void {
@@ -188,24 +193,41 @@ export class OutputTimingTracker {
       this.armTimer(remaining)
       return
     }
-    if (!burst.quiet) burst.waitingSince = now
     burst.quiet = true
     if (this.options.renderHeld?.()) {
-      // The draw budget starts once the hold releases the output.
-      burst.waitingSince = now
+      // The first check that sees the output released starts a full draw wait.
+      burst.drawWaitLeft = drawWaitMs
+      burst.waitingSince = undefined
       burst.hidden = !this.options.visible()
       if (!burst.hidden) this.armTimer(this.quietMs)
       return
     }
     if (this.finishIfSettled()) return
     burst.hidden = !this.options.visible()
-    // A drawn burst finishes when the frame carrying it is presented; showing again resumes a hidden one.
-    if (burst.hidden || burst.presenting) return
-    if (now - burst.waitingSince >= drawWaitMs) {
+    if (burst.hidden) {
+      // Showing again resumes the wait with the time it had left.
+      burst.drawWaitLeft = this.drawWaitRemaining(burst, now)
+      burst.waitingSince = undefined
+      return
+    }
+    // A drawn burst finishes when the frame carrying it is presented.
+    if (burst.presenting) return
+    burst.waitingSince ??= now
+    if (this.drawWaitRemaining(burst, now) <= 0) {
       this.finish()
       return
     }
-    this.armTimer(this.quietMs)
+    this.armTimer(this.nextCheckMs(burst, now))
+  }
+
+  private drawWaitRemaining(burst: Burst, now: number): number {
+    if (burst.waitingSince === undefined) return burst.drawWaitLeft
+    return burst.drawWaitLeft - (now - burst.waitingSince)
+  }
+
+  // Polls every quiet period for a draw that came without notice, and wakes at the draw deadline.
+  private nextCheckMs(burst: Burst, now: number): number {
+    return Math.max(0, Math.min(this.quietMs, this.drawWaitRemaining(burst, now)))
   }
 
   private finishIfSettled(): boolean {
@@ -249,13 +271,21 @@ export class OutputTimingTracker {
 export function browserOutputTimingClock(): OutputTimingClock {
   const channel = new MessageChannel()
   const tasks: (() => void)[] = []
+  const frames = new Set<number>()
   let disposed = false
   channel.port1.onmessage = () => tasks.shift()?.()
   return {
     now: () => performance.now(),
     setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
     clearTimer: (handle) => window.clearTimeout(handle),
-    requestFrame: (callback) => window.requestAnimationFrame(() => callback()),
+    requestFrame: (callback) => {
+      if (disposed) return
+      const handle = window.requestAnimationFrame(() => {
+        frames.delete(handle)
+        callback()
+      })
+      frames.add(handle)
+    },
     postTask: (callback) => {
       if (disposed) return
       tasks.push(callback)
@@ -264,6 +294,8 @@ export function browserOutputTimingClock(): OutputTimingClock {
     dispose: () => {
       disposed = true
       tasks.length = 0
+      for (const handle of frames) window.cancelAnimationFrame(handle)
+      frames.clear()
       channel.port1.close()
       channel.port2.close()
     },

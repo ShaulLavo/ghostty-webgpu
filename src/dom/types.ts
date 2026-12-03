@@ -59,13 +59,16 @@ export interface TerminalOutputTiming {
    * When the first frame holding the last output was drawn: WebGPU commands submitted, WebGL or
    * canvas draw calls issued, or DOM rows written. In a worker terminal, when the frame's notice
    * reached this window. Missing when no frame drew it, such as output that changed nothing visible,
-   * or when a pending frame still had not drawn 2 s after the output went quiet.
+   * or when a pending frame still had not drawn after the terminal spent 2 s visible since the output
+   * went quiet. Time hidden does not count, and the 2 s start again when a render hold releases the
+   * output.
    */
   readonly drawnAt?: number
   /**
    * When the browser finished the page update that carries the drawn frame: the first task after
    * that update. The display shows it at its next refresh. A desynchronized canvas can appear
-   * before this. Missing in worker terminals and when `drawnAt` is missing.
+   * before this. Missing in worker terminals and when `drawnAt` is missing, and when new output
+   * arrives before the presentation does: that write ends the quiet burst first.
    */
   readonly presentedAt?: number
   readonly writes: number
