@@ -23,11 +23,23 @@ function shellWord(word: string): string {
   return `'${word.replaceAll("'", `'\\''`)}'`
 }
 
+type Env = Readonly<Record<string, string | undefined>>
+
+// Engine and selection settings may have been set inline, so a copied command has to repeat them.
+function withSettings(command: readonly string[], env: Env): readonly string[] {
+  const settings = Object.entries(env)
+    .filter(([name]) => /^(GHOSTTY|PLAYWRIGHT)_/.test(name))
+    .map(([name, value]) => `${name}=${value}`)
+  if (settings.length === 0) return command
+  return ['env'].concat(settings.toSorted(), command)
+}
+
 // Chromium aborts in-flight requests, loopback ones included, when any host address changes.
 export function requireLoopback(
   suite: string,
   command: readonly string[],
   host: SuiteHost = currentHost(),
+  env: Env = process.env,
 ): void {
   if (!host.shared) return
   const outside = host.interfaces.filter((name) => name !== 'lo')
@@ -35,6 +47,6 @@ export function requireLoopback(
   throw new Error(
     `${suite} needs a loopback-only network on this host, but can see ${outside.join(', ')}.\n` +
       `Run it as: bun ${runner} --host local --class browser --net loopback ${suite} -- ` +
-      command.map(shellWord).join(' '),
+      withSettings(command, env).map(shellWord).join(' '),
   )
 }
