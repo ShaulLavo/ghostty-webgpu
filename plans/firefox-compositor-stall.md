@@ -35,9 +35,9 @@ locally before it sends its own request.
 A failed `open` makes the worker clean up and stop that terminal, so it never answers a `dispose`
 queued behind it. The page treats that failure reply as the end of the disposal, as it does when
 `dispose` follows a failed `open`, instead of waiting out the hang guard. The worker reports a
-failed cleanup with the `cleanup` operation, and then `dispose()` rejects with it. A terminal that
-fails drops its claim on the worker before its error listeners run, so a listener calling a sibling
-terminal gets the 15 s guard.
+failed cleanup with the `cleanup` operation, keeping the cause's own diagnostics, and then
+`dispose()` rejects with it. A terminal that fails drops its claim on the worker before its error
+listeners run, so a listener calling a sibling terminal gets the 15 s guard.
 
 Browser tests and fixtures wait on frames with hang caps above the stall: polls 30 s, tests 60 s,
 and helper deadlines and fixture reply timers 30–45 s. `browserHangCaps` in `src/tests/hang-caps.ts`

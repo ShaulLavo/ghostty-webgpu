@@ -40,6 +40,7 @@ import {
   serializeWorkerFailure,
   TerminalWorkerError,
   workerError,
+  type WorkerFailure,
 } from '../transport/worker-errors.js'
 
 interface WorkerScope {
@@ -67,13 +68,17 @@ function layoutEquals(left: WorkerLayout, right: WorkerLayout): boolean {
 
 /**
  * A cleanup failure keeps the `cleanup` operation, so the page can tell it apart from the open
- * failure that started the cleanup.
+ * failure that started the cleanup. The cause's own diagnostics stay, including the operation a
+ * worker error from inside cleanup reported.
  */
-function cleanupFailure(cause: unknown): TerminalWorkerError {
-  if (cause instanceof TerminalWorkerError && cause.operation === 'cleanup') return cause
-  return workerError('execution', 'cleanup', {
-    causeType: cause instanceof Error ? cause.name : typeof cause,
-  })
+function cleanupFailure(cause: unknown): WorkerFailure {
+  const failure = serializeWorkerFailure(cause, 'cleanup')
+  if (failure.operation === 'cleanup') return failure
+  return {
+    ...failure,
+    operation: 'cleanup',
+    internal: { ...failure.internal, causeOperation: failure.operation },
+  }
 }
 
 export class TerminalWorkerRuntime {
@@ -676,12 +681,14 @@ export class TerminalWorkerRuntime {
     } catch (cause) {
       const state = this.state()
       const failure =
-        request.command === 'open' ? await this.cleanup().then(() => cause, cleanupFailure) : cause
+        request.command === 'open'
+          ? await this.cleanup().then(() => serializeWorkerFailure(cause, 'open'), cleanupFailure)
+          : serializeWorkerFailure(cause, request.command)
       this.post({
         ...this.watermarks(),
         type: 'reply',
         id: request.id,
-        failure: serializeWorkerFailure(failure, request.command),
+        failure,
         state,
       })
       if (request.command === 'open' || request.command === 'dispose') this.stop()

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   createServer,
@@ -130,7 +130,9 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     '23baaf3cbd2ccd235b2085e70e3f8118c82033400d4aebb5ccf51fe483380cb3',
   'src/render/webgl/tests/fixture.ts':
     'f8cda88300bb29bcb53b0f567ede9b2b013b96ba31cfb0a3ed368ace5ab68b03',
+  'src/tests/browser-setup.ts': '206b413d8e6854e778b72056131a9e013ded3c10e2f4fb294508557391341ac6',
   'src/tests/fonts.ts': 'bcd5349102191d841907c49920bb810b3f00d7b8dc604717be2968291ecb1f1c',
+  'src/tests/hang-caps.ts': 'e21e53e4c01f8c22e22a218b2d341c75804ecff0df00ca40e0d0200eb0122833',
   'src/tests/write-queue-cancellation.ts':
     'fc05549c4e182dc35d02c541352d2803c7d29d43c4184378cb45e866793d0fc6',
 }
@@ -158,8 +160,8 @@ function isTestOwned(path: string): boolean {
 }
 
 /**
- * Test-owned repository files the `entries` reach in Vite's dev module graph, built from the
- * browser-test config in `test` mode, so resolution, `exports`, `#imports`, `import.meta.glob`,
+ * Test-owned repository files the `entries` and the config's `setupFiles` reach in Vite's dev
+ * module graph, setup files included, built from the browser-test config in `test` mode, so resolution, `exports`, `#imports`, `import.meta.glob`,
  * workers and `new URL(..., import.meta.url)` assets match what the browser tests load. The walk
  * transforms every executable import outside `node_modules`, production code included, and starts
  * a new root at every worker URL Vite emits. Watch-only and asset edges (`?raw` sources, CSS
@@ -195,9 +197,12 @@ export async function nativePinnedImports(
         ws: false,
       },
     })
-    const reached = new Set<string>()
-    for (const entry of entries) {
-      const path = relative(project.root, entry)
+    // The browser tests run the config's setup files before every test file, stages included.
+    const setup = setupFiles(server.config)
+    const reached = new Set<string>(setup)
+    for (const path of setup.concat(
+      Array.from(entries, (entry) => relative(project.root, entry)),
+    )) {
       const files = await reachedFiles(server.environments.client, project.root, path)
       for (const file of files) reached.add(file)
     }
@@ -207,6 +212,14 @@ export async function nativePinnedImports(
       rm(cacheDir, { force: true, recursive: true }),
     )
   }
+}
+
+// The Vitest `setupFiles` of a resolved config, relative to its root.
+function setupFiles(config: ViteDevServer['config']): string[] {
+  const { test } = config as { test?: { setupFiles?: string | readonly string[] } }
+  return Array.from([test?.setupFiles ?? []].flat(), (file) =>
+    relative(config.root, resolve(config.root, file)),
+  )
 }
 
 // Project files reachable from `path`, excluding it.

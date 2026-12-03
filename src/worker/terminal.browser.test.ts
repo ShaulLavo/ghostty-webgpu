@@ -13,7 +13,6 @@ import {
 import { workerOpenTimeout, workerOperationTimeout } from '../../dist/worker/protocol.js'
 import { WorkerTerminalExecution } from '../../dist/worker/execution.js'
 import { Terminal as SessionTerminal } from '../../dist/dom/terminal.js'
-import { serializeWorkerFailure, workerError } from '../../dist/transport/worker-errors.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../dist/render/webgl/renderer.js'
 import { WebGpuTerminalRenderer } from '../../dist/render/webgpu/renderer.js'
@@ -1522,8 +1521,36 @@ it('completes a dispose queued behind an open that fails', async () => {
   }
 })
 
+/** A worker whose `open` fails and whose cleanup after it throws a native `GhosttyError`. */
+async function cleanupFailureTerminal() {
+  await requireWorkerWebGl()
+  const terminal = await WorkerTerminal.create({
+    assets,
+    appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+    backend: 'webgl',
+    fonts: [{ family, source: { url: fontUrl } }],
+    workerUrl: new URL('./tests/cleanup-failure.worker.ts', import.meta.url),
+  })
+  active.push(terminal)
+  return terminal
+}
+const cleanupFailure = {
+  code: 'execution',
+  operation: 'cleanup',
+  internal: { causeType: 'GhosttyError', causeOperation: 'cleanup.probe', causeResult: -3 },
+}
+
+it('reports a failed cleanup after a failed open with its native diagnostics', async () => {
+  const terminal = await cleanupFailureTerminal()
+  const opening = terminal.open(container()).then(
+    () => undefined,
+    (cause: unknown) => cause,
+  )
+  expect(await opening).toMatchObject(cleanupFailure)
+})
+
 it('rejects a dispose queued behind an open whose cleanup fails', async () => {
-  const terminal = await create('webgl')
+  const terminal = await cleanupFailureTerminal()
   const requests = holdOpenRequests()
   try {
     const opening = terminal.open(container()).then(
@@ -1536,24 +1563,8 @@ it('rejects a dispose queued behind an open whose cleanup fails', async () => {
       (cause: unknown) => cause,
     )
     await eventually(() => requests.held.length === 2)
-    // The worker's reply when the open fails and the cleanup that follows times out.
-    const [{ port, args }] = requests.held as [HeldRequest]
-    const open = args[0] as { terminal: string; generation: number; id: number; control: number }
-    const failure = serializeWorkerFailure(workerError('timeout', 'cleanup', {}), 'open')
-    port.dispatchEvent(
-      new MessageEvent('message', {
-        data: {
-          type: 'reply',
-          terminal: open.terminal,
-          generation: open.generation,
-          id: open.id,
-          control: open.control,
-          state: {},
-          failure,
-        },
-      }),
-    )
-    expect(await disposal).toMatchObject({ code: 'timeout', operation: 'cleanup' })
+    requests.release()
+    expect(await disposal).toMatchObject(cleanupFailure)
     // Its disposal already settled, with that failure.
     active.splice(active.indexOf(terminal), 1)
     expect(await opening).toMatchObject({ name: 'AbortError' })
