@@ -76,17 +76,17 @@ test('displayed-frame boundaries select all 18 current cases with their exact pa
     expectedNames(),
   )
   const groups = [
-    [135, 1],
-    [150, 2],
-    [192, 4],
-    [237, 3],
-    [271, 2],
-    [302, 1],
-    [320, 1],
-    [337, 1],
-    [351, 1],
-    [365, 1],
-    [414, 1],
+    [80, 1],
+    [95, 2],
+    [137, 4],
+    [182, 3],
+    [216, 2],
+    [247, 1],
+    [265, 1],
+    [282, 1],
+    [296, 1],
+    [310, 1],
+    [359, 1],
   ]
   const keys = groups.flatMap(([line, count]) =>
     Array.from(
@@ -105,17 +105,19 @@ test('displayed-frame boundaries select all 18 current cases with their exact pa
 test('displayed-frame source hashing protects native failures, clocks, callbacks and old/new image oracles', async () => {
   const source = await readFile(selected.file, 'utf8')
   const replacements: readonly (readonly [string, string])[] = [
-    ['runtime = await GhosttyRuntime.create()', 'runtime = undefined'],
-    ['await TerminalSession.create<Event>', 'await Object.create'],
-    ['new DeferredClock()', 'undefined'],
-    ['const timers = [...this.timers.values()]', 'const timers = []'],
-    ['const frames = [...this.frames.values()]', 'const frames = []'],
-    ['this.timers.clear()', 'this.frames.clear()'],
-    ["Reflect.set(Reflect.get(renderer, 'scheduler'), 'clock', coordinator)", 'clock.flush()'],
+    ['const sessions = useDisplayedSessions()', 'const sessions = { cleanups: [] }'],
+    ['await sessions.open(backend)', "await sessions.open('dom')"],
+    ['displayedRenderers[backend]', 'displayedRenderers.dom'],
+    ['new FakeClock()', 'undefined'],
+    ['clock.flushFrames()', 'clock.flushFrame()'],
+    [
+      "Reflect.set(Reflect.get(renderer, 'scheduler'), 'clock', coordinator)",
+      'clock.flushFrames()',
+    ],
     ["mockBridgeFailure('readRetainedText')", "mockBridgeFailure('captureRetainedFrame')"],
     [
-      'vi.spyOn(runtime.bridgeFunctions, exportName).mockReturnValue(-1)',
-      'vi.spyOn(runtime.bridgeFunctions, exportName).mockReturnValue(0)',
+      'vi.spyOn(sessions.runtime.bridgeFunctions, exportName).mockReturnValue(-1)',
+      'vi.spyOn(sessions.runtime.bridgeFunctions, exportName).mockReturnValue(0)',
     ],
     ['pending.readTextRows()', 'pending.accept()'],
     ["vi.spyOn(state, 'acknowledge')", "vi.spyOn(state, 'readTextRows')"],
@@ -123,7 +125,7 @@ test('displayed-frame source hashing protects native failures, clocks, callbacks
     ["vi.spyOn(pass, 'uploadFrame')", "vi.spyOn(pass, 'acceptFrame')"],
     ["vi.spyOn(globalThis, 'queueMicrotask')", "vi.spyOn(globalThis, 'setTimeout')"],
     ['microtask.mockRestore()', 'capture.mockRestore()'],
-    ['clock.flushTimers()', 'clock.flush()'],
+    ['clock.flushTimers()', 'clock.flushFrames()'],
     ['attempt < 6', 'attempt < 1'],
     ['expect(capture).toHaveBeenCalledTimes(2)', 'expect(capture).toHaveBeenCalledTimes(1)'],
     ["terminal.write('from listener')", "terminal.write('different')"],
@@ -136,8 +138,7 @@ test('displayed-frame source hashing protects native failures, clocks, callbacks
     ['subscribeCanvasImage(x.terminal, () => {', 'subscribeCanvasImage(y.terminal, () => {'],
     [".toBe('Y old')", ".toBe('Y new')"],
     ["expect(seen).toEqual([['Y old', '', '', '']])", 'expect(seen).toEqual([])'],
-    ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
-    ['afterAll(() => runtime.dispose())', 'afterAll(() => {})'],
+    ['cleanups.push(() => terminal.dispose())', 'void terminal'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })

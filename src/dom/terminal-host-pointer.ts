@@ -95,6 +95,10 @@ export class TerminalHostPointer {
     this.pointer?.cancel()
   }
 
+  cancelSelection(): void {
+    this.pointer?.cancelSelection()
+  }
+
   focusNextLink(): Promise<boolean> {
     return this.links?.focusNextLink() ?? Promise.resolve(false)
   }

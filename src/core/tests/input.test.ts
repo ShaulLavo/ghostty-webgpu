@@ -93,6 +93,8 @@ const requiredAbiComparison = [
       'ghostty_grid_ref_hyperlink_uri',
       'ghostty_terminal_get',
       'ghostty_terminal_scroll_viewport',
+      'ghostty_terminal_vt_write_until',
+      'ghostty_terminal_continuation_buf',
     ],
   },
   { header: 'render.h', exports: ['ghostty_render_state_get_multi'] },
@@ -116,6 +118,7 @@ const requiredLayouts = [
   'GhosttyTerminalModeConfig',
   'GhosttyTerminalScrollViewport',
   'GhosttyTerminalScrollbar',
+  'GhosttyTerminalWriteStop',
   'GhosttyString',
 ] as const
 

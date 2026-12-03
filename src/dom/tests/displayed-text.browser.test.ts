@@ -6,106 +6,50 @@ import {
   publicationOutput,
 } from '../../../bench/x7-publication-workload.js'
 import { testFontUrl } from '../../tests/fonts.js'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
-import { GhosttyRuntime } from '../../core/runtime.js'
 import type { GhosttyTerminal } from '../../core/terminal.js'
-import { DomTerminalRenderer } from '../../render/dom/renderer.js'
 import { WebGlTerminalRenderer } from '../../render/webgl/renderer.js'
 import { WebGlTextPass } from '../../render/webgl/text-pass.js'
-import { CanvasTerminalRenderer } from '../../render/canvas/renderer.js'
-import { WebGpuTerminalRenderer } from '../../render/webgpu/renderer.js'
 import type { TerminalSubmittedSnapshot, TerminalSubmittedText } from '../submitted-frame.js'
-import type { RenderSchedulerClock } from '../../render/shared/scheduler.js'
+import { FakeClock } from '../../render/tests/fake-clock.js'
 import { observeDisplayedFrame } from '../../render/shared/displayed-frame.js'
 import { calculateTerminalFittedFont } from '../fit.js'
 import { LocalTerminalExecution } from '../execution-local.js'
 import { TerminalSession } from '../../term/session.js'
 import { createTerminalElements } from '../elements.js'
 import { createGhosttyWebGpuTerminalFromSession } from '../terminal.js'
+import {
+  displayedRenderers,
+  useDisplayedSessions,
+  type DisplayedBackend,
+} from './displayed-session.js'
 
-let runtime: GhosttyRuntime
-const cleanups: Array<() => void | Promise<void>> = []
-
-class DeferredClock implements RenderSchedulerClock {
-  private next = 0
-  private readonly frames = new Map<number, () => void>()
-  private readonly timers = new Map<number, () => void>()
-  requestFrame(callback: () => void): number {
-    const id = ++this.next
-    this.frames.set(id, callback)
-    return id
-  }
-  cancelFrame(id: number): void {
-    this.frames.delete(id)
-  }
-  setTimer(callback: () => void): number {
-    const id = ++this.next
-    this.timers.set(id, callback)
-    return id
-  }
-  clearTimer(id: number): void {
-    this.timers.delete(id)
-  }
-  flushTimers(): void {
-    const timers = [...this.timers.values()]
-    this.timers.clear()
-    for (const timer of timers) timer()
-  }
-  flush(): void {
-    const frames = [...this.frames.values()]
-    this.frames.clear()
-    for (const frame of frames) frame()
-  }
-}
-
-beforeAll(async () => {
-  runtime = await GhosttyRuntime.create()
-})
-afterAll(() => runtime.dispose())
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
-})
+const sessions = useDisplayedSessions()
+const { cleanups } = sessions
 
 async function fixture(
-  backend: 'webgl' | 'webgpu' | 'canvas' | 'dom' = 'webgl',
+  backend: DisplayedBackend = 'webgl',
   { flushInitial = true, grid = { columns: 30, rows: 4, pixelRatio: 1 } } = {},
 ) {
-  if (backend === 'webgpu') requireWebGpu()
-  const host = document.createElement('div')
-  host.style.cssText = 'width:400px;height:160px;position:relative'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  const session = await TerminalSession.create<Event>({
-    appearance: {
-      cursor: { blink: false },
-      font: { family: 'monospace', size: 16 },
-      grid,
-    },
-    runtime: { kind: 'borrowed', runtime },
-  })
-  const clock = new DeferredClock()
+  const { host, session } = await sessions.open(backend, grid)
+  const clock = new FakeClock()
   const terminal = createGhosttyWebGpuTerminalFromSession(session, {
     autoFit: false,
     elements: createTerminalElements(host),
     rendererFactory: (options) =>
-      ({
-        webgl: WebGlTerminalRenderer,
-        webgpu: WebGpuTerminalRenderer,
-        canvas: CanvasTerminalRenderer,
-        dom: DomTerminalRenderer,
-      })[backend].create({ ...options, schedulerClock: clock }),
+      displayedRenderers[backend].create({ ...options, schedulerClock: clock }),
   })
   cleanups.push(() => terminal.dispose())
   const errors: unknown[] = []
   terminal.on('error', (event) => errors.push(event))
   await terminal.open(host)
-  if (flushInitial) clock.flush()
+  if (flushInitial) clock.flushFrames()
   return { terminal, session, clock, errors, host }
 }
 
 function extractionCount() {
-  const bridge = runtime.bridgeFunctions
+  const bridge = sessions.runtime.bridgeFunctions
   const originalText = bridge.bridge_read_text_rows
   const originalRetained = bridge.bridge_read_retained_text
   let count = 0
@@ -126,21 +70,21 @@ function extractionCount() {
 
 describe('main-thread displayed-text demand', () => {
   it('uses dirty retention until font or row-height changes invalidate the layout', async () => {
-    const retain = vi.spyOn(runtime.bridgeFunctions, 'bridge_capture_retained_frame')
+    const retain = vi.spyOn(sessions.runtime.bridgeFunctions, 'bridge_capture_retained_frame')
     cleanups.push(() => retain.mockRestore())
     const { terminal, clock, errors } = await fixture()
     expect(retain.mock.calls.at(-1)?.[2]).toBe(1)
     terminal.write('first 界 é 🧑‍💻')
-    clock.flush()
+    clock.flushFrames()
     terminal.write('\rnext')
-    clock.flush()
+    clock.flushFrames()
     expect(retain.mock.calls.at(-1)?.[2]).toBe(0)
     const held = terminal.visibleLines()
     terminal.setFont({ size: 18 })
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => retain.mock.calls.at(-1)?.[2]).toBe(1)
     terminal.setFont({ lineHeight: 1.5 })
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => retain.mock.calls.at(-1)?.[2]).toBe(1)
     expect(terminal.visibleLines()).toEqual(held)
     expect(errors).toEqual([])
@@ -151,9 +95,9 @@ describe('main-thread displayed-text demand', () => {
     const delivered: TerminalSubmittedText[] = []
     terminal.onText((text) => delivered.push(text))
     terminal.write('first\r\n界 é 🧑‍💻\r\nthird\r\nfourth')
-    clock.flush()
+    clock.flushFrames()
     terminal.write('\x1b[1;1Hnext')
-    clock.flush()
+    clock.flushFrames()
     const accepted = terminal.visibleLines()
     const held = JSON.stringify(delivered)
     const submit = vi.spyOn(WebGlTextPass.prototype, 'submit').mockImplementation(() => {
@@ -161,14 +105,14 @@ describe('main-thread displayed-text demand', () => {
     })
     cleanups.push(() => submit.mockRestore())
     terminal.write('\x1b[1;1Hpending\x1b[2;1Hnew é 🧑‍💻')
-    clock.flush()
+    clock.flushFrames()
     expect(errors).toHaveLength(1)
     expect(terminal.visibleLines()).toEqual(accepted)
     expect(JSON.stringify(delivered)).toBe(held)
     submit.mockRestore()
     terminal.refresh(0, 3)
     clock.flushTimers()
-    clock.flush()
+    clock.flushFrames()
     expect(terminal.visibleLines()).toEqual(
       session.renderState.readTextRows!().map((row) => row.text),
     )
@@ -180,7 +124,7 @@ describe('main-thread displayed-text demand', () => {
     const count = extractionCount()
     const { terminal, session, clock, errors, host } = await fixture()
     terminal.write('displayed 界 é 🧑‍💻')
-    clock.flush()
+    clock.flushFrames()
     expect(count()).toBe(0)
     const metadata = terminal.submittedFrame!
     expect(structuredClone(metadata)).toEqual(metadata)
@@ -199,7 +143,7 @@ describe('main-thread displayed-text demand', () => {
     session.renderState.update()
     expect(terminal.visibleLines()).toEqual(displayed)
     session.resize({ columns: 34, rows: 5 })
-    clock.flush()
+    clock.flushFrames()
     expect(terminal.visibleLines()).toHaveLength(5)
     terminal.dispose()
     expect(displayed[0]).toContain('displayed')
@@ -214,7 +158,7 @@ describe('main-thread displayed-text demand', () => {
     const subscription = terminal.onText((text) => delivered.push(text))
     expect(delivered).toEqual([])
     terminal.write('first')
-    clock.flush()
+    clock.flushFrames()
     const first = delivered[0]!
     expect(first.frame).toBe(terminal.submittedFrame!.frame)
     expect(first.rows).toHaveLength(4)
@@ -223,7 +167,7 @@ describe('main-thread displayed-text demand', () => {
     const owned = JSON.stringify(first)
     const duplicate = terminal.onText((text) => delivered.push(text))
     terminal.write('\rsecond')
-    clock.flush()
+    clock.flushFrames()
     expect(delivered).toHaveLength(3)
     expect(delivered[1]).toBe(delivered[2])
     expect(delivered[1]!.rowPatches.map((row) => row.y)).toEqual([0])
@@ -231,22 +175,22 @@ describe('main-thread displayed-text demand', () => {
     subscription.dispose()
     const beforeResize = delivered.length
     session.resize({ columns: 34, rows: 5 })
-    clock.flush()
+    clock.flushFrames()
     const resized = delivered.slice(beforeResize).find((text) => text.rows.length === 5)!
     expect(resized.rows).toHaveLength(5)
     expect(resized.rowPatches).toEqual(resized.rows)
     duplicate.dispose()
     const before = count()
     terminal.write('\rthird')
-    clock.flush()
+    clock.flushFrames()
     terminal.write('\rfourth')
-    clock.flush()
+    clock.flushFrames()
     expect(count()).toBe(before)
     expect(JSON.stringify(first)).toBe(owned)
     const resumed: TerminalSubmittedText[] = []
     const late = terminal.onText((text) => resumed.push(text))
     terminal.write('\rfifth')
-    clock.flush()
+    clock.flushFrames()
     expect(resumed[0]!.rows[0]!.text).toContain('fifth')
     expect(resumed[0]!.rowPatches.map((row) => row.y)).toEqual([0])
     late.dispose()
@@ -260,12 +204,12 @@ describe('main-thread displayed-text demand', () => {
     const count = extractionCount()
     const { terminal, clock, host, errors } = await fixture()
     terminal.write('current displayed text')
-    clock.flush()
+    clock.flushFrames()
     expect(count()).toBe(0)
     expect(terminal.setAccessibilityEnabled(true)).toBe(true)
     expect(host.querySelector('[role="list"]')?.textContent).toContain('current displayed text')
     terminal.write('\rnext displayed text')
-    clock.flush()
+    clock.flushFrames()
     await expect
       .poll(() => host.querySelector('[role="list"]')?.textContent)
       .toContain('next displayed text')
@@ -273,7 +217,7 @@ describe('main-thread displayed-text demand', () => {
     expect(host.querySelector('[role="list"]')).toBeNull()
     const disabled = count()
     terminal.write('\ridle again')
-    clock.flush()
+    clock.flushFrames()
     expect(count()).toBe(disabled)
     expect(errors).toEqual([])
   })
@@ -286,7 +230,7 @@ describe('main-thread displayed-text demand', () => {
     const received: TerminalSubmittedText[] = []
     const good = terminal.onText((text) => received.push(text))
     terminal.write('accepted frame')
-    clock.flush()
+    clock.flushFrames()
     expect(errors).toHaveLength(1)
     expect(received[0]!.rows[0]!.text).toContain('accepted frame')
     bad.dispose()
@@ -359,7 +303,7 @@ describe('worker displayed-text correctness fallback', () => {
 
 describe.each(['canvas', 'dom'] as const)('%s owned displayed-text publication', (backend) => {
   it('does no native retention or capture and preserves eager owned rows', async () => {
-    const bridge = runtime.bridgeFunctions
+    const bridge = sessions.runtime.bridgeFunctions
     const allocate = bridge.bridge_create_retained_frame
     const capture = bridge.bridge_capture_retained_frame
     let allocations = 0
@@ -380,7 +324,7 @@ describe.each(['canvas', 'dom'] as const)('%s owned displayed-text publication',
     const delivered: TerminalSubmittedText[] = []
     terminal.onText((text) => delivered.push(text))
     terminal.write('owned 界 é 🧑‍💻')
-    clock.flush()
+    clock.flushFrames()
     expect({ allocations, captures }).toEqual({ allocations: 0, captures: 0 })
     const displayed = terminal.visibleLines()
     const execution = Reflect.get(terminal, 'execution') as {
@@ -393,10 +337,10 @@ describe.each(['canvas', 'dom'] as const)('%s owned displayed-text publication',
     terminal.write('\rnew pending')
     session.renderState.update()
     expect(terminal.visibleLines()).toEqual(displayed)
-    clock.flush()
+    clock.flushFrames()
     expect(terminal.visibleLines()[0]).toContain('new pending')
     terminal.write('\r\x1b[8mconcealed change\x1b[0m')
-    clock.flush()
+    clock.flushFrames()
     expect(terminal.visibleLines()[0]).toContain('concealed change')
     expect(delivered.at(-1)!.rowPatches[0]!.text).toContain('concealed change')
     terminal.dispose()
@@ -413,11 +357,11 @@ describe.each(['webgl', 'webgpu'] as const)('%s logical displayed text', (backen
     const delivered: TerminalSubmittedText[] = []
     terminal.onText((text) => delivered.push(text))
     terminal.write('\r\x1b[8mhidden one\x1b[0m')
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => delivered.at(-1)?.rows[0]?.text).toContain('hidden one')
     const before = delivered.length
     terminal.write('\r\x1b[8mhidden two\x1b[0m')
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => delivered.at(-1)?.rows[0]?.text).toContain('hidden two')
     expect(delivered.length).toBeGreaterThan(before)
     expect(delivered.at(-1)!.rowPatches[0]!.text).toContain('hidden two')
@@ -434,7 +378,7 @@ describe('WebGPU retained displayed-text acceptance', () => {
     terminal.onFrame(() => accepted++)
     const idle = count()
     terminal.write('GPU displayed 界 é')
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => accepted).toBe(1)
     expect(count()).toBe(idle)
     const owned = terminal.visibleLines()
@@ -446,13 +390,13 @@ describe('WebGPU retained displayed-text acceptance', () => {
       throw new TypeError('injected queue submission failure')
     })
     cleanups.push(() => submit.mockRestore())
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => errors.length).toBe(1)
     expect(terminal.visibleLines()).toEqual(owned)
     submit.mockRestore()
     terminal.refresh(0, 3)
     clock.flushTimers()
-    clock.flush()
+    clock.flushFrames()
     await expect.poll(() => terminal.visibleLines()[0]).toContain('GPU pending')
     expect(terminal.frameSnapshot()?.rows.map((row) => row.text)).toEqual(terminal.visibleLines())
   })
@@ -472,13 +416,13 @@ it.each(['before-subscribe', 'after-subscribe', 'first-write'])(
     terminal.onFrame(() => {
       painted += 1
     })
-    if (initialAcceptance !== 'first-write') clock.flush()
+    if (initialAcceptance !== 'first-write') clock.flushFrames()
     const initial = initialAcceptance === 'after-subscribe' ? 1 : 0
     expect(events).toHaveLength(initial)
     if (initial) expect(events[0]!.rows.every((row) => row.text.trimEnd() === '')).toBe(true)
     for (let step = 0; step < 210; step += 1) {
       terminal.write(publicationOutput('scroll', step, 0))
-      clock.flush()
+      clock.flushFrames()
       expect(events).toHaveLength(initial + step + 1)
       expect(painted).toBe(events.length)
       const event = events.at(-1)!
@@ -495,18 +439,18 @@ it.each(['before-subscribe', 'after-subscribe', 'first-write'])(
 it('refreshes a native held flag without extracting lazy text', async () => {
   const { terminal, session, clock, errors } = await fixture('webgl')
   terminal.write('\x1b[?25lone')
-  clock.flush()
+  clock.flushFrames()
   const reads = extractionCount()
   terminal.write('\x1b[?2026h')
   terminal.clearTextureAtlas()
-  clock.flush()
+  clock.flushFrames()
   const execution: unknown = Reflect.get(terminal, 'execution')
   if (!(execution instanceof LocalTerminalExecution)) throw new Error('Missing local execution')
   expect(execution.textFrame()?.renderHeld).toBe(true)
   expect(reads()).toBe(0)
   const version = session.renderState.snapshotVersion
   terminal.write('\x1b[?2026l')
-  clock.flush()
+  clock.flushFrames()
   expect(session.renderState.snapshotVersion).toBe(version)
   expect(execution.textFrame()?.renderHeld).toBe(false)
   expect(reads()).toBe(0)
@@ -523,7 +467,7 @@ it.each([false, true])(
     cleanups.push(() => canvas.remove())
     const session = await TerminalSession.create<Event>({
       appearance: { grid: { columns: 20, rows: 4 }, cursor: { blink: false } },
-      runtime: { kind: 'borrowed', runtime },
+      runtime: { kind: 'borrowed', runtime: sessions.runtime },
     })
     const execution = new LocalTerminalExecution(session)
     cleanups.push(() => execution.dispose())
@@ -533,7 +477,7 @@ it.each([false, true])(
       1,
     )
     execution.commitLayout(font, { top: 0, right: 0, bottom: 0, left: 0 })
-    const clock = new DeferredClock()
+    const clock = new FakeClock()
     const errors: unknown[] = []
     const renderer = await execution.createRenderer(
       WebGlTerminalRenderer.create,
@@ -554,16 +498,16 @@ it.each([false, true])(
     const resize = session.on('resize', ({ grid }) => renderer.resize(grid))
     cleanups.push(() => resize.dispose())
     execution.commands.write('\x1b[?25lone')
-    clock.flush()
+    clock.flushFrames()
     const layouts = [execution.submittedFrame!.layout]
     execution.commands.resize({ columns: 12 })
-    clock.flush()
+    clock.flushFrames()
     layouts.push(execution.submittedFrame!.layout)
     expect(execution.submittedFrame!.rowPatches).toHaveLength(4)
     if (clean) {
       execution.commands.write('\x1b[?1000h')
       renderer.notifyWrite()
-      clock.flush()
+      clock.flushFrames()
       expect(execution.submittedFrame!.nativeRevision).toBe(execution.revision)
     }
     execution.submit(execution.textFrame()!)

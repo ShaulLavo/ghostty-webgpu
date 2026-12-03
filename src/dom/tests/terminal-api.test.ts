@@ -12,6 +12,10 @@ describe('shared terminal return convention', () => {
     expectTypeOf<Terminal>().toExtend<TerminalApi<'sync'>>()
     expectTypeOf<ReturnType<TerminalApi<'sync'>['write']>>().toEqualTypeOf<TerminalMutationResult>()
     expectTypeOf<ReturnType<TerminalApi<'sync'>['key']>>().toEqualTypeOf<TerminalInputResult>()
+    expectTypeOf<ReturnType<TerminalApi<'sync'>['clear']>>().toEqualTypeOf<TerminalMutationResult>()
+    expectTypeOf<ReturnType<TerminalApi<'async'>['clear']>>().toEqualTypeOf<
+      Promise<TerminalMutationResult>
+    >()
     expectTypeOf<
       ReturnType<TerminalApi<'sync'>['connectInput']>
     >().toEqualTypeOf<TerminalInputConnection>()

@@ -94,7 +94,6 @@ it.for([undefined, 'auto', 'canvas2d-fill-text', 'canvas2d-pixels'] as const)(
 
 it.for([undefined, 'auto'] as const)(
   'preserves public worker mode %s without compositor fetches',
-  { timeout: 20_000 },
   async (rendererMode, context) => {
     if (!navigator.gpu) await requireWorkerWebGl()
     const fetches = vi.spyOn(globalThis, 'fetch')
@@ -134,5 +133,4 @@ it.each(['canvas2d-fill-text', 'canvas2d-pixels'] as const)(
     expect(terminal.hasPendingFrame).toBe(false)
     expect(composeFetches(fetches)).toBe(0)
   },
-  20_000,
 )

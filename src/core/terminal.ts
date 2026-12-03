@@ -5,6 +5,7 @@ import {
   TerminalCursorStyle as NativeTerminalCursorStyle,
   TerminalData,
   TerminalMode,
+  TerminalBoundary,
   TerminalOption,
   TerminalScreen,
 } from './abi.js'
@@ -46,6 +47,22 @@ const uint32Max = 0xffffffff
 const int32Min = -0x80000000
 const int32Max = 0x7fffffff
 const visualClearSequence = '\x1b[22J\x1b[3J\x1b[H'
+const nul = Uint8Array.of(0)
+const emptyBytes = new Uint8Array()
+// An unfinished UTF-8 scalar holds at most 3 bytes; a longer continuation is an escape sequence.
+const continuationTrackingBytes = 4
+
+function utf8ScalarLength(lead: number): number {
+  if (lead >= 0xc2 && lead <= 0xdf) return 2
+  if (lead >= 0xe0 && lead <= 0xef) return 3
+  if (lead >= 0xf0 && lead <= 0xf4) return 4
+  return 0
+}
+
+/** Escape-sequence continuations start with ESC or a complete UTF-8-encoded C1 control. */
+function isUnfinishedScalar(bytes: Uint8Array): boolean {
+  return bytes.length > 0 && bytes.length < utf8ScalarLength(bytes[0]!)
+}
 
 const defaultSize: TerminalSize = {
   cellHeight: 16,
@@ -248,6 +265,7 @@ export class GhosttyTerminal {
       this.resources.bridgeFunctions,
     )
     try {
+      this.trackContinuation()
       this.resources.bridge.registerTerminal(
         this.handleValue,
         this.effects,
@@ -453,6 +471,11 @@ export class GhosttyTerminal {
 
   get viewportActive(): boolean {
     return this.readBoolean(TerminalData.ViewportActive, 'VIEWPORT_ACTIVE')
+  }
+
+  /** True when the VT parser is between sequences, so inserted VT cannot split one. */
+  get vtGround(): boolean {
+    return this.readBoolean(TerminalData.VtGround, 'VT_GROUND')
   }
 
   get hasSelection(): boolean {
@@ -752,6 +775,30 @@ export class GhosttyTerminal {
     this.resources.memory.withBytes(value, this.writeInput)
   }
 
+  /**
+   * Writes `value`, calling `atGround` between the bytes the moment the parser returns to ground
+   * within the first `limit` bytes. Returns whether that happened. The input is staged once before
+   * parsing, so callbacks that run mid-write cannot change or detach what is left to write.
+   */
+  writeThroughGround(value: Uint8Array, limit: number, atGround: () => void): boolean {
+    this.ensureActive()
+    // A fractional limit would truncate the prefix and suffix separately in wasm and drop bytes.
+    validateUnsigned('limit', limit, Number.MAX_SAFE_INTEGER, 'terminal.write_through_ground')
+    let reached = false
+    this.resources.memory.withBytes(value, (pointer, length) => {
+      const window = Math.min(length, limit)
+      const consumed = this.writeRangeUntilGround(pointer, window)
+      if (consumed === undefined) {
+        this.writeInput(pointer + window, length - window)
+        return
+      }
+      reached = true
+      atGround()
+      this.writeInput(pointer + consumed, length - consumed)
+    })
+    return reached
+  }
+
   resize(size: Partial<TerminalSize>): void {
     this.ensureActive()
     const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
@@ -771,17 +818,29 @@ export class GhosttyTerminal {
   }
 
   clear(): void {
+    if (this.tryClear()) return
+    throw createGhosttyError(
+      'terminal.clear',
+      'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
+    )
+  }
+
+  /**
+   * Clears like `clear` and returns true at ground, or when the only unfinished input is a UTF-8
+   * scalar, which is replayed after the clear. Returns false and writes nothing mid-sequence.
+   */
+  tryClear(): boolean {
     this.ensureActive()
-    if (!this.readBoolean(TerminalData.VtGround, 'VT_GROUND')) {
-      throw createGhosttyError(
-        'terminal.clear',
-        'Cannot insert the visual clear sequence while the VT parser is mid-sequence',
-      )
-    }
+    const scalar = this.vtGround ? emptyBytes : this.pendingScalar()
+    if (!scalar) return false
+    // NUL ends the unfinished scalar as U+FFFD before the clear; the replay lets it finish after.
+    if (scalar.length > 0) this.write(nul)
     // E3 removes the moved rows; final CUP resolves home under the preserved origin and margins.
     this.write(visualClearSequence)
+    if (scalar.length > 0) this.write(scalar)
     this.directoryHistory.resetPositions()
     this.clearSelection()
+    return true
   }
 
   reset(): void {
@@ -801,6 +860,68 @@ export class GhosttyTerminal {
     this.resources.untrack(this)
     this.disposed = true
     this.handleValue = 0
+  }
+
+  /** Bytes consumed through the one that returned the parser to ground, if any did. */
+  private writeRangeUntilGround(pointer: number, length: number): number | undefined {
+    if (length === 0) return undefined
+    const memory = this.resources.memory
+    const layout = requireLayout(this.resources.layouts, 'GhosttyTerminalWriteStop')
+    const out = memory.allocate(layout.size)
+    try {
+      memory.view.setUint32(out + fieldOffset(layout, 'size'), layout.size, true)
+      const result = this.resources.exports.ghostty_terminal_vt_write_until(
+        this.handleValue,
+        pointer,
+        length,
+        TerminalBoundary.Ground,
+        out,
+      )
+      if (result === GhosttyResult.NoValue) return undefined
+      assertGhosttyResult('ghostty_terminal_vt_write_until', result)
+      return memory.view.getUint32(out + fieldOffset(layout, 'consumed'), true)
+    } finally {
+      memory.free(out, layout.size)
+    }
+  }
+
+  /** The bytes of an unfinished UTF-8 scalar when that is all the parser holds. */
+  private pendingScalar(): Uint8Array | undefined {
+    const memory = this.resources.memory
+    const out = memory.allocate(continuationTrackingBytes + 4)
+    try {
+      const result = this.resources.exports.ghostty_terminal_continuation_buf(
+        this.handleValue,
+        out,
+        continuationTrackingBytes,
+        out + continuationTrackingBytes,
+      )
+      // Longer or untracked continuations are escape sequences, never a single scalar.
+      if (result !== GhosttyResult.Success) return undefined
+      const length = memory.view.getUint32(out + continuationTrackingBytes, true)
+      const bytes = memory.bytes.slice(out, out + length)
+      return isUnfinishedScalar(bytes) ? bytes : undefined
+    } finally {
+      memory.free(out, continuationTrackingBytes + 4)
+    }
+  }
+
+  private trackContinuation(): void {
+    const memory = this.resources.memory
+    const pointer = memory.allocate(4)
+    try {
+      memory.view.setUint32(pointer, continuationTrackingBytes, true)
+      assertGhosttyResult(
+        'ghostty_terminal_set(CONTINUATION_MAX_BYTES)',
+        this.resources.exports.ghostty_terminal_set(
+          this.handleValue,
+          TerminalOption.ContinuationMaxBytes,
+          pointer,
+        ),
+      )
+    } finally {
+      memory.free(pointer, 4)
+    }
   }
 
   private createHandle(): number {

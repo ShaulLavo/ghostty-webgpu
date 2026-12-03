@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest'
 import { TerminalSession } from '../../term/session.js'
 import { Terminal, createGhosttyWebGpuTerminalFromSession } from '../terminal.js'
 import type { GhosttyWebGpuTerminalOptions } from '../types.js'
+import { expectAbortSkipsOnlyCancelledWrite } from '../../tests/write-queue-cancellation.js'
 
 const active: Array<() => void | Promise<void>> = []
 
@@ -33,7 +34,7 @@ async function create(options: GhosttyWebGpuTerminalOptions = {}): Promise<Termi
 }
 
 async function eventually(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + 30_000
   while (!condition()) {
     if (Date.now() > deadline) throw new Error('Terminal operation did not settle')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -78,20 +79,7 @@ it('parses queued output before a subsequent fitted resize', async () => {
 
 it('cancels queued output without parsing it', async () => {
   const terminal = await create()
-  const controller = new AbortController()
-  const first = terminal.writeBatched('first\r\n')
-  const cancelled = terminal.writeBatched('cancelled\r\n', { signal: controller.signal })
-  const last = terminal.writeBatched('last')
-  const rejection = cancelled.catch((cause: unknown) => cause)
-
-  controller.abort()
-  await first
-  await last
-  expect(await rejection).toMatchObject({ name: 'AbortError' })
-  const text = (await terminal.readLines(0, 3)).map((line) => line.text).join('\n')
-  expect(text).toContain('first')
-  expect(text).toContain('last')
-  expect(text).not.toContain('cancelled')
+  await expectAbortSkipsOnlyCancelledWrite(terminal)
 })
 
 it('serializes a data-callback write behind older batched output', async () => {

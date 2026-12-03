@@ -14,11 +14,11 @@ const files = [
   {
     stage: 'write-queue',
     sites: [
-      [43, 0],
-      [58, 0],
-      [79, 0],
-      [97, 0],
-      [114, 0],
+      [44, 0],
+      [59, 0],
+      [80, 0],
+      [85, 0],
+      [102, 0],
     ],
     hooks: ['afterEach('],
   },
@@ -102,7 +102,7 @@ test('the ownership stages bind complete original files, hooks, source sites and
 
 test('the batch retains original clocks, cleanup loops, synthetic event and real Wasm bytes', async () => {
   const write = await readFile(nativeStage('write-queue').file, 'utf8')
-  assert(write.includes('const deadline = Date.now() + 5_000'))
+  assert(write.includes('const deadline = Date.now() + 30_000'))
   assert(write.includes('setTimeout(resolve, 10)'))
   assert(write.includes('for (const cleanup of active.splice(0)) await cleanup()'))
   const presentation = await readFile(nativeStage('presentation').file, 'utf8')

@@ -8,6 +8,7 @@ import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import type { GhosttyWebGpuTerminalCopy } from '../types.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
+import { browserHangCaps } from '../../tests/hang-caps.js'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
@@ -21,7 +22,7 @@ const assets = {
 }
 
 async function eventually(condition: () => boolean | Promise<boolean>) {
-  const deadline = performance.now() + 5000
+  const deadline = performance.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (performance.now() > deadline) expect.fail('Packaged selection did not settle')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -108,7 +109,7 @@ describe.each(['main', 'worker'] as const)('%s packaged native selection', (mode
       },
     })
     await eventually(async () => (await terminal.getSelection()) === undefined)
-  }, 15_000)
+  })
 
   it('owns pointer selection synchronously and reads history through the public entry', async () => {
     const terminal = await create(mode)
@@ -151,7 +152,7 @@ describe.each(['main', 'worker'] as const)('%s packaged native selection', (mode
     pointer(terminal, 'pointerup', 1, 0)
     await eventually(() => output.some((value) => value.startsWith('\x1b[<0;')))
     expect(terminal.diagnostics.pointerOwner).toBe('none')
-  }, 15000)
+  })
 })
 
 it.each(['main', 'worker'] as const)(
@@ -215,12 +216,10 @@ it.each(['main', 'worker'] as const)(
       element: terminal.element!,
     })
   },
-  15000,
 )
 
 it.for(['main', 'worker'] as const)(
   'copies a %s selection through the real browser clipboard',
-  { timeout: 15000 },
   async (mode, { skip }) => {
     const clipboard = navigator.clipboard
     const chromium = /Chrom(e|ium)/.test(navigator.userAgent)

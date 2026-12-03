@@ -23,7 +23,7 @@ const stages = [
     'canvas-theme-cache',
     'canvas/theme-cache',
     1,
-    '6b84137d0b0c083257806bf61c94b0aae0de816e3877f1313615e8822b711163',
+    'e65383bd06d3b8d4c170be7f55e197edd5f10110c0c2fe11b4afa01db9a74a7a',
   ],
   [
     'canvas-zwj',
@@ -41,13 +41,13 @@ const stages = [
     'glyph-constraints',
     'shared/atlas/glyph-constraints',
     4,
-    '9f05fa19c21785d96096d21c34541c97e8b9807159858a376c51f3eebeb1f592',
+    '69ff4afc4d2cd6ddace701f3ea78f0600567385c252814e1e99128e53a8d3688',
   ],
   [
     'sprites',
     'shared/atlas/sprites',
     12,
-    '8c2315f259f95962b455ac05d0eb9ad627fca5d0ee2b8190a8dd02900ca554d3',
+    '0431a8b94e811335b4e379a7c46132eef0e17afe8bfa407dfea11b3310725d79',
   ],
   [
     'displayed-pixels-fixture',
@@ -166,7 +166,7 @@ async function rejectSourceMutations(stage: (typeof stages)[number][0]): Promise
     source.replace('it.each([1, 2])', 'it.each([1])'),
     source.replace('[13, 27],', '[14, 27],'),
     source.replace('60_000)', '15_000)'),
-    source.replace('}, 20000)', '}, 15000)'),
+    source.replace('}, 60_000)', '}, 15000)'),
     source.replace('keeps neighbor widths', 'changes neighbor widths'),
     source.replace('maps a fractional padded screenshot', 'maps a different screenshot'),
     source + "\nit('extra case', () => {})\n",
@@ -180,7 +180,7 @@ test('raster clocks remain authored overrides with unchanged default hooks and r
   assert.deepEqual(
     stages.map(([stage]) => nativeStage(stage).expected.map((row) => row.timeoutMs)),
     [
-      [20000],
+      [60000],
       Array(10).fill(15000),
       Array(17).fill(15000),
       [15000, 15000, 15000, 60000],

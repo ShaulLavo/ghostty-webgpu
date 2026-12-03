@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import type { TerminalFittedFont } from '../../../term/types.js'
+import { withComparisonSheet } from '../../tests/comparison-sheet.js'
 import { CanvasGlyphRasterizer } from './canvas-rasterizer.js'
 import { readSfntFontMetrics } from '../../../term/font-metrics.js'
 import type { TerminalFontMetrics } from '../../../term/types.js'
@@ -255,49 +256,24 @@ it('matches native Ghostty sprite contact sheets within one device pixel', async
   for (const [index, fixture] of manifest.cases.entries()) {
     const reference = await referencePixels(index)
     const candidate = candidatePixels(reference, fixture, manifest.codepoints)
-    if (index < 10) await screenshotSheet(reference, candidate, index)
+    if (index < 10) {
+      await withComparisonSheet(
+        ['Native Ghostty', reference],
+        ['Browser sprites', candidate],
+        async (section) => {
+          await page.screenshot({
+            element: section,
+            path: `.artifacts/sprites-case-${index}.png`,
+            scale: 'css',
+          })
+        },
+      )
+    }
     const different = mismatches(reference, candidate, fixture, manifest.codepoints)
     if (different.length) failures.push(`case ${index}: ${different.join(', ')}`)
   }
   expect(failures).toEqual([])
 }, 60_000)
-
-async function screenshotSheet(
-  reference: ImageData,
-  candidate: ImageData,
-  index: number,
-): Promise<void> {
-  const section = document.createElement('section')
-  section.style.cssText = 'display:flex;width:max-content;background:#000;color:#fff;gap:8px'
-  for (const [label, pixels] of [
-    ['Native Ghostty', reference],
-    ['Browser sprites', candidate],
-  ] as const) {
-    const figure = document.createElement('figure')
-    figure.style.margin = '0'
-    const caption = document.createElement('figcaption')
-    caption.textContent = label
-    const canvas = document.createElement('canvas')
-    canvas.width = pixels.width
-    canvas.height = pixels.height
-    canvas.getContext('2d')!.putImageData(pixels, 0, 0)
-    figure.append(caption, canvas)
-    section.append(figure)
-  }
-  const viewport = { width: window.innerWidth, height: window.innerHeight }
-  await page.viewport(reference.width * 2 + 40, reference.height + 80)
-  document.body.append(section)
-  try {
-    await page.screenshot({
-      element: section,
-      path: `.artifacts/sprites-case-${index}.png`,
-      scale: 'css',
-    })
-  } finally {
-    section.remove()
-    await page.viewport(viewport.width, viewport.height)
-  }
-}
 
 it('keeps sprite geometry independent of font family, bold and italic', () => {
   const fitted = font(13, 27, 1.25)

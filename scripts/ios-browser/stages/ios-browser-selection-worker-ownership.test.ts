@@ -41,7 +41,7 @@ test('worker selection ownership selects all three complete interruption rows', 
       (index) => `src/dom/tests/selection-worker-ownership.browser.test.ts:13:${index}`,
     ),
   )
-  assert(selected.expected.every((row) => row.timeoutMs === 15000 && row.retries === 0))
+  assert(selected.expected.every((row) => row.timeoutMs === 60000 && row.retries === 0))
   assert.notEqual(selected.file, nativeStage('worker-write-queue').file)
 })
 
@@ -52,7 +52,7 @@ test('worker selection source identity preserves native authority, clocks and cl
     ["backend: 'webgl'", "backend: 'auto'"],
     ['url: testFontUrl', "url: 'substitute.woff2'"],
     ["await execution.request('refresh', [0, 1])", 'await Promise.resolve()'],
-    ['performance.now() + 5000', 'performance.now() + 10000'],
+    ['performance.now() + 30_000', 'performance.now() + 10000'],
     ['setTimeout(resolve, 10)', 'setTimeout(resolve, 1)'],
     ["operation: 'selectionRelease'", "operation: 'selectionPress'"],
     ['expect(afterResize).toEqual(current)', 'expect(afterResize.layout).toEqual(current.layout)'],
@@ -63,7 +63,7 @@ test('worker selection source identity preserves native authority, clocks and cl
       'expect(changed.revision).toBeGreaterThanOrEqual(identity.revision)',
     ],
     ['execution.dispose()', 'Promise.resolve()'],
-    ['15000,', '20000,'],
+    ['60_000,', '20000,'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })

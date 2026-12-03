@@ -37,7 +37,7 @@ test('worker write queue selects the complete dist-worker original and all four 
   )
   assert.deepEqual(
     selected.expected.map((row) => row.sourceKey),
-    [32, 54, 71, 89].map((line) => `src/worker/write-queue.browser.test.ts:${line}:0`),
+    [33, 55, 72, 77].map((line) => `src/worker/write-queue.browser.test.ts:${line}:0`),
   )
   assert(selected.expected.every((row) => row.timeoutMs === 15000 && row.retries === 0))
   assert.notEqual(selected.file, nativeStage('write-queue').file)
@@ -53,8 +53,7 @@ test('worker queue source identity preserves real worker, font, transfer, cancel
     ["vi.spyOn(MessagePort.prototype, 'postMessage')", "vi.spyOn(Worker.prototype, 'postMessage')"],
     ['transfer.length === 1', 'transfer.length === 0'],
     ['postMessage.mockRestore()', 'postMessage.mockClear()'],
-    ['controller.abort()', 'void controller'],
-    ["expect(text).not.toContain('cancelled')", "expect(text).toContain('cancelled')"],
+    ['await expectAbortSkipsOnlyCancelledWrite(terminal)', 'void terminal'],
     ['Array.from({ length: 8 }', 'Array.from({ length: 7 }'],
     ['await disposal', 'void disposal'],
     ['for (const terminal of active.splice(0)) await terminal.dispose()', 'active.length = 0'],

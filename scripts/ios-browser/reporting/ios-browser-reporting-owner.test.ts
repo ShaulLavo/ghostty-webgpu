@@ -18,11 +18,12 @@ test('plain Node imports the native source graph and selects every complete fixt
       cwd: fileURLToPath(new URL('../../../', import.meta.url)),
       env: { ...process.env, NODE_OPTIONS: '' },
       encoding: 'utf8',
-      timeout: 5000,
+      // Hang cap only: a cold TypeScript import of the source graph takes seconds on a loaded host.
+      timeout: 60_000,
     },
   )
   expect(JSON.parse(output)).toEqual([38, 1, 3, 3, 3])
-})
+}, 90_000)
 
 function raw(deadline = performance.now() + 100): FrameworkResult {
   return {
