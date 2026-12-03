@@ -138,6 +138,22 @@ export function normalizeGrid(
   })
 }
 
+/** The grid a session over this terminal shows: its size, with cells in CSS pixels. */
+export function sessionGrid(
+  terminal: GhosttyTerminal,
+  requested: Partial<TerminalGrid> = {},
+): TerminalGrid {
+  const { cellHeight, cellWidth, columns, rows } = terminal.size
+  const pixelRatio = requested.pixelRatio ?? defaultGrid.pixelRatio
+  return normalizeGrid(defaultGrid, {
+    cellHeight: requested.cellHeight ?? cellHeight / pixelRatio,
+    cellWidth: requested.cellWidth ?? cellWidth / pixelRatio,
+    columns,
+    pixelRatio,
+    rows,
+  })
+}
+
 export function nativeGrid(grid: TerminalGrid): TerminalSize {
   const geometry = normalizeCellGeometry(grid)
   return {

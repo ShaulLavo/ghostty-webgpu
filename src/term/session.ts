@@ -59,6 +59,7 @@ import {
   nativeGrid,
   normalizeColorScheme,
   normalizeGrid,
+  sessionGrid,
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
@@ -492,21 +493,6 @@ function nativeTerminalOptions(
     serializable,
     state: options.state,
   }
-}
-
-function sessionGrid(
-  terminal: GhosttyTerminal,
-  requested: Partial<TerminalGrid> = {},
-): TerminalGrid {
-  const { cellHeight, cellWidth, columns, rows } = terminal.size
-  const pixelRatio = requested.pixelRatio ?? defaultGrid.pixelRatio
-  return normalizeGrid(defaultGrid, {
-    cellHeight: requested.cellHeight ?? cellHeight / pixelRatio,
-    cellWidth: requested.cellWidth ?? cellWidth / pixelRatio,
-    columns,
-    pixelRatio,
-    rows,
-  })
 }
 
 // A restored terminal already holds its colors, cursor defaults and scrollback budgets.
