@@ -194,19 +194,53 @@ describe('OutputTimingTracker', () => {
     expect(emitted[1]).toMatchObject({ inputAt: 100, firstOutputAt: 103 })
   })
 
-  it('gives up on a frame that never comes', () => {
+  it('gives up on a frame that never comes, two seconds after the output went quiet', () => {
     const clock = new FakeClock()
     const { timing, emitted } = tracker(clock, { pending: () => true })
 
     write(clock, timing, 0)
-    clock.advance(60)
-    clock.advance(120)
+    for (let at = 60; at <= 2_000; at += 60) clock.advance(at)
     expect(emitted).toEqual([])
-    clock.advance(180)
-    clock.advance(240)
+    for (let at = 2_060; at <= 2_200; at += 60) clock.advance(at)
 
     expect(emitted).toHaveLength(1)
     expect(emitted[0]?.drawnAt).toBeUndefined()
+  })
+
+  it('keeps the real draw time of a pending frame that draws after several quiet periods', () => {
+    const clock = new FakeClock()
+    let pending = true
+    const { timing, emitted } = tracker(clock, { pending: () => pending })
+
+    write(clock, timing, 0)
+    for (const at of [60, 120, 180, 240, 300]) clock.advance(at)
+    expect(emitted).toEqual([])
+    pending = false
+    clock.time = 330
+    timing.drawn()
+    clock.runFrame(335)
+    clock.runTasks(336)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]).toMatchObject({ drawnAt: 330, presentedAt: 336 })
+  })
+
+  it('waits for a drawn frame however long its presentation takes while visible', () => {
+    const clock = new FakeClock()
+    const { timing, emitted } = tracker(clock, {})
+
+    clock.time = 1
+    timing.input()
+    write(clock, timing, 4)
+    clock.time = 6
+    timing.drawn()
+    for (let at = 60; at <= 2_400; at += 60) clock.advance(at)
+    expect(emitted).toEqual([])
+    clock.runFrame(2_410)
+    clock.runTasks(2_412)
+
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]).toMatchObject({ inputAt: 1, drawnAt: 6, presentedAt: 2_412 })
   })
 
   it('stops its timer and clock on dispose', () => {
@@ -289,6 +323,24 @@ describe('OutputTimingTracker', () => {
     clock.runFrame(1010)
     clock.runTasks(1011)
     expect(emitted[0]).toMatchObject({ drawnAt: 1005, presentedAt: 1011 })
+  })
+
+  it('starts the draw wait when a long hold releases the output', () => {
+    const clock = new FakeClock()
+    let held = true
+    let pending = true
+    const { timing, emitted } = tracker(clock, { held: () => held, pending: () => pending })
+    write(clock, timing, 0)
+    for (let at = 60; at <= 3_000; at += 60) clock.advance(at)
+    held = false
+    for (let at = 3_060; at <= 3_300; at += 60) clock.advance(at)
+    expect(emitted).toEqual([])
+    pending = false
+    clock.time = 3_310
+    timing.drawn()
+    clock.runFrame(3_315)
+    clock.runTasks(3_316)
+    expect(emitted[0]).toMatchObject({ drawnAt: 3_310, presentedAt: 3_316 })
   })
 
   it('rejects limits that are not positive', () => {

@@ -61,11 +61,13 @@ interface Burst {
   presenting: boolean
   quiet: boolean
   hidden: boolean
-  rechecks: number
+  /** When the burst went quiet, or was last shown again; bounds the wait for a draw. */
+  waitingSince: number
 }
 
-// A visible burst waiting on a draw that never comes (failed renderer) ends after this many quiet periods.
-const maximumRechecks = 2
+// A visible burst still waiting for a pending draw (failed renderer) ends this long after it went
+// quiet. A slow frame that draws sooner keeps its real times.
+const drawWaitMs = 2_000
 
 export class OutputTimingTracker {
   private burst?: Burst
@@ -105,7 +107,7 @@ export class OutputTimingTracker {
         presenting: false,
         quiet: false,
         hidden: false,
-        rechecks: 0,
+        waitingSince: at,
       }
       this.burst = burst
       this.lastInputAt = undefined
@@ -147,7 +149,7 @@ export class OutputTimingTracker {
   resume(): void {
     const burst = this.burst
     if (!burst?.quiet || this.disposed) return
-    burst.rechecks = 0
+    burst.waitingSince = this.options.clock.now()
     this.armTimer(this.quietMs)
   }
 
@@ -180,22 +182,26 @@ export class OutputTimingTracker {
     this.timer = undefined
     const burst = this.burst
     if (!burst || this.disposed) return
-    const remaining = burst.lastOutputAt + this.quietMs - this.options.clock.now()
+    const now = this.options.clock.now()
+    const remaining = burst.lastOutputAt + this.quietMs - now
     if (remaining > 0) {
       this.armTimer(remaining)
       return
     }
+    if (!burst.quiet) burst.waitingSince = now
     burst.quiet = true
     if (this.options.renderHeld?.()) {
+      // The draw budget starts once the hold releases the output.
+      burst.waitingSince = now
       burst.hidden = !this.options.visible()
       if (!burst.hidden) this.armTimer(this.quietMs)
       return
     }
     if (this.finishIfSettled()) return
     burst.hidden = !this.options.visible()
-    if (burst.hidden) return
-    burst.rechecks += 1
-    if (burst.rechecks > maximumRechecks) {
+    // A drawn burst finishes when the frame carrying it is presented; showing again resumes a hidden one.
+    if (burst.hidden || burst.presenting) return
+    if (now - burst.waitingSince >= drawWaitMs) {
       this.finish()
       return
     }
