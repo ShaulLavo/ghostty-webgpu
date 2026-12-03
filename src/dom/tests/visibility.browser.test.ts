@@ -118,7 +118,6 @@ async function fixture(
 
 it.for(backends)(
   'pauses offscreen %s and submits current layout and text once on return',
-  { timeout: 20_000 },
   async (backend) => {
     const { terminal, host, scheduled } = await fixture(backend)
     const before = terminal.visibleLines()
@@ -250,7 +249,6 @@ const areaBackends = backends.flatMap((backend) => areaCases.map((area) => ({ ba
 
 it.for(areaBackends)(
   'pauses $backend with $area.name and repaints once when it has visible area',
-  { timeout: 20_000 },
   async ({ backend, area }) => {
     const { terminal, host, scheduled } = await fixture(backend)
     const displayed = terminal.visibleLines()

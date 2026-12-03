@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Terminal as WorkerTerminal, TerminalWorkerError } from '../../dist/worker/index.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { displayedPixels } from '../render/webgl/tests/fixture.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'WorkerLigatureTest'
 const active: TerminalApi[] = []
@@ -32,7 +33,7 @@ async function rowPixels(
   await terminal.write('\x1b[?25la=>b')
   const canvas = container.querySelector('canvas')!
   const geometry = await terminal.geometry()
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + browserHangCaps.wait
   for (;;) {
     const pixels = await displayedPixels(canvas)
     const lines = terminal.visibleLines?.() ?? []

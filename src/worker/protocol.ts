@@ -11,7 +11,15 @@ import type {
 } from '../term/types.js'
 import type { WorkerFailure } from '../transport/worker-errors.js'
 
+/** How long the page waits for a worker reply before treating the worker as hung. */
 export const workerOperationTimeout = 15_000
+/**
+ * The same hang guard for every request sent to a worker that still owes some terminal an `open`
+ * reply. Opening creates the renderer's WebGL context, and Firefox blocks a worker's
+ * `getContext('webgl2')` until its compositor finishes a stalled transaction: 10 s or 20 s on a
+ * loaded machine. The worker thread can't reply to any terminal it serves until that call returns.
+ */
+export const workerOpenTimeout = 60_000
 
 export type WorkerBackend = 'auto' | 'webgpu' | 'webgl'
 export interface WorkerFontFace {

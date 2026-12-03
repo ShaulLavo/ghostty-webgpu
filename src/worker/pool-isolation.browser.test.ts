@@ -95,7 +95,6 @@ it.each(['webgl', 'webgpu'] as const)(
       afterPixels,
     ])
   },
-  30_000,
 )
 
 it('keeps synchronized output local to a terminal', async () => {

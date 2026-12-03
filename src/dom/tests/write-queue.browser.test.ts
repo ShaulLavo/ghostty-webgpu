@@ -34,7 +34,7 @@ async function create(options: GhosttyWebGpuTerminalOptions = {}): Promise<Termi
 }
 
 async function eventually(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + 30_000
   while (!condition()) {
     if (Date.now() > deadline) throw new Error('Terminal operation did not settle')
     await new Promise((resolve) => setTimeout(resolve, 10))

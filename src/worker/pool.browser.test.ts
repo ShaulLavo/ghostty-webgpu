@@ -5,6 +5,7 @@ import { testFontUrl } from '../tests/fonts.js'
 import { Terminal, TerminalWorkerPool } from '../../dist/worker/index.js'
 import type { TerminalOutputReady } from './protocol.js'
 import { fillShare } from '../render/tests/fill-share.js'
+import { browserHangCaps } from '../tests/hang-caps.js'
 
 const family = 'PooledWorkerTest'
 const active: Terminal[] = []
@@ -17,7 +18,7 @@ afterEach(async () => {
 })
 
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 10_000
+  const deadline = Date.now() + browserHangCaps.wait
   while (!(await condition())) {
     if (Date.now() > deadline) expect.fail('condition did not hold')
     await new Promise((resolve) => setTimeout(resolve, 10))
@@ -152,7 +153,7 @@ describe.each(['webgl', 'webgpu'] as const)('%s pooled worker pixels', (backend)
       await Promise.all(terminals.map((terminal) => terminal.write(fill)))
       for (const terminal of terminals) {
         const canvas = terminal.canvas!
-        await expect.poll(() => fillShare(canvas, color), { timeout: 5_000 }).toBeGreaterThan(0.8)
+        await expect.poll(() => fillShare(canvas, color)).toBeGreaterThan(0.8)
       }
     }
   })
@@ -188,7 +189,6 @@ it.each(['webgl', 'webgpu'] as const)(
       expect(terminal.submittedFrame?.frame).toBeGreaterThan(0)
     }
   },
-  20_000,
 )
 
 it('rejects a pool without workers', () => {

@@ -11,6 +11,7 @@ import type { GhosttyWebGpuTerminalFromSessionOptions } from '../../dom/types.js
 import { browserRenderClock } from '../shared/config.js'
 import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import type { HoldCommand, HoldReply, HoldSnapshot } from './fixtures/held-output.worker.js'
+import { browserHangCaps } from '../../tests/hang-caps.js'
 
 const font = {
   family: 'HeldOutputMono',
@@ -144,7 +145,7 @@ async function workerActor(host: HTMLDivElement): Promise<HoldActor> {
       const timeout = setTimeout(() => {
         pending.delete(requestId)
         reject(createGhosttyError('held worker fixture', 'The worker reply timed out'))
-      }, 3_000)
+      }, browserHangCaps.wait)
       pending.set(requestId, {
         resolve(reply) {
           clearTimeout(timeout)
@@ -360,5 +361,5 @@ for (const [name, create] of [
     await actor.dispose()
     await outsideFrames()
     expect(await actor.frames()).toBe(beforeDispose)
-  }, 30_000)
+  })
 }
