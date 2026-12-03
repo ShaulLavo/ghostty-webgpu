@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { existsSync, realpathSync, readdirSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +13,7 @@ import {
   nativeHelperHashes,
   nativeSourceHashes,
   nativePinnedImports,
+  type NativeGraphProject,
   verifyNativeHelperBytes,
   verifyNativeHelpers,
   verifyNativeSource,
@@ -21,7 +23,7 @@ import { isNativeStage } from './ios-browser-options.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
-  return { ...actual, readFile: vi.fn(actual.readFile) }
+  return { ...actual, mkdtemp: vi.fn(actual.mkdtemp), readFile: vi.fn(actual.readFile) }
 })
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -84,7 +86,7 @@ test('a changed cancellation assertion inside the shared helper rejects both wri
 
 interface ProbeCase {
   readonly name: string
-  /** Repository-relative files to create; `P` is replaced by a per-case directory name. */
+  /** Files to create, relative to the scratch Vite root. */
   readonly files: Readonly<Record<string, string>>
   readonly helper: string
 }
@@ -154,48 +156,75 @@ const unpinnedHelperCases: readonly ProbeCase[] = [
     files: { 'src/P/entry.ts': "export const helpers = import.meta.glob('../tests/P/*.ts')\n" },
     helper: 'src/tests/P/helper.ts',
   },
+  ...(
+    [
+      [
+        'a production ?worker',
+        "import ProbeWorker from './worker.ts?worker'\nexport { ProbeWorker }\n",
+      ],
+      [
+        'a production ?worker&inline',
+        "import ProbeWorker from './worker.ts?worker&inline'\nexport { ProbeWorker }\n",
+      ],
+      [
+        'a production ?sharedworker',
+        "import ProbeWorker from './worker.ts?sharedworker'\nexport { ProbeWorker }\n",
+      ],
+      [
+        'a production new Worker(new URL(...))',
+        "export const start = () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })\n",
+      ],
+    ] as const
+  ).map(([name, entry]) => ({
+    name: `${name} hiding a test helper`,
+    files: {
+      'src/P/entry.ts': entry,
+      'src/P/worker.ts': "import { probe } from '../tests/P/helper.js'\npostMessage(probe)\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  })),
+  {
+    name: 'a .cjs import Vite serves as .cts',
+    files: {
+      'src/P/entry.ts': "export { probe } from './bridge.cjs'\n",
+      'src/P/bridge.cts': "export { probe } from '../tests/P/helper.js'\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  },
 ]
 
-// Writes real files so Vite resolves them; the topmost directory each file needed is removed afterwards.
-async function withProbe(row: ProbeCase, index: number, run: (entry: string) => Promise<void>) {
-  const probe = (text: string) => text.replaceAll('/P/', `/pin-probe-${process.pid}-${index}/`)
-  const name = (path: string) => join(root, probe(path))
-  const files = Object.entries(row.files).concat([[row.helper, helperSource]])
-  if (row.files['src/P/lib/package.json']) files.push(['src/P/node_modules/pin-probe', ''])
-  const created = new Set<string>()
+// Writes the case into a scratch Vite root outside the checkout, which tests must not write to.
+async function withProbe(
+  row: ProbeCase,
+  run: (entry: string, project: NativeGraphProject) => Promise<void>,
+): Promise<void> {
+  // Vite reports real paths, and macOS reaches tmpdir() through a symlink.
+  const project = {
+    root: realpathSync(await mkdtemp(join(tmpdir(), 'ghostty-pin-probe-'))) + '/',
+    configFile: false as const,
+  }
   try {
-    for (const [path, source] of files) {
-      const file = name(path)
-      const missing = missingRoot(file)
-      if (missing) created.add(missing)
-      await mkdir(dirname(file), { recursive: true })
-      if (path.endsWith('/node_modules/pin-probe')) await symlink('../lib', file)
-      else await writeFile(file, probe(source))
+    for (const [path, source] of Object.entries(row.files).concat([[row.helper, helperSource]])) {
+      await mkdir(dirname(project.root + path), { recursive: true })
+      await writeFile(project.root + path, source)
     }
-    await run(name('src/P/entry.ts'))
+    if (row.files['src/P/lib/package.json']) {
+      await mkdir(project.root + 'src/P/node_modules', { recursive: true })
+      await symlink('../lib', project.root + 'src/P/node_modules/pin-probe')
+    }
+    await run(project.root + 'src/P/entry.ts', project)
   } finally {
-    for (const path of created) await rm(path, { force: true, recursive: true })
+    await rm(project.root, { force: true, recursive: true })
   }
 }
 
-/** The highest ancestor directory of `file` that does not exist yet. */
-function missingRoot(file: string): string | undefined {
-  let missing: string | undefined
-  for (let dir = dirname(file); !existsSync(dir); dir = dirname(dir)) missing = dir
-  return missing
-}
-
-test.each(unpinnedHelperCases.map((row, index) => ({ ...row, index })))(
-  '$name fails the helper check as not pinned',
-  async ({ index, ...row }) => {
-    await withProbe(row, index, async (entry) => {
-      const helper = row.helper.replace('/P/', `/pin-probe-${process.pid}-${index}/`)
-      await assert.rejects(verifyNativeHelpers(entry), {
-        message: `Native manifest helper is not pinned: ${helper}`,
-      })
+test.each(unpinnedHelperCases)('$name fails the helper check as not pinned', async (row) => {
+  await withProbe(row, async (entry, project) => {
+    await assert.rejects(verifyNativeHelpers(entry, project), {
+      message: `Native manifest helper is not pinned: ${row.helper}`,
     })
-  },
-)
+  })
+})
 
 test('an unresolved import fails the helper check', async () => {
   const row = {
@@ -203,12 +232,60 @@ test('an unresolved import fails the helper check', async () => {
     files: { 'src/P/entry.ts': "import './missing.js'\n" },
     helper: 'src/tests/P/helper.ts',
   }
-  await withProbe(row, unpinnedHelperCases.length, async (entry) => {
+  await withProbe(row, async (entry, project) => {
     await assert.rejects(
-      verifyNativeHelpers(entry),
-      /Cannot resolve native manifest imports from src\/pin-probe-/,
+      verifyNativeHelpers(entry, project),
+      /Cannot resolve native manifest imports from src\/P\/entry\.ts/,
     )
   })
+})
+
+test('a ?raw script is text, so its imports are not walked', async () => {
+  const row = {
+    name: 'raw script',
+    files: {
+      'src/P/entry.ts': "import source from './raw-script.ts?raw'\nexport { source }\n",
+      'src/P/raw-script.ts': "import '../tests/P/helper.js'\n",
+    },
+    helper: 'src/tests/P/helper.ts',
+  }
+  await withProbe(row, async (entry, project) => {
+    assert.deepEqual(await nativePinnedImports([entry], project), [])
+    await verifyNativeHelpers(entry, project)
+  })
+})
+
+test('a changed worker fixture rejects the stage that starts it', async () => {
+  const worker = 'src/bidi/tests/webgl-capability.worker.ts'
+  const original = await readFile(join(root, worker), 'utf8')
+  await withReplacedFiles(
+    new Map([[join(root, worker), `${original}postMessage(false)\n`]]),
+    async () => {
+      await assert.rejects(verifyNativeSource('ui-declarations'), {
+        message: `Native manifest helper changed: ${worker}`,
+      })
+    },
+  )
+  await verifyNativeSource('ui-declarations')
+})
+
+test('a Vite setup failure still removes the graph cache directory', async () => {
+  const created = vi.mocked(mkdtemp)
+  created.mockClear()
+  const engine = process.env.GHOSTTY_BROWSER_ENGINE
+  process.env.GHOSTTY_BROWSER_ENGINE = 'unsupported'
+  try {
+    await assert.rejects(
+      nativePinnedImports([nativeStage('synthetic').file]),
+      /Unsupported GHOSTTY_BROWSER_ENGINE/,
+    )
+  } finally {
+    if (engine === undefined) Reflect.deleteProperty(process.env, 'GHOSTTY_BROWSER_ENGINE')
+    else process.env.GHOSTTY_BROWSER_ENGINE = engine
+  }
+  const directory = String(await created.mock.results[0]?.value)
+  assert.match(directory, /ghostty-native-graph-/)
+  assert.equal(existsSync(directory), false)
 })
 
 test('the published test-tool dependency stays dev-only, locked, and singly resolved', async () => {

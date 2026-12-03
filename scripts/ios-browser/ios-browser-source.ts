@@ -3,7 +3,14 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createServer, isCSSRequest, type DevEnvironment } from 'vite'
+import {
+  createServer,
+  parseSync,
+  Visitor,
+  type DevEnvironment,
+  type EnvironmentModuleNode,
+  type ViteDevServer,
+} from 'vite'
 import type { NativeStage } from './ios-browser-options.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 
@@ -69,6 +76,8 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'bench/renderer-factory.ts': 'd88799f71ab101d6a9e621d5243f69f9cac9673c8f99ab6828ff8305f3821273',
   'src/bidi/tests/browser-capabilities.ts':
     '0bfa419fbc181c8ec95e5840c843d4729e025ebf5172b13ed12fec61d8eb0780',
+  'src/bidi/tests/webgl-capability.worker.ts':
+    'c42fe9336072b8b516ef6f854237346c5d67f2bc1f07e53af04f6167bffcc4f2',
   'src/core/tests/bulk-parity.ts':
     'efab329db7c64257ed495c704e5d175edd6d34a67a2c1d4ed792bd6f04bb38af',
   'src/core/tests/per-cell-reader.ts':
@@ -125,7 +134,17 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
 }
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const browserConfig = join(root, 'vitest.browser.config.ts')
+
+/** A Vite root (with trailing slash) and the config the browser tests load there. */
+export interface NativeGraphProject {
+  readonly root: string
+  readonly configFile: string | false
+}
+
+const repository: NativeGraphProject = {
+  root,
+  configFile: join(root, 'vitest.browser.config.ts'),
+}
 
 /** Test-owned anywhere in the repository and its workspace packages, built `dist/` included. */
 function isTestOwned(path: string): boolean {
@@ -138,63 +157,82 @@ function isTestOwned(path: string): boolean {
 
 /**
  * Test-owned repository files the `entries` reach in Vite's dev module graph, built from the
- * browser-test config, so resolution, `exports`, `#imports`, `import.meta.glob` and
- * `new URL(..., import.meta.url)` assets match what the browser tests load. The walk follows every
- * module outside `node_modules`, production code included; only test-owned files are pinned.
+ * browser-test config in `test` mode, so resolution, `exports`, `#imports`, `import.meta.glob`,
+ * workers and `new URL(..., import.meta.url)` assets match what the browser tests load. The walk
+ * transforms every executable import outside `node_modules`, production code included, and starts
+ * a new root at every worker URL Vite emits. Watch-only and asset edges (`?raw` sources, CSS
+ * `@import`, fonts, wasm) are recorded as files but not executed. Only test-owned files are pinned.
  * Any import Vite fails to resolve fails the walk. Non-literal dynamic imports and missing
  * `new URL` assets stay runtime concerns, as they are for Vite.
  * Threat model: the pin guards checked-in test helpers against accidental drift. Hand-placed files
  * in gitignored build output are out of scope.
  */
-export async function nativePinnedImports(entries: readonly string[]): Promise<string[]> {
+export async function nativePinnedImports(
+  entries: readonly string[],
+  project: NativeGraphProject = repository,
+): Promise<string[]> {
   const cacheDir = await mkdtemp(join(tmpdir(), 'ghostty-native-graph-'))
-  const server = await createServer({
-    appType: 'custom',
-    cacheDir,
-    configFile: browserConfig,
-    logLevel: 'silent',
-    optimizeDeps: { include: [], noDiscovery: true },
-    root,
-    server: {
-      hmr: false,
-      middlewareMode: true,
-      preTransformRequests: false,
-      watch: null,
-      ws: false,
-    },
-  })
+  let server: ViteDevServer | undefined
   try {
+    server = await createServer({
+      appType: 'custom',
+      cacheDir,
+      configFile: project.configFile,
+      logLevel: 'silent',
+      mode: 'test',
+      optimizeDeps: { include: [], noDiscovery: true },
+      root: project.root,
+      server: {
+        hmr: false,
+        middlewareMode: true,
+        preTransformRequests: false,
+        watch: null,
+        ws: false,
+      },
+    })
     const reached = new Set<string>()
     for (const entry of entries) {
-      const path = relative(root, entry)
-      for (const file of await reachedFiles(server.environments.client, path)) reached.add(file)
+      const path = relative(project.root, entry)
+      const files = await reachedFiles(server.environments.client, project.root, path)
+      for (const file of files) reached.add(file)
     }
     return Array.from(reached).filter(isTestOwned).sort()
   } finally {
-    await server.close()
-    await rm(cacheDir, { force: true, recursive: true })
+    await Promise.resolve(server?.close()).finally(() =>
+      rm(cacheDir, { force: true, recursive: true }),
+    )
   }
 }
 
-// Files reachable from `path`, excluding it. Dependencies Vite serves as raw bytes are leaves.
-async function reachedFiles(environment: DevEnvironment, path: string): Promise<Set<string>> {
+// Project files reachable from `path`, excluding it.
+async function reachedFiles(
+  environment: DevEnvironment,
+  base: string,
+  path: string,
+): Promise<Set<string>> {
   const files = new Set<string>()
   const visited = new Set<string>()
   const pending = ['/' + path]
   for (let url = pending.pop(); url !== undefined; url = pending.pop()) {
     if (visited.has(url)) continue
     visited.add(url)
-    for (const module of await importedModules(environment, path, url)) {
-      const file = module.file && relative(root, module.file)
-      if (file?.startsWith('../') || file?.includes('node_modules/')) continue
-      if (file && file !== path) files.add(file)
-      if (servedAsModule(module.url)) pending.push(module.url)
+    if (installed(base, (await environment.moduleGraph.getModuleByUrl(url))?.file)) continue
+    const module = await transformed(environment, path, url)
+    if (installed(base, module.file)) continue
+    for (const dependency of [module].concat(Array.from(module.importedModules))) {
+      const file = dependency.file && relative(base, dependency.file)
+      if (file && file !== path && !installed(base, dependency.file)) files.add(file)
     }
+    for (const next of await executableUrls(environment, module)) pending.push(next)
   }
   return files
 }
 
-async function importedModules(environment: DevEnvironment, entry: string, url: string) {
+function installed(base: string, file: string | null | undefined): boolean {
+  return !!file && (!file.startsWith(base) || file.includes('/node_modules/'))
+}
+
+async function transformed(environment: DevEnvironment, entry: string, url: string) {
   try {
     await environment.transformRequest(url)
   } catch (cause) {
@@ -203,19 +241,40 @@ async function importedModules(environment: DevEnvironment, entry: string, url: 
   }
   const module = await environment.moduleGraph.getModuleByUrl(url)
   if (!module) throw new Error(`Cannot resolve native manifest imports from ${entry}: ${url}`)
-  return module.importedModules
+  return module
 }
 
-// Mirrors the dev server's transform gate: script, style and `?import` requests run through
-// plugins; everything else (wasm, fonts, images) is served as raw bytes.
-function servedAsModule(url: string): boolean {
-  const path = url.replace(/[?#].*$/, '')
-  return (
-    isCSSRequest(url) ||
-    /[?&]import(?:[=&]|$)/.test(url) ||
-    /\.(?:[jt]sx?|m[jt]s|vue|marko|svelte|astro|imba|mdx)$/.test(path) ||
-    !/\.[^/]*$/.test(path)
+// Imports Vite rewrote in the module's code, static and literal dynamic alike. Vite keeps them as
+// `staticImportedUrls` (documented on `updateModuleInfo` as the code-import subset of
+// `importedModules`, untyped publicly); edges plugins add with `addWatchFile` are not in it and are
+// never executed. The module graph normalizes each URL the way the dev server does. The reach test
+// fails if this field stops carrying the graph.
+type ViteModule = EnvironmentModuleNode & { readonly staticImportedUrls?: ReadonlySet<string> }
+
+async function executableUrls(environment: DevEnvironment, module: ViteModule): Promise<string[]> {
+  const imports = await Promise.all(
+    Array.from(module.staticImportedUrls ?? [], (url) =>
+      environment.moduleGraph.getModuleByUrl(url),
+    ),
   )
+  return imports
+    .flatMap((imported) => (imported ? [imported.url] : []))
+    .concat(workerUrls(module.transformResult?.code ?? ''))
+}
+
+// Vite's worker plugins emit each worker script as a `?worker_file&type=` URL string, with no graph
+// edge; each one is a separate root the browser requests.
+function workerUrls(code: string): string[] {
+  const { errors, program } = parseSync('transformed.js', code)
+  if (errors.length) throw new Error(`Cannot parse transformed native manifest module`)
+  const urls: string[] = []
+  new Visitor({
+    Literal(node) {
+      if (typeof node.value === 'string' && /[?&]worker_file&type=\w+/.test(node.value))
+        urls.push(node.value)
+    },
+  }).visit(program)
+  return urls
 }
 
 export function verifyNativeSourceBytes(stage: NativeStage, bytes: string | Uint8Array): void {
@@ -231,9 +290,12 @@ export function verifyNativeHelperBytes(helper: string, bytes: string | Uint8Arr
 }
 
 /** Checks every test-owned file `entry` reaches against its pin. */
-export async function verifyNativeHelpers(entry: string): Promise<void> {
-  for (const helper of await nativePinnedImports([entry]))
-    verifyNativeHelperBytes(helper, await readFile(root + helper))
+export async function verifyNativeHelpers(
+  entry: string,
+  project: NativeGraphProject = repository,
+): Promise<void> {
+  for (const helper of await nativePinnedImports([entry], project))
+    verifyNativeHelperBytes(helper, await readFile(project.root + helper))
 }
 
 export async function verifyNativeSource(stage: NativeStage): Promise<void> {
