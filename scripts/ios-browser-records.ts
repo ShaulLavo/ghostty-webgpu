@@ -3,7 +3,7 @@ import type {
   FrameworkTask,
   FrameworkUpdate,
   Json,
-} from 'waffle/testing/page-runner/framework-page'
+} from '@waffle-os/runtime/testing/page-runner/framework-page'
 
 export function errorJson(value: unknown, ancestors = new Set<object>()): Json {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value

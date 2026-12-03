@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import type { ExpectedCase } from 'waffle/testing/page-runner/framework'
+import type { ExpectedCase } from '@waffle-os/runtime/testing/page-runner/framework'
 
 export const macKeybindingsFile = fileURLToPath(
   new URL('../../../src/dom/tests/mac-keybindings.browser.test.ts', import.meta.url),

@@ -1,11 +1,11 @@
 # Browser reporting controls
 
-These controls use the published Waffle 0.0.118 runtime, source
-`6e0608451a3f89c1fa0e4f17dacdc6edc5cbc900`, host interface 2. The manifest, lockfile,
-and `frameworkRelease` bind the same public archive. The complete development tuple also
-pins relay 0.0.118 and programs/base 0.0.20. The reporting controls do not start the relay
-or execute program families. Their original guest source remains
-`3050f69d810fe7c851e487135517698b5dfd93e5`.
+These controls use the published `@waffle-os/runtime` 0.0.172 package, source
+`dee4cd6a12c19196be619372e74912bfde82a8be`, host interface 4. The manifest, lockfile,
+and `frameworkRelease` bind the same npm archive. The complete development tuple also
+pins `@waffle-os/relay` 0.0.172 and `@waffle-os/base` 0.0.25 (source
+`6b27558d10a1870b9ae76fad99dbafd69222c62b`). The reporting controls do not start the relay
+or execute program families.
 CPU source checks do not qualify framework hook pacing or native execution.
 
 ## Upstream adaptation
@@ -31,9 +31,9 @@ patch applies through Bun's normal patched dependency mechanism. Do not overlay 
 SDK, patch Waffle, or replace the installed package. The published archive already contains
 the Node framework host and browser bootstrap.
 
-The release identity in `scripts/ios-browser/ios-browser-dependency.ts` records the public URL, source,
-byte count, SHA-256, SHA-512 integrity, and host interface. The discovered source tests require
-the installed version and host interface, matching manifest and lock, one Vitest browser
+The release identity in `scripts/ios-browser/ios-browser-dependency.ts` records the package name,
+version, source commit, SHA-512 integrity, and host interface. The discovered source tests require
+the installed version, source commit and host interface, matching manifest and lock, one Vitest browser
 resolution, and browser-only page imports.
 
 ## Exact commands

@@ -1,4 +1,4 @@
-import type { FrameworkResult } from 'waffle/testing/page-runner/framework'
+import type { FrameworkResult } from '@waffle-os/runtime/testing/page-runner/framework'
 import type { NativeStage } from '../../ios-browser/ios-browser-options.ts'
 import { nativeStage } from '../../ios-browser/ios-browser-stages.ts'
 

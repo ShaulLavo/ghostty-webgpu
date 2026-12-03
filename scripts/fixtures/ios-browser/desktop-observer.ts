@@ -1,4 +1,7 @@
-import type { FrameworkObservation, Json } from 'waffle/testing/page-runner/framework-page'
+import type {
+  FrameworkObservation,
+  Json,
+} from '@waffle-os/runtime/testing/page-runner/framework-page'
 
 // Local accessor test double. It does not implement admission, binding, or Waffle retirement.
 const role = window === window.parent ? 'orchestrator' : 'tester'

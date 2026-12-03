@@ -1,4 +1,4 @@
-import { getFrameworkTraceDocument } from 'waffle/testing/page-runner/framework-page'
+import { getFrameworkTraceDocument } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { ReportingRecorder } from './ios-browser/reporting/ios-browser-reporting-data.ts'
 
 const apply = Reflect.apply

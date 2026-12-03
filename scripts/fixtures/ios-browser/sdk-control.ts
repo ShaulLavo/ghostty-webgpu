@@ -14,7 +14,10 @@ import { AttachedGhosttyProvider, ghosttyFrameworkPlugin } from '../../ios-brows
 import { frameworkEndReporter } from '../../ios-browser/ios-browser-report.ts'
 import { websocketControl } from './websocket-control.ts'
 import { createBrowserTestConfig } from '../../../vitest.browser.config.ts'
-import { createFrameworkControl, type FrameworkHost } from 'waffle/testing/page-runner/framework'
+import {
+  createFrameworkControl,
+  type FrameworkHost,
+} from '@waffle-os/runtime/testing/page-runner/framework'
 
 function settleLater<T>(promise: Promise<T>, settled: () => void): void {
   void promise.then(settled, settled)

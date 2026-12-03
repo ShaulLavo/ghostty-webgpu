@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import type { FrameworkObservation } from 'waffle/testing/page-runner/framework-page'
+import type { FrameworkObservation } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import * as bridge from '../ios-browser-page.ts'
 
 // This isolates the bridge's promise ownership. It is not SDK or installed-hook evidence.

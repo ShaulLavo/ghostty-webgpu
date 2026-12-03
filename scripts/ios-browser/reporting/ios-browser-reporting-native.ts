@@ -8,7 +8,7 @@ import {
   createFrameworkHost,
   type FrameworkResult,
   type FrameworkHost,
-} from 'waffle/testing/page-runner/framework'
+} from '@waffle-os/runtime/testing/page-runner/framework'
 import { attachedGhosttyProvider, ghosttyFrameworkPlugin } from '../ios-browser.ts'
 import { ReportingNodeOwner } from './ios-browser-reporting-owner.ts'
 import {

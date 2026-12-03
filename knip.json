@@ -33,7 +33,7 @@
         "scripts/wasm-provenance.ts"
       ],
       "project": ["src/**/*.{ts,tsx,js,mjs}", "bench/**/*.{ts,mjs,d.mts}", "scripts/**/*.{ts,mjs}"],
-      "ignoreDependencies": ["binaryen", "waffle-base", "waffle-relay"],
+      "ignoreDependencies": ["binaryen", "@waffle-os/base", "@waffle-os/relay"],
       "ignoreUnresolved": [
         "/nm-sdk.js",
         "/wraith-sdk.js",

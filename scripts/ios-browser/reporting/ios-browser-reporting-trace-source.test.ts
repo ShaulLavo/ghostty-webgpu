@@ -32,7 +32,7 @@ test('matrix, flush, row membership and clocks retain their exact historical sou
     ],
     [
       'scripts/ios-browser-reporting-cases.ts',
-      'e3fc6db3b925fa07f9bc6846e243fa20a4c6847278308d67b49b0850ebf79fa0',
+      'c54cc8717988163f7038511cc5aecc2f20c0feb4534edf34f679240f15650047',
     ],
     [
       'scripts/ios-browser-reporting-manifest.ts',
@@ -40,7 +40,7 @@ test('matrix, flush, row membership and clocks retain their exact historical sou
     ],
     [
       'scripts/ios-browser-reporting-errors.synthetic.browser.test.ts',
-      '20612fd0809589d527a8d0295ec51a956e7881283b1fe8adfee38299f21591b5',
+      'a4c60f52beb07108681a533d17779cb9fd0065e0ca2de6d0dec65fca7da533ea',
     ],
   ]
   for (const [path, expected] of sources) {

@@ -5,8 +5,8 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { FrameworkHost } from 'waffle/testing/page-runner/framework'
-import { createFrameworkControl } from 'waffle/testing/page-runner/framework'
+import type { FrameworkHost } from '@waffle-os/runtime/testing/page-runner/framework'
+import { createFrameworkControl } from '@waffle-os/runtime/testing/page-runner/framework'
 import { runFrameworkNode } from '../ios-browser-node.ts'
 
 // Actual HostConsumers callback ownership, not an injected page fetch or native session.
