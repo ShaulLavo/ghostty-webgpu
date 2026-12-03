@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { test } from 'vitest'
+import { privateNetworkCommand } from '../../browser/private-network.ts'
 import { combinedControlModes } from './ios-browser-bound-operations-modes.ts'
 
 const entry = fileURLToPath(new URL('./ios-browser-bound-operations-control.ts', import.meta.url))
@@ -21,7 +22,8 @@ async function combinedControl(mode: string): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
   let forced: ReturnType<typeof setTimeout> | undefined
   try {
-    child = spawn('node', [entry, mode], {
+    const command = privateNetworkCommand('node', [entry, mode])
+    child = spawn(command.executable, command.args, {
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {

@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignoreBinaries": ["zig", "strip", "nvidia-smi"],
+  "ignoreBinaries": ["zig", "strip", "nvidia-smi", "unshare"],
   "workspaces": {
     ".": {
       "entry": [

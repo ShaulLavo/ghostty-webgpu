@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import { afterAll, beforeAll, test } from 'vitest'
+import { privateNetworkAvailable, privateNetworkCommand } from '../browser/private-network.ts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const entry = fileURLToPath(new URL('../fixtures/ios-browser/node-control.ts', import.meta.url))
@@ -30,7 +31,8 @@ async function control(target: string, mode: string): Promise<void> {
   try {
     const observer =
       target === 'desktop' ? sharedObserverPath : join(scratch, 'desktop-observer.js')
-    child = spawn(process.execPath, [entry, target], {
+    const command = privateNetworkCommand(process.execPath, [entry, target])
+    child = spawn(command.executable, command.args, {
       cwd: root,
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -96,6 +98,13 @@ async function bundleObserver(output: string): Promise<void> {
     },
   })
 }
+
+// Without this, Docker adding a bridge elsewhere on the host can stall a control's tester frame.
+test.runIf(privateNetworkAvailable)('control processes see only their own loopback', () => {
+  const list = "console.log(Object.keys(require('node:os').networkInterfaces()).join())"
+  const command = privateNetworkCommand(process.execPath, ['-e', list])
+  assert.equal(execFileSync(command.executable, command.args, { encoding: 'utf8' }), 'lo\n')
+})
 
 // These are real SDK/Vite/WebSocket controls with no executing browser.
 for (const mode of ['unowned', 'expired', 'revoked', 'malformed'])
