@@ -107,6 +107,11 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult>
   /** Encode a physical key in the current native keyboard mode. */
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult>
+  /**
+   * Clear screen, scrollback and selection and home the cursor, keeping modes, title and colors.
+   * Mid-sequence, it waits for the byte that completes the sequence so it never splits one.
+   */
+  clear(): TerminalResult<Mode, TerminalMutationResult>
   reset(): TerminalResult<Mode, TerminalMutationResult>
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void>
   clearTextureAtlas(): TerminalResult<Mode, void>

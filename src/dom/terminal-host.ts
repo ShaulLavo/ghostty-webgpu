@@ -770,6 +770,14 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.elementsValue?.textarea.blur()
   }
 
+  clear(): TerminalResult<Mode, TerminalMutationResult> {
+    this.ensureOpen()
+    // Batched output queued before the call lands before the clear.
+    this.writeQueue.flush()
+    this.pointer.cancel()
+    return this.result(this.commands.clear())
+  }
+
   reset(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     this.writeQueue.flush()

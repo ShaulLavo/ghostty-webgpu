@@ -455,6 +455,11 @@ export class GhosttyTerminal {
     return this.readBoolean(TerminalData.ViewportActive, 'VIEWPORT_ACTIVE')
   }
 
+  /** True when the VT parser is between sequences, so inserted VT cannot split one. */
+  get vtGround(): boolean {
+    return this.readBoolean(TerminalData.VtGround, 'VT_GROUND')
+  }
+
   get hasSelection(): boolean {
     this.ensureActive()
     const size = (this.selectionSize ??= requireLayout(
@@ -752,6 +757,15 @@ export class GhosttyTerminal {
     this.resources.memory.withBytes(value, this.writeInput)
   }
 
+  /** Writes bytes until the parser reaches ground and returns how many it consumed. */
+  writeUntilGround(bytes: Uint8Array): number {
+    for (let index = 0; index < bytes.length; index += 1) {
+      if (this.vtGround) return index
+      this.write(bytes.subarray(index, index + 1))
+    }
+    return bytes.length
+  }
+
   resize(size: Partial<TerminalSize>): void {
     this.ensureActive()
     const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
@@ -772,7 +786,7 @@ export class GhosttyTerminal {
 
   clear(): void {
     this.ensureActive()
-    if (!this.readBoolean(TerminalData.VtGround, 'VT_GROUND')) {
+    if (!this.vtGround) {
       throw createGhosttyError(
         'terminal.clear',
         'Cannot insert the visual clear sequence while the VT parser is mid-sequence',

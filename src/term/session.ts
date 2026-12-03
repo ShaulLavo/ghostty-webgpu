@@ -601,6 +601,7 @@ export interface TerminalSessionKeyOptions {
 
 export class TerminalSession<TEvent = unknown> {
   private activeOperations = 0
+  private clearPending = false
   private customOscGeneration = 0
   private customOscRemaining = customOscObservationLimit
   private customOscDropped = 0
@@ -842,12 +843,12 @@ export class TerminalSession<TEvent = unknown> {
   writeAndReadGeometry(data: TerminalInputData): TerminalGeometry {
     return this.runOperation(() => {
       const selectionBefore = this.readObservedOutputSelection()
-      this.runVtWrite(() => this.terminal.write(data))
+      const clearMovedContent = this.writeOutput(data)
       this.mouseEncoder.syncFromTerminal()
       this.invalidateLinks()
       this.revisionValue += 1
       // Effects can reenter the owner; capture this write before publishing any of them.
-      const scroll = this.commitScrollChange()
+      const scroll = this.commitScrollChange(clearMovedContent)
       const selectionChanged = this.outputSelectionChanged(selectionBefore)
       const geometry = this.geometry()
       this.flushEffects()
@@ -979,8 +980,16 @@ export class TerminalSession<TEvent = unknown> {
     )
   }
 
+  /**
+   * Clears the screen, scrollback and selection and homes the cursor; modes, title and colors stay.
+   * Mid-sequence, the clear waits for the byte that completes the sequence, so it never splits one.
+   */
   clear(): TerminalMutationResult {
-    return this.runOperation(() => this.clearNow())
+    return this.runOperation(() => {
+      if (this.terminal.vtGround) return this.clearNow()
+      this.clearPending = true
+      return this.mutationResult()
+    })
   }
 
   reset(): TerminalMutationResult {
@@ -1304,12 +1313,12 @@ export class TerminalSession<TEvent = unknown> {
 
   private writeNow(data: TerminalInputData): TerminalMutationResult {
     const selectionBefore = this.readObservedOutputSelection()
-    this.runVtWrite(() => this.terminal.write(data))
+    const clearMovedContent = this.writeOutput(data)
     this.mouseEncoder.syncFromTerminal()
     this.invalidateLinks()
     // Observers can read geometry or reenter; publish the committed native revision first.
     this.revisionValue += 1
-    const scroll = this.commitScrollChange()
+    const scroll = this.commitScrollChange(clearMovedContent)
     const selectionChanged = this.outputSelectionChanged(selectionBefore)
     this.flushEffects()
     if (selectionChanged) this.emitSelection()
@@ -1357,10 +1366,39 @@ export class TerminalSession<TEvent = unknown> {
     return this.publishInput(bytes, false, 'reply')
   }
 
+  /** Returns whether a pending clear ran and moved content, which forces a scroll event. */
+  private writeOutput(data: TerminalInputData): boolean {
+    if (!this.clearPending) {
+      this.runVtWrite(() => this.terminal.write(data))
+      return false
+    }
+    const bytes = typeof data === 'string' ? encoder.encode(data) : data
+    let cleared = false
+    let movedContent = false
+    this.runVtWrite(() => {
+      const consumed = this.terminal.writeUntilGround(bytes)
+      if (!this.terminal.vtGround) return
+      this.clearPending = false
+      cleared = true
+      movedContent = this.clearTerminal()
+      this.terminal.write(bytes.subarray(consumed))
+    })
+    if (cleared) this.selection.reset()
+    return movedContent
+  }
+
+  private clearTerminal(): boolean {
+    const movedContent = this.terminal.scrollbackLength > 0 || this.terminal.cursor.y > 0
+    this.terminal.clear()
+    return movedContent
+  }
+
   private clearNow(): TerminalMutationResult {
     const hadSelection = this.selection.hasSelection
-    const forceScroll = this.scrollValue.scrollbackLength > 0 || this.terminal.cursor.y > 0
-    this.runVtWrite(() => this.terminal.clear())
+    let forceScroll = false
+    this.runVtWrite(() => {
+      forceScroll = this.clearTerminal()
+    })
     this.selection.reset()
     this.invalidateLinks()
     this.revisionValue += 1
@@ -1372,6 +1410,8 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private resetNow(): TerminalMutationResult {
+    // Reset already erases everything; a pending clear would also move a cursor set after it.
+    this.clearPending = false
     const hadSelection = this.selection.hasSelection
     this.terminal.reset()
     this.selection.reset()
