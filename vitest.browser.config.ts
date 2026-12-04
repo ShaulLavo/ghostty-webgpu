@@ -86,7 +86,7 @@ export function createBrowserTestConfig() {
                   channel: chromiumChannel,
                   env: swiftShader ? swiftShaderEnv() : undefined,
                 }
-              : {},
+              : { firefoxUserPrefs: JSON.parse(process.env.FF_PREFS || '{}') },
         }),
         screenshotFailures: false,
         commands: { insertText },

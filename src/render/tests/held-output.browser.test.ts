@@ -314,6 +314,9 @@ for (const [name, create] of [
   ['xterm', xtermActor],
 ] as const) {
   it(`holds and releases actual ${name} terminal pixels`, async () => {
+    const mark = (what: string) => console.log(`F6MARK ${new Date().toISOString()} ${name} ${what}`)
+    mark('start')
+    onTestFinished(() => mark('finished'))
     await page.viewport(800, 600)
     const host = document.createElement('div')
     document.body.append(host)
@@ -332,8 +335,11 @@ for (const [name, create] of [
     face = await new FontFace(font.family, `url(${fontUrl})`).load()
     document.fonts.add(face)
     actor = await create(host)
+    mark('created')
     await actor.write(oldColor)
+    mark('written')
     await expect.poll(async () => (await actor!.read()).color).toEqual(oldColor)
+    mark('first poll ok')
     const normal = await actor.read()
     await actor.queue()
     await actor.write(heldColor, true)
@@ -357,7 +363,9 @@ for (const [name, create] of [
     expect((await actor.read()).color).toEqual(heldColor)
     const beforeDispose = await actor.frames()
     disposed = true
+    mark('dispose')
     await actor.dispose()
+    mark('disposed')
     await outsideFrames()
     expect(await actor.frames()).toBe(beforeDispose)
   }, 30_000)
