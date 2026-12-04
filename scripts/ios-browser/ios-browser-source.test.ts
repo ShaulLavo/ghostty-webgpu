@@ -17,6 +17,7 @@ import {
   verifyNativeHelperBytes,
   verifyNativeHelpers,
   verifyNativeSource,
+  verifyNativeSourceBytes,
 } from './ios-browser-source.ts'
 import { frameworkRelease } from './ios-browser-dependency.ts'
 import { isNativeStage } from './ios-browser-options.ts'
@@ -32,10 +33,11 @@ const require = createRequire(import.meta.url)
 test('every native source key points at its original test registration', async () => {
   for (const stage of Object.keys(nativeSourceHashes)) {
     assert(isNativeStage(stage))
-    await verifyNativeSource(stage)
-    if (stage === 'synthetic') continue
     const selected = nativeStage(stage)
-    const lines = (await readFile(selected.file, 'utf8')).split('\n')
+    const source = await readFile(selected.file)
+    verifyNativeSourceBytes(stage, source)
+    if (stage === 'synthetic') continue
+    const lines = source.toString('utf8').split('\n')
     for (const row of selected.expected) {
       const [file, line] = row.sourceKey.split(':')
       assert.equal(file, relative(root, selected.file))
@@ -58,13 +60,14 @@ test('the launcher wrapper rejects changed bytes read from the selected source f
   await verifyNativeSource('synthetic')
 })
 
-test('every test-owned file a stage original reaches is pinned, and every pin is reached', async () => {
+test('native helper pins match all reached test-owned files', { timeout: 180_000 }, async () => {
   const entries = Object.keys(nativeSourceHashes).map((stage) => {
     assert(isNativeStage(stage))
     return nativeStage(stage).file
   })
   const reached = await nativePinnedImports(entries)
   assert.deepEqual(reached, Object.keys(nativeHelperHashes).sort())
+  for (const helper of reached) verifyNativeHelperBytes(helper, await readFile(join(root, helper)))
 })
 
 test('a changed cancellation assertion inside the shared helper rejects both write-queue stages', async () => {
@@ -534,10 +537,10 @@ test('each native stage binds an independent complete manifest to unchanged sour
     'dom-appearance',
     'managed-fallback',
   ] as const) {
-    await verifyNativeSource(stage)
     const selected = nativeStage(stage)
-    const source = await readFile(selected.file, 'utf8')
-    const inventory = sourceInventory(selected.file, source)
+    const source = await readFile(selected.file)
+    verifyNativeSourceBytes(stage, source)
+    const inventory = sourceInventory(selected.file, source.toString('utf8'))
     const names = inventory.map((row) => row.fullName)
     assert.deepEqual(
       names,

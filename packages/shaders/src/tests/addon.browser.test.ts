@@ -703,16 +703,23 @@ it.each(captureBackends)(
   async ({ source, output }) => {
     const actual = await transparentFixture({ source, output }, transparentGlyphs)
     const finalText = `${transparentBlank}\x1b[38;2;255;255;255mHi`
-    await afterFrame(actual.terminal, () => actual.terminal.write(finalText))
     const expected = await transparentFixture({ source, output }, finalText)
-    expect(differentPixels(await pixels(actual.canvas), await pixels(expected.canvas))).toBe(0)
+    const reference = await pixels(expected.canvas)
+    const differences = async () => differentPixels(await pixels(actual.canvas), reference)
+    expect(await differences()).toBeGreaterThan(0)
+    await afterFrame(actual.terminal, () => actual.terminal.write(finalText))
+    // The terminal can publish a frame while the shader is still waiting on its previous GPU draw.
+    await expect.poll(differences).toBe(0)
     await afterFrame(actual.terminal, () => actual.terminal.selectAll())
+    await expect.poll(differences).toBeGreaterThan(0)
     await afterFrame(actual.terminal, () => actual.terminal.clearSelection())
-    expect(differentPixels(await pixels(actual.canvas), await pixels(expected.canvas))).toBe(0)
+    await expect.poll(differences).toBe(0)
     const cursor = '\x1b[?25h\x1b[2;3H'
-    await afterFrame(actual.terminal, () => actual.terminal.write(cursor))
     const moved = await transparentFixture({ source, output }, finalText + cursor)
-    expect(differentPixels(await pixels(actual.canvas), await pixels(moved.canvas))).toBe(0)
+    const withCursor = await pixels(moved.canvas)
+    expect(differentPixels(withCursor, reference)).toBeGreaterThan(0)
+    await afterFrame(actual.terminal, () => actual.terminal.write(cursor))
+    await expect.poll(async () => differentPixels(await pixels(actual.canvas), withCursor)).toBe(0)
     expect(actual.errors.concat(expected.errors, moved.errors)).toEqual([])
   },
 )

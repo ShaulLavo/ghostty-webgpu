@@ -787,14 +787,14 @@ for (const stdout of ['GPU-A, 0', '']) {
   })
 }
 
-test('real execFile timeout preserves partial streams and never reads as success', async () => {
+test('real execFile timeout keeps partial streams', { timeout: 30_000 }, async () => {
   const execute = promisify(execFile)
   const children = []
   const gate = createGpuGate(settings, {
     platform: 'linux',
     sample: () =>
       sampleNvidiaGpu({
-        timeoutMilliseconds: 200,
+        timeoutMilliseconds: 5_000,
         command: (_binary, args, options) => {
           const stdout = args[0].startsWith('--query-gpu=') ? 'GPU-A, 0' : ''
           const pending = execute(

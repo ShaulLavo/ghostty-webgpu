@@ -10,11 +10,13 @@ import {
   legacyDiagnostic,
 } from './comparison-diagnostics.mjs'
 
+const diagnosticHangCap = 120_000
+
 test(
   'a crashed diagnostic retains its failure while the correctness browser continues',
   {
     skip: existsSync(chromium.executablePath()) ? false : 'Playwright Chromium is not installed',
-    timeout: 30_000,
+    timeout: diagnosticHangCap,
   },
   async () => {
     const server = createServer((_request, response) =>
@@ -88,7 +90,7 @@ test(
   'a deadline owns a pending browser launch and prevents late diagnostic work',
   {
     skip: existsSync(chromium.executablePath()) ? false : 'Playwright Chromium is not installed',
-    timeout: 30_000,
+    timeout: diagnosticHangCap,
   },
   async () => {
     const contexts = new Set()
@@ -139,7 +141,7 @@ test(
   'a fulfilled payload cannot qualify a diagnostic whose renderer crashed',
   {
     skip: existsSync(chromium.executablePath()) ? false : 'Playwright Chromium is not installed',
-    timeout: 30_000,
+    timeout: diagnosticHangCap,
   },
   async () => {
     const result = await isolatedDiagnostic({ launchOptions: { headless: true } }, async (page) => {

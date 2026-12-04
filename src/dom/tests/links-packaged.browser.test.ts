@@ -9,13 +9,19 @@ import type {
   TerminalOutputReady,
 } from '../../worker/protocol.js'
 import type { NativeLinkSnapshot } from '../../term/link-snapshot.js'
-import { page, userEvent } from 'vitest/browser'
+import { commands, page, userEvent } from 'vitest/browser'
 import { GhosttyTerminal, Terminal as MainTerminal } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
 import { deferred } from '../../tests/deferred.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
+
+declare module 'vitest/internal/browser' {
+  interface BrowserCommands {
+    setModifiedPointer: (phase: 'down' | 'up', modifier: 'Control' | 'Meta') => Promise<void>
+  }
+}
 
 const family = 'PackagedLinksTest'
 const fontUrl = testFontUrl
@@ -778,11 +784,11 @@ function linkPosition(terminal: TerminalApi) {
   }
 }
 
-async function clickLink(terminal: TerminalApi, delay = 0) {
-  const apple = /^(Mac|iPhone|iPad|iPod)/iu.test(navigator.platform)
+const linkModifier = /^(Mac|iPhone|iPad|iPod)/iu.test(navigator.platform) ? 'Meta' : 'Control'
+
+async function clickLink(terminal: TerminalApi) {
   await page.elementLocator(terminal.canvas!).click({
-    delay,
-    modifiers: [apple ? 'Meta' : 'Control'],
+    modifiers: [linkModifier],
     position: linkPosition(terminal),
   })
 }
@@ -792,42 +798,23 @@ async function heldLinkClick(
   terminal: TerminalApi,
   action: (event: PointerEvent) => void | Promise<void>,
 ) {
+  await page.elementLocator(terminal.canvas!).hover({ position: linkPosition(terminal) })
   const controller = new AbortController()
-  const options = { capture: true, signal: controller.signal }
-  let released = false
-  let changedBeforeRelease = false
-  let failure: unknown
-  let change: Promise<void> | undefined
-  window.addEventListener(
-    'pointerup',
-    () => {
-      released = true
-    },
-    options,
-  )
+  let press: PointerEvent | undefined
   root.addEventListener(
     'pointerdown',
     (event) => {
-      change = new Promise<void>((resolve) => setTimeout(resolve, 0))
-        .then(() => action(event))
-        .then(
-          () => {
-            changedBeforeRelease = !released
-          },
-          (cause: unknown) => {
-            failure = cause
-          },
-        )
+      press = event
     },
-    { ...options, once: true },
+    { capture: true, once: true, signal: controller.signal },
   )
   try {
-    await clickLink(terminal, 300)
-    await change
-    if (failure) throw failure
-    return changedBeforeRelease
+    await commands.setModifiedPointer('down', linkModifier)
+    if (!press) throw new Error('Missing link pointerdown')
+    await action(press)
   } finally {
     controller.abort()
+    await commands.setModifiedPointer('up', linkModifier)
   }
 }
 
@@ -878,11 +865,10 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
         kind === 'painted' ? `\x1b[2;1Htick ${tick}` : '\x1b[0m',
       )
       try {
-        const changed = await heldLinkClick(root, terminal, async () => {
+        await heldLinkClick(root, terminal, async () => {
           output.start()
           await output.ready
         })
-        expect(changed).toBe(true)
         if (mode === 'main')
           await expect.poll(() => uris).toEqual(['https://native-click.test/one'])
         if (mode === 'worker') {
@@ -936,12 +922,11 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       await preparePointerLink(root, terminal, kind === 'url' ? uri : osc8Label(uri))
       await page.elementLocator(terminal.canvas!).hover({ position: linkPosition(terminal) })
       await expect.poll(() => root.querySelector('[role="link"]') !== null).toBe(true)
-      const changed = await heldLinkClick(root, terminal, async () => {
+      await heldLinkClick(root, terminal, async () => {
         const before = terminal.submittedFrame!.nativeRevision
         await terminal.write('\x1b[2;1Hnext')
         await expect.poll(() => terminal.submittedFrame!.nativeRevision).toBeGreaterThan(before)
       })
-      expect(changed).toBe(true)
       await expect.poll(() => uris).toEqual([uri])
       expect(input).toEqual([])
       expect(errors).toEqual([])
@@ -975,12 +960,11 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     const { root, terminal } = await open(mode, () => {})
     const provider = gatedRowZeroLink(terminal)
     await preparePointerLink(root, terminal, 'Host label')
-    const changed = await heldLinkClick(root, terminal, async () => {
+    await heldLinkClick(root, terminal, async () => {
       await expect.poll(() => provider.started).toBe(true)
       move(terminal, 5)
       provider.gate.resolve()
     })
-    expect(changed).toBe(true)
     await expect.poll(() => provider.activations).toBe(1)
   })
 
@@ -1147,7 +1131,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
             : [],
       })
       await preparePointerLink(root, terminal, 'Host label')
-      const changed = await heldLinkClick(root, terminal, async () => {
+      await heldLinkClick(root, terminal, async () => {
         if (change === 'unregister') {
           registration.dispose()
           return
@@ -1156,7 +1140,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
         await terminal.write('\x1b[2;1Hnext')
         await expect.poll(() => terminal.submittedFrame!.nativeRevision).toBeGreaterThan(before)
       })
-      expect(changed).toBe(true)
       await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
       expect(activations).toBe(0)
     },
@@ -1168,7 +1151,7 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       const uris: string[] = []
       const { root, terminal } = await open(mode, (uri) => uris.push(uri))
       await preparePointerLink(root, terminal, osc8Label())
-      const changed = await heldLinkClick(root, terminal, async (event) => {
+      await heldLinkClick(root, terminal, async (event) => {
         if (change === 'uri') {
           await terminal.write(`\x1b[H${osc8Label('https://native-click.test/two')}`)
           return
@@ -1194,7 +1177,6 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
         const type = change === 'cancel' ? 'pointercancel' : 'lostpointercapture'
         terminal.canvas!.dispatchEvent(new PointerEvent(type, { pointerId: event.pointerId }))
       })
-      expect(changed).toBe(true)
       await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
       expect(uris).toEqual([])
     },
