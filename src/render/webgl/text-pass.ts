@@ -207,14 +207,29 @@ export class WebGlTextPass {
   }
 
   capturePixels(): Uint8Array {
-    // The browser can clear the default framebuffer after compositing; redraw only for capture.
-    this.submit()
+    this.ensureActive()
+    // Drawing to the canvas would commit a frame; Firefox 155 stalls compositing for 10 s when
+    // that frame reaches the compositor after a dispose has already lost the context.
     const gl = this.context
+    const target = gl.createRenderbuffer()
+    const framebuffer = gl.createFramebuffer()
     const pixels = new Uint8Array(this.width * this.height * 4)
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
-    gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-    gl.pixelStorei(gl.PACK_ALIGNMENT, 4)
+    try {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, target)
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, this.width, this.height)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, target)
+      this.submit()
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
+      gl.readPixels(0, 0, this.width, this.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+      gl.pixelStorei(gl.PACK_ALIGNMENT, 4)
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null)
+      gl.deleteFramebuffer(framebuffer)
+      gl.deleteRenderbuffer(target)
+    }
     const rowBytes = this.width * 4
     const flipped = new Uint8Array(pixels.length)
     for (let row = 0; row < this.height; row += 1) {
