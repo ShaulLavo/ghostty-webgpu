@@ -15,7 +15,7 @@ test('installed public imports and original desktop factory', () => {
   assert.equal(getFrameworkObservation(), undefined)
   const config = createBrowserTestConfig()
   assert.equal(config.test.browser.provider.name, 'playwright')
-  assert.deepEqual(Object.keys(config.test.browser.commands), ['insertText'])
+  assert.deepEqual(Object.keys(config.test.browser.commands), ['insertText', 'setModifiedPointer'])
   assert.equal(config.test.fileParallelism, false)
   assert.equal(viewportCases.length, 5)
   assert(viewportCases.every((row) => row.timeoutMs === 15000 && row.retries === 0))

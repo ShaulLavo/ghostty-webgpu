@@ -33,6 +33,21 @@ const insertText = defineBrowserCommand(async ({ page }, text: string) => {
   await page.keyboard.insertText(text)
 })
 
+const setModifiedPointer = defineBrowserCommand(
+  async ({ page }, phase: 'down' | 'up', modifier: 'Control' | 'Meta') => {
+    if (phase === 'down') {
+      await page.keyboard.down(modifier)
+      await page.mouse.down()
+      return
+    }
+    try {
+      await page.mouse.up()
+    } finally {
+      await page.keyboard.up(modifier)
+    }
+  },
+)
+
 const launchArgs = engine === 'chromium' ? ['--enable-unsafe-webgpu'] : []
 // Headed Retina Chromium otherwise reports native pixels to ResizeObserver at emulated DPR 1.
 if (engine === 'chromium' && hardware && process.platform === 'darwin')
@@ -90,7 +105,7 @@ export function createBrowserTestConfig() {
               : {},
         }),
         screenshotFailures: false,
-        commands: { insertText },
+        commands: { insertText, setModifiedPointer },
       },
       expect: { poll: { timeout: browserHangCaps.wait } },
       testTimeout: browserHangCaps.test,
