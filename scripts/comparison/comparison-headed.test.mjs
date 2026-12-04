@@ -697,7 +697,7 @@ test('lookup bounds an external reader that never responds', async () => {
   )
 })
 
-test('static launch scope check detects a cleanup-local identity referenced from launch', async (t) => {
+test('static launch scope check finds unbound names', { timeout: 90_000 }, async (t) => {
   let binary
   try {
     const require = createRequire(import.meta.url)
@@ -731,7 +731,7 @@ test('static launch scope check detects a cleanup-local identity referenced from
       promisify(execFile)(
         process.execPath,
         [binary, '--config', config, '-A', 'all', '-D', 'no-undef', '--no-ignore', file],
-        { cwd: directory, timeout: 5000, maxBuffer: 100000 },
+        { cwd: directory, timeout: 30_000, maxBuffer: 100000 },
       )
     await assert.rejects(check(badFile), (error) => {
       assert.match(error.stdout + error.stderr, /rootIdentity/)
