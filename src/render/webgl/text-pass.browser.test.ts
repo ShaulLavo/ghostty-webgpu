@@ -350,6 +350,23 @@ it('bounds cell and glyph draws through incremental growth, erasure and empty fr
   expect(draw).not.toHaveBeenCalled()
 })
 
+it('captures pixels without drawing to the canvas', async () => {
+  const grid = await createGrid({
+    columns: 2,
+    renderRows: [row(0, [cell(0, { background: { r: 255, g: 0, b: 0 }, text: 'X' })])],
+    rows: 1,
+  })
+  const gl = grid.gl
+  gl.clearColor(0, 0, 1, 1)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.clearColor(0, 0, 0, 0)
+  expect(grid.pass.capturePixels()).toEqual(grid.pixels)
+  const canvasPixel = new Uint8Array(4)
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, canvasPixel)
+  expect([...canvasPixel]).toEqual([0, 0, 255, 255])
+  expect(gl.getError()).toBe(gl.NO_ERROR)
+})
+
 it('resets draw extents when resizing discards the instance buffers', async () => {
   const grid = await createGrid({
     columns: 4,
