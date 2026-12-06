@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "key": "0a67f82b049c029e",
+      "allowance": 1,
+      "reason": "Intentionally independent oracles: src/dom/tests/readline-native.test.ts and src/term/tests/measurement.test.ts each spell out the native mode-2027-off unit split for the same string so neither layer's test trusts the other's table"
+    },
+    {
+      "key": "51a2d68228699922",
+      "allowance": 1,
+      "reason": "Per-frame builder reuse or rebuild inside two unrelated renderer classes' frame paths (src/render/webgl/renderer.ts:463-481 and src/render/webgpu/renderer.ts:611-629); a shared helper would mutate renderer-owned builder state on the hot path and needs renderer benchmark evidence first"
+    },
+    {
+      "key": "642c4e62f8cfc398",
+      "allowance": 1,
+      "reason": "Trivial cursor/focus setter delegations on separate renderer classes (src/render/shared/row-renderer.ts:152-188 and src/render/webgpu/renderer.ts:335-371)"
+    },
+    {
+      "key": "ba6786c45979cf8b",
+      "allowance": 1,
+      "reason": "Per-submitted-frame path: the eager and lazy-rows builders each construct one frozen literal; sharing the common fields would add an intermediate snapshot object plus a whole-object spread per frame (src/dom/submitted-frame.ts:119-144 and 173-198)"
+    }
+  ]
+}
