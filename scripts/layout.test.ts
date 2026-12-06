@@ -41,20 +41,24 @@ it('includes the optional line editor in the standalone workspace', () => {
   expect(editor.peerDependencies['ghostty-webgpu']).toBe('^0.3.30')
 })
 
-it('keeps root unknot projects synchronized and decoupled from config-resolver', () => {
-  const unknotConfig = JSON.parse(readFileSync(resolve(root, '.unknot.json'), 'utf8')) as {
-    readonly projects: readonly string[]
-  }
+function parseStructureLintProjects(toml: string): readonly string[] {
+  const match = /^\s*projects\s*=\s*(\[[\s\S]*?\])\s*$/m.exec(toml)
+  if (!match?.[1]) throw new Error('Expected projects array in structure-lint.toml')
+  return JSON.parse(match[1].replace(/,(\s*\])/g, '$1')) as readonly string[]
+}
+
+it('keeps root structure-lint projects synchronized and decoupled from config-resolver', () => {
+  const projects = parseStructureLintProjects(
+    readFileSync(resolve(root, 'structure-lint.toml'), 'utf8'),
+  )
   const srcProxy = JSON.parse(readFileSync(resolve(root, 'src/tsconfig.unknot.json'), 'utf8')) as {
     readonly extends?: string
   }
   expect(srcProxy).toEqual({ extends: '../tsconfig.json' })
-  expect(unknotConfig.projects).not.toContain('tsconfig.json')
-  expect(
-    unknotConfig.projects.some((project) => project.startsWith('packages/config-resolver/')),
-  ).toBe(false)
+  expect(projects).not.toContain('tsconfig.json')
+  expect(projects.some((project) => project.startsWith('packages/config-resolver/'))).toBe(false)
 
   const expected: string[] = []
   findRepoTsconfigs(root, expected)
-  expect(unknotConfig.projects.toSorted()).toEqual(expected.toSorted())
+  expect(projects.toSorted()).toEqual(expected.toSorted())
 })
