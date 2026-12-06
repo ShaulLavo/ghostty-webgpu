@@ -36,7 +36,7 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       # Checkout trusts the workspace only in its temporary HOME.
       - name: Trust the workspace for subsequent Git commands
@@ -119,9 +119,45 @@ jobs:
           finished_ms="$(date +%s%3N)"
           echo "Playwright browser setup duration_ms=$((finished_ms - started_ms))"
       - name: Build and check all packages
-        env:
-          JSCPD_BASE_REF: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'HEAD^1' || '' }}
         run: bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run check:unused && bun run check:duplicates && bun run format:check
+      - name: Code quality
+        id: codequality
+        shell: bash
+        env:
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BASE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          args=(codequality --report-dir "$RUNNER_TEMP/codequality-report")
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [ -n "$PR_BASE_REF" ]; then
+            args+=(--base "refs/remotes/origin/$PR_BASE_REF")
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$PUSH_BASE_SHA" ] && [[ ! "$PUSH_BASE_SHA" =~ ^0+$ ]]; then
+            args+=(--base "$PUSH_BASE_SHA")
+          fi
+          node_modules/.bin/standards "${args[@]}" > "$RUNNER_TEMP/codequality-summary.md"
+      - name: Append code quality summary
+        if: always() && steps.codequality.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/codequality-summary.md"
+          if [ -s "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s\n' \
+              '## Code quality report unavailable' \
+              '' \
+              'The analyzer or its setup did not produce a complete report. Check the failed step above.' \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload code quality report
+        if: always() && steps.codequality.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: codequality-report
+          path: ${{ runner.temp }}/codequality-report/
+          if-no-files-found: error
+          retention-days: 14
       - name: Unit tests
         run: bun run test:unit
       - name: Renderer fallback smoke
