@@ -18,4 +18,5 @@ test-results/
 .artifacts/
 .internal/
 .wrangler/
+.zig-cache/
 packages/config-resolver/.native/

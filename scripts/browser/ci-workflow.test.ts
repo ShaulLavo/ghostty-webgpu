@@ -111,7 +111,7 @@ test('CI lint runs Oxlint and the structure gate', () => {
   const scripts = record(manifest.scripts)
   expect(step(verify, 'Build and check all packages').run).toContain('&& bun run lint &&')
   expect(scripts.lint).toBe('oxlint --disable-nested-config . && bun run lint:structure')
-  expect(scripts['lint:structure']).toBe('unknot .')
+  expect(scripts['lint:structure']).toBe('standards structure')
 })
 
 test('all browser engines use the pinned Playwright image with init and 2g /dev/shm', () => {
