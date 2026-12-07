@@ -90,14 +90,17 @@ jobs:
           bun install --frozen-lockfile
           finished_ms="$(date +%s%3N)"
           echo "JavaScript dependency setup duration_ms=$((finished_ms - started_ms))"
+          echo "STANDARDS_REPORT_DIR=$RUNNER_TEMP/standards-report" >> "$GITHUB_ENV"
       - name: Check browser CI coverage and required gates
-        run: bun test scripts/browser/ci-workflow.test.ts
+        shell: bash
+        run: .github/scripts/record-gate.sh ci-workflow "browser CI coverage and required gates verified" -- bun test scripts/browser/ci-workflow.test.ts
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: '0.17.0'
           use-cache: false
       - name: Test bridge row identity index
-        run: bun run test:bridge
+        shell: bash
+        run: .github/scripts/record-gate.sh test:bridge "bridge row identity index passed" -- bun run test:bridge
       - name: Validate Playwright system dependencies
         shell: bash
         run: |
@@ -119,16 +122,23 @@ jobs:
           finished_ms="$(date +%s%3N)"
           echo "Playwright browser setup duration_ms=$((finished_ms - started_ms))"
       - name: Build and check all packages
-        env:
-          STANDARDS_REPORT_DIR: ${{ runner.temp }}/standards-report
-        run: bun run build && bun run verify:extensions && bun run typecheck && bun run lint && bun run check:unused && bun run check:duplicates && bun run format:check
+        shell: bash
+        run: |
+          set -euo pipefail
+          .github/scripts/record-gate.sh build "packages built" -- bun run build
+          .github/scripts/record-gate.sh extensions "workspace extensions verified" -- bun run verify:extensions
+          .github/scripts/record-gate.sh typecheck "typecheck clean" -- bun run typecheck
+          .github/scripts/record-gate.sh oxlint "oxlint clean" -- bun x --no-install oxlint --disable-nested-config .
+          bun run lint:structure
+          .github/scripts/record-gate.sh knip "no unused files or exports" -- bun run check:unused
+          bun run check:duplicates
+          .github/scripts/record-gate.sh oxfmt "formatting clean" -- bun run format:check
       - name: Code quality
         id: codequality
         shell: bash
         env:
           PR_BASE_REF: ${{ github.base_ref }}
           PUSH_BASE_SHA: ${{ github.event.before }}
-          STANDARDS_REPORT_DIR: ${{ runner.temp }}/standards-report
         run: |
           set -euo pipefail
           args=(codequality --report-dir "$RUNNER_TEMP/codequality-report")
@@ -147,37 +157,52 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Unit tests
-        run: bun run test:unit
+        shell: bash
+        run: .github/scripts/record-gate.sh test:unit "unit tests passed" -- bun run test:unit
       - name: Renderer fallback smoke
-        run: bun run test:renderer-smoke
+        shell: bash
+        run: .github/scripts/record-gate.sh renderer-smoke "renderer fallback smoke passed" -- bun run test:renderer-smoke
       - name: Docs examples
-        run: bun run --cwd site docs:check
+        shell: bash
+        run: .github/scripts/record-gate.sh docs:check "docs examples verified" -- bun run --cwd site docs:check
       - name: Pack and check the release tarballs
-        run: bun run pack:release && bun run test:package:built
+        shell: bash
+        run: .github/scripts/record-gate.sh pack:release "release tarballs packed and verified" -- bash -euo pipefail -c 'bun run pack:release && bun run test:package:built'
       - name: Verify the same tarballs with production npm settings
+        shell: bash
         env:
           NODE_ENV: production
           npm_config_omit: dev
-        run: bun run test:package:built
+        run: .github/scripts/record-gate.sh package:prod "production npm tarball check passed" -- bun run test:package:built
       - name: Build the site and dry-run the Worker from the verified packages
         shell: bash
         run: |
           set -euo pipefail
+          start_ms=$(date +%s%3N)
+          set +e
           (
-            cd site
-            bun run typecheck
-            bun scripts/sync-assets.ts
-            bunx astro build --base /
+            set -euo pipefail
+            (
+              cd site
+              bun run typecheck
+              bun scripts/sync-assets.ts
+              bunx astro build --base /
+            )
+            bun run site:worker:dry-run
           )
-          bun run site:worker:dry-run
+          status=$?
+          set -e
+          .github/scripts/record-gate.sh --record site:build "$status" "$start_ms" "site built and worker dry-run passed"
       - name: Verify the docs, examples and search
-        run: bun run sites:verify "$PWD/.artifacts/docs-browser" 4327
+        shell: bash
+        run: .github/scripts/record-gate.sh sites:verify "docs, examples, and search verified" -- bun run sites:verify "$PWD/.artifacts/docs-browser" 4327
       - name: Documentation-only PR has no browser inputs
         if: github.event_name == 'pull_request' && steps.paths.outputs.code != 'true'
         run: echo 'Browser checks report for every ready PR; browser inputs did not change.'
       - name: Browser tests
         if: github.event_name != 'pull_request' || steps.paths.outputs.code == 'true'
-        run: bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3
+        shell: bash
+        run: .github/scripts/record-gate.sh test:browser "browser tests passed" -- bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -207,6 +232,7 @@ jobs:
           if-no-files-found: error
       - name: Publish CI report
         if: always()
+        timeout-minutes: 5
         shell: bash
         env:
           JOB_STATUS: ${{ job.status }}
@@ -214,8 +240,12 @@ jobs:
           STANDARDS_REPORT_DIR: ${{ runner.temp }}/standards-report
         run: |
           set -euo pipefail
+          args=(report --status "$JOB_STATUS")
+          if [ "$JOB_STATUS" != "cancelled" ]; then
+            args+=(--comment)
+          fi
           if [ -x node_modules/.bin/standards ]; then
-            if ! node_modules/.bin/standards report --status "$JOB_STATUS" --comment; then
+            if ! node_modules/.bin/standards "${args[@]}"; then
               echo "::warning::standards report exited non-zero; skipping CI summary report."
             fi
           fi

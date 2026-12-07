@@ -39,9 +39,11 @@ test('CI runs every required check in one verify job with no error suppression',
   expect(verify['continue-on-error']).toBeUndefined()
   const run = step(verify, 'Browser tests')
   expect(run.if).toBe(codeChanged)
-  expect(run.run).toBe('bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3')
+  expect(run.run).toBe(
+    '.github/scripts/record-gate.sh test:browser "browser tests passed" -- bun scripts/browser/browser-shard.ts --shard=1/1 --slices=6 --workers=3',
+  )
   expect(step(verify, 'Verify the docs, examples and search').run).toBe(
-    'bun run sites:verify "$PWD/.artifacts/docs-browser" 4327',
+    '.github/scripts/record-gate.sh sites:verify "docs, examples, and search verified" -- bun run sites:verify "$PWD/.artifacts/docs-browser" 4327',
   )
   expect(steps(verify).every((entry) => entry['continue-on-error'] === undefined)).toBe(true)
 })
@@ -100,7 +102,7 @@ test('verify builds packages before the site and runs workflow self-checks', () 
   expect(sitesBuildScript).toContain('bun run site:worker:dry-run')
   expect(sitesBuildScript.match(/astro build/g)).toHaveLength(1)
   expect(step(verify, 'Check browser CI coverage and required gates').run).toBe(
-    'bun test scripts/browser/ci-workflow.test.ts',
+    '.github/scripts/record-gate.sh ci-workflow "browser CI coverage and required gates verified" -- bun test scripts/browser/ci-workflow.test.ts',
   )
 })
 
@@ -109,7 +111,9 @@ test('CI lint runs Oxlint and the structure gate', () => {
     JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')),
   )
   const scripts = record(manifest.scripts)
-  expect(step(verify, 'Build and check all packages').run).toContain('&& bun run lint &&')
+  const buildAndCheck = String(step(verify, 'Build and check all packages').run)
+  expect(buildAndCheck).toContain('oxlint --disable-nested-config .')
+  expect(buildAndCheck).toContain('bun run lint:structure')
   expect(scripts.lint).toBe('oxlint --disable-nested-config . && bun run lint:structure')
   expect(scripts['lint:structure']).toBe('standards structure')
 })
