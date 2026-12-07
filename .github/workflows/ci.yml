@@ -132,10 +132,12 @@ jobs:
           .github/scripts/record-gate.sh extensions "workspace extensions verified" -- bun run verify:extensions
           .github/scripts/record-gate.sh typecheck "typecheck clean" -- bun run typecheck
           .github/scripts/record-gate.sh oxlint "oxlint clean" -- bun run lint:oxlint
+          node_modules/.bin/standards suppressions
           bun run lint:structure
           .github/scripts/record-gate.sh knip "no unused files or exports" -- bun run check:unused
           bun run check:duplicates
           .github/scripts/record-gate.sh oxfmt "formatting clean" -- bun run format:check
+          node_modules/.bin/standards actionlint
       - name: Measure artifact sizes
         shell: bash
         run: |

@@ -158,8 +158,7 @@ export class LocalTerminalExecution {
       layout: this.layout?.identity ?? 0,
     }))
     this.selectionGesture = this.selectionHistory
-    // Capability getters run with the intent object as their receiver.
-    // oxlint-disable-next-line typescript/no-this-alias
+    // oxlint-disable-next-line typescript/no-this-alias -- capability getters run with the intent object as their receiver
     const execution = this
     this.renderer = {
       get canPaint() {
