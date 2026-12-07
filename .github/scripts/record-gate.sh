@@ -4,7 +4,6 @@ set -euo pipefail
 # Records a custom CI step result into STANDARDS_REPORT_DIR via `standards report record`.
 # Usage:
 #   record-gate.sh <gate> <pass-summary> -- <command...>
-#   record-gate.sh --record <gate> <exit-code> <start-ms> <pass-summary> [log-file]
 
 now_ms() {
   local ts
@@ -55,21 +54,6 @@ emit_record() {
     rm -f -- "$excerpt_file"
   fi
 }
-
-if [ "${1:-}" = "--record" ]; then
-  if [ "$#" -lt 5 ] || [ "$#" -gt 6 ]; then
-    echo "usage: $0 --record <gate> <exit-code> <start-ms> <pass-summary> [log-file]" >&2
-    exit 2
-  fi
-  gate=$2
-  status=$3
-  start_ms=$4
-  pass_summary=$5
-  log_file=${6:-}
-  end_ms=$(now_ms)
-  emit_record "$gate" "$status" "$((end_ms - start_ms))" "$pass_summary" "$log_file"
-  exit "$status"
-fi
 
 if [ "$#" -lt 4 ] || [ "$3" != "--" ]; then
   echo "usage: $0 <gate> <pass-summary> -- <command...>" >&2

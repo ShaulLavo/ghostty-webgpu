@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releasePackages } from '../release/release-artifacts'
 import {
@@ -45,7 +47,22 @@ test('CI runs every required check in one verify job with no error suppression',
   expect(step(verify, 'Verify the docs, examples and search').run).toBe(
     '.github/scripts/record-gate.sh sites:verify "docs, examples, and search verified" -- bun run sites:verify "$PWD/.artifacts/docs-browser" 4327',
   )
-  expect(steps(verify).every((entry) => entry['continue-on-error'] === undefined)).toBe(true)
+  const advisorySteps = new Set(['Code quality', 'Upload code quality report', 'Publish CI report'])
+  for (const entry of steps(verify)) {
+    const name = String(entry.name ?? '')
+    if (advisorySteps.has(name)) {
+      expect(entry['continue-on-error']).toBe(true)
+      expect(entry['timeout-minutes']).toBe(5)
+      continue
+    }
+    expect(entry['continue-on-error']).toBeUndefined()
+  }
+  expect(step(verify, 'Upload code quality report').if).toBe(
+    "always() && steps.codequality.outcome == 'success'",
+  )
+  expect(String(step(verify, 'Publish CI report').run)).toContain(
+    'if ! timeout 240 node_modules/.bin/standards "${args[@]}"; then',
+  )
 })
 
 test('browser runner covers every engine and propagates failures across all slices', async () => {
@@ -112,9 +129,10 @@ test('CI lint runs Oxlint and the structure gate', () => {
   )
   const scripts = record(manifest.scripts)
   const buildAndCheck = String(step(verify, 'Build and check all packages').run)
-  expect(buildAndCheck).toContain('oxlint --disable-nested-config .')
+  expect(buildAndCheck).toContain('bun run lint:oxlint')
   expect(buildAndCheck).toContain('bun run lint:structure')
-  expect(scripts.lint).toBe('oxlint --disable-nested-config . && bun run lint:structure')
+  expect(scripts.lint).toBe('bun run lint:oxlint && bun run lint:structure')
+  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config .')
   expect(scripts['lint:structure']).toBe('standards structure')
 })
 
@@ -127,12 +145,51 @@ test('all browser engines use the pinned Playwright image with init and 2g /dev/
     JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')),
   )
   expect(source).toContain(`# v${record(manifest.devDependencies).playwright}-noble, amd64`)
-  expect(step(verify, 'Validate Playwright system dependencies').run).toContain(
-    'playwright install-deps --dry-run chromium firefox webkit',
+  const playwrightDepsRun = String(step(verify, 'Validate Playwright system dependencies').run)
+  expect(playwrightDepsRun).toContain(
+    '.github/scripts/record-gate.sh playwright-deps "Playwright image dependencies valid" --',
   )
+  expect(playwrightDepsRun).toContain('playwright install-deps --dry-run chromium firefox webkit')
   expect(step(verify, 'Install Playwright browsers').run).toContain(
     'playwright install chromium firefox webkit',
   )
+})
+
+test('record-gate.sh records a failed row and preserves nonzero exit on command failure', () => {
+  const reportDir = mkdtempSync(join(tmpdir(), 'ghostty-record-gate-'))
+  try {
+    const result = Bun.spawnSync(
+      [
+        '.github/scripts/record-gate.sh',
+        'playwright-deps',
+        'Playwright image dependencies valid',
+        '--',
+        'bash',
+        '-euo',
+        'pipefail',
+        '-c',
+        'echo "Playwright system dependency validation failed" >&2; exit 1',
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, STANDARDS_REPORT_DIR: reportDir },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    )
+    expect(result.exitCode).toBe(1)
+    const files = readdirSync(reportDir).filter((name) => name.endsWith('.json'))
+    expect(files).toHaveLength(1)
+    const [rowFile] = files
+    if (!rowFile) throw new Error('Expected a recorded gate row')
+    const row = record(JSON.parse(readFileSync(join(reportDir, rowFile), 'utf8')))
+    expect(row.gate).toBe('playwright-deps')
+    expect(row.status).toBe('failed')
+    expect(row.exitCode).toBe(1)
+    expect(String(row.excerpt)).toContain('Playwright system dependency validation failed')
+  } finally {
+    rmSync(reportDir, { recursive: true, force: true })
+  }
 })
 
 test('tag releases still wait on verify', () => {
