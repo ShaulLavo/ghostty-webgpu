@@ -60,7 +60,17 @@ test('CI runs every required check in one verify job with no error suppression',
   expect(step(verify, 'Upload code quality report').if).toBe(
     "always() && steps.codequality.outcome == 'success'",
   )
-  expect(String(step(verify, 'Publish CI report').run)).toContain(
+  expect(record(verify.permissions)).toEqual({
+    contents: 'read',
+    'pull-requests': 'write',
+    'id-token': 'write',
+  })
+  const publishReport = step(verify, 'Publish CI report')
+  expect(record(publishReport.env)).toMatchObject({
+    STANDARDS_INGEST_URL: '${{ vars.STANDARDS_INGEST_URL }}',
+    STANDARDS_REPORT_SOURCE: 'workflow-rollup',
+  })
+  expect(String(publishReport.run)).toContain(
     'if ! timeout 240 node_modules/.bin/standards "${args[@]}"; then',
   )
 })
