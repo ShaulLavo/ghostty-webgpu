@@ -136,6 +136,17 @@ jobs:
           .github/scripts/record-gate.sh knip "no unused files or exports" -- bun run check:unused
           bun run check:duplicates
           .github/scripts/record-gate.sh oxfmt "formatting clean" -- bun run format:check
+      - name: Measure artifact sizes
+        shell: bash
+        run: |
+          node_modules/.bin/standards size measure --gzip --step-summary \
+            ghostty-vt.wasm \
+            bridge.wasm \
+            canvas-compose.wasm \
+            canvas-compose-scalar.wasm \
+            dist/index.js \
+            dist/core-entry.js \
+            dist/worker/index.js
       - name: Code quality
         id: codequality
         continue-on-error: true
