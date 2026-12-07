@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["packages/config-resolver/**"],
+  "ignorePatterns": ["packages/config-resolver/**", "docs/benchmarks/**"],
   "rules": {
     "max-depth": ["error", 3],
     "no-else-return": "error",
