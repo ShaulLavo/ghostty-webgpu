@@ -1,5 +1,5 @@
 {
-  "path": ["src", "packages", "demo", "site", "scripts", "bench"],
+  "path": ["src", "packages", "demo", "site", "scripts"],
   "format": ["typescript", "tsx", "javascript"],
   "minLines": 10,
   "minTokens": 100,
@@ -7,5 +7,15 @@
   "reporters": ["console"],
   "absolute": true,
   "gitignore": true,
-  "ignore": ["**/node_modules/**", "**/dist/**"]
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/*.min.js",
+    "**/*.min.mjs",
+    "**/*.bundle.*",
+    "scripts/comparison/**",
+    "scripts/fixtures/**",
+    "scripts/performance/**",
+    "scripts/research/**"
+  ]
 }

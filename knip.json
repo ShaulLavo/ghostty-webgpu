@@ -13,6 +13,7 @@
         "bench/*-entry.ts",
         "bench/study-worker.ts",
         "bench/write-queue-probe-worker.ts",
+        "scripts/browser/browser-shard.ts",
         "scripts/comparison/build-comparison.ts",
         "scripts/comparison/headed-presentation-smoke.mjs",
         "scripts/correctness/correctness.ts",
