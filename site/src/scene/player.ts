@@ -3,7 +3,7 @@ import { fitTerminalFont, Terminal } from '../../../dist/index.js'
 import { coverScene, sceneGrid, SCROLLBAR } from './grid.js'
 import type { SceneTheme } from './theme'
 
-export const SCENE_FONT = '"Paper Mono", ui-monospace, monospace'
+const SCENE_FONT = '"Paper Mono", ui-monospace, monospace'
 
 const font = (size: number, lineHeight: number, letterSpacing = 0) =>
   fitTerminalFont(
