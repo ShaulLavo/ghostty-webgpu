@@ -136,7 +136,7 @@ export class TerminalHostInput {
       const reduced = motion?.matches ?? false
       if (this.source.execution.kind === 'async') {
         void this.source.execution
-          .request('reducedMotion', [reduced])
+          .reducedMotion(reduced)
           .catch((cause: unknown) => this.source.onError(cause, 'motion'))
         return
       }

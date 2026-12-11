@@ -564,6 +564,21 @@ export class WorkerTerminalExecution {
   clear() {
     return this.request(WorkerCommand.clear, [])
   }
+  refresh(...args: Parameters<WorkerCommands['refresh']>) {
+    return this.request(WorkerCommand.refresh, args)
+  }
+  clearTextureAtlas() {
+    return this.request(WorkerCommand.clearTextureAtlas, [])
+  }
+  inactiveCursor(...args: Parameters<WorkerCommands['inactiveCursor']>) {
+    return this.request(WorkerCommand.inactiveCursor, args)
+  }
+  visible(...args: Parameters<WorkerCommands['visible']>) {
+    return this.request(WorkerCommand.visible, args)
+  }
+  reducedMotion(...args: Parameters<WorkerCommands['reducedMotion']>) {
+    return this.request(WorkerCommand.reducedMotion, args)
+  }
   reset() {
     return this.request(WorkerCommand.reset, [])
   }
