@@ -1883,7 +1883,9 @@ it('captures peer text snapshots before a callback updates that peers native sta
       arm()
       terminals[1]!.write('\r\x1b[2Ktrigger')
       terminals[0]!.write('\r\x1b[2Kouter')
-      for (const renderer of pair) renderer.notifyWrite()
+      // Notify the mutating peer first, so its frame callback runs before the reporter submits.
+      pair[1]!.notifyWrite()
+      pair[0]!.notifyWrite()
       await expect.poll(() => text.length).toBe(2)
       expect(text).toEqual(['outer', 'inner'])
     },
