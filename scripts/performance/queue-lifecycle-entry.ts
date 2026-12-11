@@ -3,7 +3,11 @@ import { fitTerminalFont } from '../../src/dom/fit.js'
 import { WebGpuTerminalRenderer } from '../../src/render/webgpu/renderer.js'
 import type { RenderSchedulerClock } from '../../src/render/shared/scheduler.js'
 
-import type { LifecycleCase, LifecycleEvent, LifecycleResult } from './queue-lifecycle-types.js'
+import {
+  LifecycleCase,
+  type LifecycleEvent,
+  type LifecycleResult,
+} from './queue-lifecycle-types.js'
 
 const runtime = await GhosttyRuntime.create({ wasm: '/ghostty-vt.wasm', bridge: '/bridge.wasm' })
 
@@ -149,10 +153,10 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
   let recordB: ((event: string) => void) | undefined
   let probeB: ReturnType<typeof submitReadback> | undefined
   if (
-    name === 'replacement' ||
-    name === 'late-replacement' ||
-    name === 'generation-change' ||
-    name === 'replacement-failure'
+    name === LifecycleCase.replacement ||
+    name === LifecycleCase.lateReplacement ||
+    name === LifecycleCase.generationChange ||
+    name === LifecycleCase.replacementFailure
   ) {
     const replacementAdapter = await navigator.gpu.requestAdapter({
       powerPreference: 'high-performance',
@@ -189,7 +193,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
   const factory = async () => {
     acquisitions += 1
     if (acquisitions === 1) return first
-    if (name === 'late-replacement') return acquired.promise
+    if (name === LifecycleCase.lateReplacement) return acquired.promise
     if (second) return second
     throw new TypeError('Unexpected lifecycle device acquisition')
   }
@@ -206,7 +210,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
   let restorePipeline = () => {}
   let restoreConfigure = () => {}
   try {
-    if (name === 'construction-failure') {
+    if (name === LifecycleCase.constructionFailure) {
       const injection = failPipeline(first, recordA)
       restorePipeline = injection.restore
       let failure: unknown
@@ -225,7 +229,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
     renderer = await WebGpuTerminalRenderer.create(options)
     clock.paint()
     const completionA = first.queue.onSubmittedWorkDone()
-    if (name === 'submitted-work') {
+    if (name === LifecycleCase.submittedWork) {
       const probe = submitReadback(first, recordA)
       try {
         const secondFence = first.queue.onSubmittedWorkDone()
@@ -239,7 +243,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
         probe.dispose()
       }
     }
-    if (name === 'replacement') {
+    if (name === LifecycleCase.replacement) {
       recordA('replacement-start')
       await renderer.simulateDeviceLoss()
       clock.paint()
@@ -252,7 +256,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
       }
       await completionA.catch(() => {})
     }
-    if (name === 'late-replacement') {
+    if (name === LifecycleCase.lateReplacement) {
       if (!second || !recordB) throw new TypeError('Late replacement device was not acquired')
       probeB = submitReadback(second, recordB)
       const completionB = second.queue.onSubmittedWorkDone()
@@ -268,7 +272,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
         disposed,
       ])
     }
-    if (name === 'generation-change') {
+    if (name === LifecycleCase.generationChange) {
       if (!second || !recordB) throw new TypeError('Generation device was not acquired')
       probeB = submitReadback(second, recordB)
       const completionB = second.queue.onSubmittedWorkDone()
@@ -292,19 +296,19 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
         disposed,
       ])
     }
-    if (name === 'replacement-failure') {
+    if (name === LifecycleCase.replacementFailure) {
       if (!second || !recordB) throw new TypeError('Failed replacement device was not acquired')
       restorePipeline = failPipeline(second, recordB).restore
       await renderer.simulateDeviceLoss()
       await Promise.all([completionA.catch(() => {}), second.lost])
     }
-    if (name === 'external-destroy') {
+    if (name === LifecycleCase.externalDestroy) {
       const disposed = renderer.dispose()
       recordA('external-destroy-start')
       first.destroy()
       await Promise.all([completionA.catch(() => {}), first.lost, disposed])
     }
-    if (name === 'realm-removal') {
+    if (name === LifecycleCase.realmRemoval) {
       // The parent removes this realm next, so the disposal can never settle observably.
       void renderer.dispose()
       recordA('realm-removal-armed')
@@ -322,7 +326,7 @@ async function run(name: LifecycleCase): Promise<LifecycleResult> {
       restores: renderer.metrics.deviceRestores,
     }
   } finally {
-    if (name !== 'realm-removal') {
+    if (name !== LifecycleCase.realmRemoval) {
       restorePipeline()
       restoreConfigure()
       await Promise.allSettled([renderer?.dispose()])

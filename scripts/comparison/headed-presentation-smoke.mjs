@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { observeHyprlandWindow, runHeadedPresentationSmoke } from './comparison-headed.mjs'
+import { NodePlatform } from './comparison-constants.mjs'
 
 const args = process.argv.slice(2)
 assert.equal(
@@ -20,7 +21,7 @@ const output = resolve(args[3])
 await mkdir(output)
 let evidence
 let skipReason
-if (process.platform !== 'linux')
+if (process.platform !== NodePlatform.linux)
   skipReason =
     'Fixed Wayland/Vulkan qualification requires Linux; portable compositor adapters use the library API'
 if (!process.env.WAYLAND_DISPLAY || !process.env.XDG_RUNTIME_DIR)

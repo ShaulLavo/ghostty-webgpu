@@ -68,7 +68,7 @@ export const nativeSourceHashes = {
 // Test-owned files reached from stage originals, pinned by repository path alongside them.
 export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'bench/comparison-fixtures.ts':
-    '3b1ac9fd005cfca5886d643ddf005e2eab8c79d6aa801d4aeccd5c1e7604496a',
+    '7ca9194efcc9f311c798c3a68f13a2cdb4f1a3bb98513354d91278d5edcb8311',
   'bench/comparison-legacy-text.ts':
     '313af5565d05a3059cef73f964c3d0f81fb4abebda82254a18457de12991e59c',
   'bench/comparison-metrics.ts': '41033e1512dc2e4127becb655ff3642085801befc73bd2753fd67bf5912cffda',

@@ -4,10 +4,11 @@ import { join, dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pairedRatios, qualificationNotes, quantile } from './comparison-report.mjs'
 import { readComparisonArtifact } from './comparison-artifact.mjs'
+import { NodePlatform } from './comparison-constants.mjs'
 
 export function comparisonLatencyEndpoint({ tracing, headless, platform }) {
   if (tracing) return 'keydown/write to first screencast PNG containing the intended colored glyph'
-  if (platform === 'linux' && headless)
+  if (platform === NodePlatform.linux && headless)
     return 'keydown/write to compositor presentation ack (headless-shell, on-demand, not vsync)'
   return 'keydown/write to Chrome presentation feedback (terminal rendered frame)'
 }

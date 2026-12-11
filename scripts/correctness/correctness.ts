@@ -14,11 +14,14 @@ const root = resolve(import.meta.dirname, '../..')
 const output = resolve(process.argv[2] ?? join(root, '.artifacts/correctness'))
 const reference = process.argv[3] ? resolve(process.argv[3]) : undefined
 const variants: Variant[] = ['ghostty-webgpu', 'xterm.js', 'ghostty-web']
+const CheckStatus = { pass: 'pass', fail: 'fail' } as const
+type CheckStatus = (typeof CheckStatus)[keyof typeof CheckStatus]
+
 interface Result {
   variant: Variant
   suite: string
   name: string
-  status: 'pass' | 'fail'
+  status: CheckStatus
   detail: string
   inputHex?: string
   observed?: { lines: string[]; cursor: Screen['cursor']; replies: string }
@@ -115,7 +118,7 @@ async function upstream(page: Page, checkout: string, variant: Variant) {
       if (message.op === 'write') inputHex += Buffer.from(message.bytes).toString('hex')
       if (message.op === 'result') {
         const { op: _, ...result } = message
-        const observed = result.status === 'fail' ? await observe(page) : undefined
+        const observed = result.status === CheckStatus.fail ? await observe(page) : undefined
         results.push({ ...result, variant, inputHex, observed })
         child.stdin.write('{"value":null}\n')
         return
@@ -174,10 +177,17 @@ async function checkCase(
 ) {
   try {
     await check(page)
-    results.push({ variant, suite, name, status: 'pass', detail: '' })
+    results.push({ variant, suite, name, status: CheckStatus.pass, detail: '' })
   } catch (error) {
     const observed = await observe(page)
-    results.push({ variant, suite, name, status: 'fail', detail: String(error), observed })
+    results.push({
+      variant,
+      suite,
+      name,
+      status: CheckStatus.fail,
+      detail: String(error),
+      observed,
+    })
   }
 }
 
@@ -438,7 +448,7 @@ async function main() {
     for (const variant of variants) {
       const rows = results.filter((result) => result.variant === variant)
       console.log(
-        `${variant}: ${rows.filter((row) => row.status === 'pass').length}/${rows.length} passed`,
+        `${variant}: ${rows.filter((row) => row.status === CheckStatus.pass).length}/${rows.length} passed`,
       )
     }
     console.log(`Results: ${join(output, 'results.json')}`)

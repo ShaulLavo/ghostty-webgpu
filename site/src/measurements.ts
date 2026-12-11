@@ -1,4 +1,5 @@
 import snapshot from '../../docs/benchmarks/mac-m1-2026-10-10/scores.json'
+import { Verdict } from './verdict'
 
 interface MeasurementScore {
   readonly renderer: string
@@ -11,8 +12,6 @@ interface MeasurementScore {
   readonly instructionPairs: readonly number[]
   readonly status: string
 }
-
-type Verdict = 'win' | 'even' | 'loss'
 
 export interface MeasurementRow {
   readonly renderer: string
@@ -68,9 +67,9 @@ function historyOf(row: MeasurementScore) {
 }
 
 function verdictOf(row: MeasurementScore): Verdict {
-  if (row.status.includes('loss')) return 'loss'
-  if (row.status.includes('even')) return 'even'
-  return row.energy < 1 ? 'win' : 'loss'
+  if (row.status.includes('loss')) return Verdict.loss
+  if (row.status.includes('even')) return Verdict.even
+  return row.energy < 1 ? Verdict.win : Verdict.loss
 }
 
 export function measurementRows(scores: readonly MeasurementScore[]): MeasurementRow[] {
@@ -107,8 +106,8 @@ function evenNote(row: MeasurementRow) {
 }
 
 export function rowNote(row: MeasurementRow) {
-  if (row.verdict === 'even') return evenNote(row)
-  if (row.verdict === 'win') return ''
+  if (row.verdict === Verdict.even) return evenNote(row)
+  if (row.verdict === Verdict.win) return ''
   return `Loss: about ${Math.round((row.energy - 1) * 100)}% more CPU energy.`
 }
 

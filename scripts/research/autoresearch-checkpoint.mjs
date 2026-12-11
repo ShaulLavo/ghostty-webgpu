@@ -4,6 +4,10 @@ import { mkdir, readFile, readdir, rename, rmdir, unlink, writeFile } from 'node
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+// Plain JavaScript that must run on Node 20, so it names the error code here instead of
+// importing scripts/platform.ts.
+const ENOENT = 'ENOENT'
+
 const phases = ['select', 'implement', 'screen', 'qualify', 'keep', 'reject', 'baseline', 'stopped']
 
 function digest(bytes) {
@@ -15,7 +19,7 @@ export async function readCheckpoint(path) {
     const bytes = await readFile(path)
     return { sha256: digest(bytes), checkpoint: JSON.parse(bytes.toString()) }
   } catch (error) {
-    if (error.code === 'ENOENT') return { sha256: 'new', checkpoint: null }
+    if (error.code === ENOENT) return { sha256: 'new', checkpoint: null }
     throw error
   }
 }
@@ -124,10 +128,10 @@ export async function writeCheckpoint(path, expected, next) {
     return { sha256: digest(bytes), checkpoint: next }
   } finally {
     await unlink(temporary).catch((error) => {
-      if (error.code !== 'ENOENT') throw error
+      if (error.code !== ENOENT) throw error
     })
     await unlink(`${lock}/owner.json`).catch((error) => {
-      if (error.code !== 'ENOENT') throw error
+      if (error.code !== ENOENT) throw error
     })
     await rmdir(lock)
   }

@@ -15,11 +15,12 @@ import {
   ReportingFixtureController,
   parseReportingState,
   realmAsset,
-  type ReportingMode,
+  ReportingMode,
 } from './ios-browser-reporting-controller.ts'
 import { reportingSyntheticNames, reportingFullName } from '../../ios-browser-reporting-manifest.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { checkNativeRuntime } from '../ios-browser-options.ts'
+import { ConfirmationStatus, FrameworkStatus, HostExit } from '../ios-browser-framework.ts'
 
 const errorNames = [
   'reporting refusal remains infrastructure only',
@@ -27,12 +28,12 @@ const errorNames = [
   'official update returns its original result after refusal',
 ]
 export function reportingSelection(mode: ReportingMode) {
-  if (mode === 'matrix')
+  if (mode === ReportingMode.matrix)
     return {
       file: resolve('scripts/ios-browser-reporting.synthetic.browser.test.ts'),
       names: reportingSyntheticNames.map(reportingFullName),
     }
-  if (mode === 'flush')
+  if (mode === ReportingMode.flush)
     return {
       file: resolve('scripts/ios-browser-reporting-flush.synthetic.browser.test.ts'),
       names: ['real throttling and final flush retain separate RPC and ACK owners'],
@@ -69,7 +70,7 @@ export function reportingFixturePlugin(
       if (!id.includes('/tester-') || !code.includes('function unhandledError(e, type)')) return
       const setup = `import { installReportingTrace } from '/@ghostty/reporting-fixture';\ninstallReportingTrace(${JSON.stringify(mode)});\n`
       const endpoint =
-        mode === 'matrix' || mode === 'flush'
+        mode === ReportingMode.matrix || mode === ReportingMode.flush
           ? ''
           : '\nReflect.set(globalThis, Symbol.for("ghostty.synthetic.tester-errors"), { unhandledError, client });\n'
       return setup + code + endpoint
@@ -78,16 +79,20 @@ export function reportingFixturePlugin(
 }
 
 export function assertReportingResult(mode: ReportingMode, result: FrameworkResult): void {
-  assert.equal(result.framework?.status, 'passed', 'Ordinary task outcomes must remain unchanged')
+  assert.equal(
+    result.framework?.status,
+    FrameworkStatus.passed,
+    'Ordinary task outcomes must remain unchanged',
+  )
   assert.equal(
     result.trace.status,
-    'confirmed',
+    ConfirmationStatus.confirmed,
     'Only final tester evidence qualifies this fixture',
   )
-  if (result.trace.status !== 'confirmed') throw new Error('Missing final trace')
+  if (result.trace.status !== ConfirmationStatus.confirmed) throw new Error('Missing final trace')
   const final = parseReportingState(result.trace.artifact.text)
-  if (mode !== 'matrix' && mode !== 'flush') {
-    assert.equal(result.exit, 2)
+  if (mode !== ReportingMode.matrix && mode !== ReportingMode.flush) {
+    assert.equal(result.exit, HostExit.infrastructure)
     assert.equal(result.fileComplete, false)
     assert.equal(result.cases.length, 3)
     assert(
@@ -105,7 +110,7 @@ export function assertReportingResult(mode: ReportingMode, result: FrameworkResu
     assert(final.errorTrace.some((item) => item.kind === 'update-after-refusal'))
     return
   }
-  assert.equal(result.exit, 4)
+  assert.equal(result.exit, HostExit.selectedFileComplete)
   assert.equal(result.fileComplete, true)
   assert.equal(result.rootBrowserSuiteComplete, false)
   assert.deepEqual(result.failures, [])
@@ -114,7 +119,7 @@ export function assertReportingResult(mode: ReportingMode, result: FrameworkResu
     result.collection.filter((task) => task.type === 'test').length,
     selected.names.length,
   )
-  if (mode !== 'matrix') return
+  if (mode !== ReportingMode.matrix) return
   assert.equal(final.clocks.filter((clock) => clock.kind === 'body').length, 38)
   assert(
     final.clocks.every(
@@ -175,13 +180,15 @@ export async function executeReportingNative(options: {
     )
     .catch(() => {})
   const ownership = await owner.finish(result)
-  let qualification: { status: 'passed' } | { status: 'failed'; detail: string } = {
-    status: 'passed',
+  let qualification:
+    | { status: typeof FrameworkStatus.passed }
+    | { status: typeof FrameworkStatus.failed; detail: string } = {
+    status: FrameworkStatus.passed,
   }
   try {
     assertReportingResult(options.mode, result)
   } catch (error) {
-    qualification = { status: 'failed', detail: String(error) }
+    qualification = { status: FrameworkStatus.failed, detail: String(error) }
   }
   await writeFile(
     resolve(options.output, 'runner-ownership.json'),
@@ -201,9 +208,9 @@ export async function executeReportingNative(options: {
       2,
     ),
   )
-  if (qualification.status === 'failed') {
+  if (qualification.status === FrameworkStatus.failed) {
     console.error(qualification.detail)
-    return 2
+    return HostExit.infrastructure
   }
   return ownership.exit
 }
@@ -232,11 +239,11 @@ export async function reportingNativeMain(args: readonly string[]): Promise<numb
   const port = Number(flags.get('--port')),
     apiPort = Number(flags.get('--api-port'))
   if (
-    mode !== 'matrix' &&
-    mode !== 'flush' &&
-    mode !== 'errors' &&
-    mode !== 'capacity' &&
-    mode !== 'malformed'
+    mode !== ReportingMode.matrix &&
+    mode !== ReportingMode.flush &&
+    mode !== ReportingMode.errors &&
+    mode !== ReportingMode.capacity &&
+    mode !== ReportingMode.malformed
   )
     throw new Error('Explicit reporting mode required')
   if (
@@ -264,7 +271,7 @@ export async function reportingNativeMain(args: readonly string[]): Promise<numb
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   process.exitCode = await reportingNativeMain(process.argv.slice(2)).catch((error) => {
     console.error(error)
-    return 2
+    return HostExit.infrastructure
   })
 
 type Execution = {

@@ -4,8 +4,11 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pr
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
 
+/** The terminal package whose version names the release tag. */
+const TERMINAL_PACKAGE = 'ghostty-webgpu'
+
 const packages = [
-  { directory: '.', name: 'ghostty-webgpu' },
+  { directory: '.', name: TERMINAL_PACKAGE },
   { directory: 'packages/line-editor', name: '@ghostty-webgpu/line-editor' },
   { directory: 'packages/shader-abi', name: '@ghostty-webgpu/shader-abi' },
   { directory: 'packages/shaders', name: '@ghostty-webgpu/shaders' },
@@ -204,7 +207,7 @@ export async function validateReleaseArtifacts(options: {
     }
   }
   if (tag === undefined) return
-  const terminal = identities.find((entry) => entry.name === 'ghostty-webgpu')
+  const terminal = identities.find((entry) => entry.name === TERMINAL_PACKAGE)
   if (!terminal) throw new ReleaseError('Terminal release identity is missing')
   const prefix = `v${terminal.version}-`
   const suffix = tag.slice(prefix.length)

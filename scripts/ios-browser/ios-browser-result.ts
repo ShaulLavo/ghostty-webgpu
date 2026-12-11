@@ -1,16 +1,21 @@
 import { readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import type { NodeOutcome } from './ios-browser-process.ts'
+import { ConfirmationStatus, FrameworkStatus, HostExit } from './ios-browser-framework.ts'
 
 export type HostSummary = {
-  exit: 1 | 2 | 3 | 4
+  exit: HostExit
   fileComplete: boolean
   rootBrowserSuiteComplete: false
-  framework: 'passed' | 'failed' | 'interrupted' | null
+  framework: FrameworkStatus | null
   cleanupConfirmed: boolean
 }
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isHostExit(value: unknown): value is HostExit {
+  return Object.values(HostExit).some((exit) => exit === value)
 }
 
 function cleanupStatus(value: unknown): boolean {
@@ -20,12 +25,12 @@ function cleanupStatus(value: unknown): boolean {
     const step = cleanup[key]
     if (
       !record(step) ||
-      (step.status !== 'confirmed' &&
-        step.status !== 'not-created' &&
-        step.status !== 'unconfirmed')
+      (step.status !== ConfirmationStatus.confirmed &&
+        step.status !== ConfirmationStatus.notCreated &&
+        step.status !== ConfirmationStatus.unconfirmed)
     )
       throw new Error(`Invalid host cleanup step: ${key}`)
-    return step.status !== 'unconfirmed'
+    return step.status !== ConfirmationStatus.unconfirmed
   })
 }
 
@@ -33,7 +38,9 @@ function frameworkStatus(value: unknown): HostSummary['framework'] {
   if (value === null) return null
   if (
     !record(value) ||
-    (value.status !== 'passed' && value.status !== 'failed' && value.status !== 'interrupted')
+    (value.status !== FrameworkStatus.passed &&
+      value.status !== FrameworkStatus.failed &&
+      value.status !== FrameworkStatus.interrupted)
   )
     throw new Error('Invalid ordinary framework status')
   return value.status
@@ -42,13 +49,14 @@ function frameworkStatus(value: unknown): HostSummary['framework'] {
 export function parseHostSummary(value: unknown): HostSummary {
   if (
     !record(value) ||
-    (value.exit !== 1 && value.exit !== 2 && value.exit !== 3 && value.exit !== 4) ||
+    !isHostExit(value.exit) ||
     value.rootBrowserSuiteComplete !== false ||
     typeof value.fileComplete !== 'boolean'
   )
     throw new Error('Invalid selected-root host result')
   const framework = frameworkStatus(value.framework)
-  if (framework === null && value.exit !== 2) throw new Error('No ordinary framework end status')
+  if (framework === null && value.exit !== HostExit.infrastructure)
+    throw new Error('No ordinary framework end status')
   return {
     exit: value.exit,
     fileComplete: value.fileComplete,
@@ -59,10 +67,12 @@ export function parseHostSummary(value: unknown): HostSummary {
 }
 
 export function joinedExit(outcome: NodeOutcome, host: HostSummary | null): number {
-  if (!outcome.joined || outcome.kind !== 'exited' || outcome.signal !== null) return 2
-  if (outcome.code === 2) return 2
-  if (outcome.code === 3 && host === null) return 3
-  if (host === null || !host.cleanupConfirmed || outcome.code !== host.exit) return 2
+  if (!outcome.joined || outcome.kind !== 'exited' || outcome.signal !== null)
+    return HostExit.infrastructure
+  if (outcome.code === HostExit.infrastructure) return HostExit.infrastructure
+  if (outcome.code === HostExit.precondition && host === null) return HostExit.precondition
+  if (host === null || !host.cleanupConfirmed || outcome.code !== host.exit)
+    return HostExit.infrastructure
   return host.exit
 }
 

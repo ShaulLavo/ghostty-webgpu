@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { readFile, readlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
+import { NodePlatform } from './comparison-constants.mjs'
 
 const execute = promisify(execFile)
 
@@ -96,7 +97,7 @@ async function observeProcess(
   readLink,
   timeoutMilliseconds,
 ) {
-  if (platform === 'linux') {
+  if (platform === NodePlatform.linux) {
     const before = await linuxIdentity(browserPid, read)
     assert.equal(before.parentPid, ownerPid, 'Chrome must be a direct child before argv is read')
     const raw = await read(`/proc/${browserPid}/cmdline`)
@@ -216,7 +217,7 @@ export async function observeOwnedBrowserProvenance({
   readLink = readlink,
   timeoutMilliseconds = 2000,
 }) {
-  if (platform !== 'linux' && platform !== 'darwin') {
+  if (platform !== NodePlatform.linux && platform !== NodePlatform.darwin) {
     throw new BrowserProvenanceError(
       'BROWSER_PROVENANCE_UNSUPPORTED',
       'Process provenance is unsupported on this platform; ownership and launch mode are unknown',
@@ -252,7 +253,7 @@ export async function observeOwnedBrowserProvenance({
     Number.isFinite(timeoutMilliseconds) && timeoutMilliseconds > 0,
     'Positive command timeout required',
   )
-  if (platform === 'darwin') {
+  if (platform === NodePlatform.darwin) {
     assert(
       !/\s/.test(taskRoot) && requested.every((arg) => !/\s/.test(arg)),
       'macOS ps provenance requires whitespace-free task roots and requested flags',

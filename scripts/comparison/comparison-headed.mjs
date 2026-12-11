@@ -28,6 +28,7 @@ import {
   presentationSmokeHtml,
   proveHeadedPresentation,
 } from './comparison-presentation.mjs'
+import { NodeErrorCode, NodePlatform } from './comparison-constants.mjs'
 
 const execute = promisify(execFile)
 export const headedHardwareArguments = Object.freeze([
@@ -295,7 +296,7 @@ export async function ownedProcessAlive(owned, read = readFile) {
     const current = await identity(owned.pid, read)
     return current.startTimeTicks === owned.startTimeTicks && current.state !== 'Z'
   } catch (error) {
-    if (error.code === 'ENOENT' || error.code === 'ESRCH') return false
+    if (error.code === NodeErrorCode.ENOENT || error.code === NodeErrorCode.ESRCH) return false
     throw error
   }
 }
@@ -480,7 +481,7 @@ async function assertOriginalProcessGroup(browserIdentity) {
     )
     assert.equal(current.processGroup, browserIdentity.pid, 'Owned group leader changed groups')
   } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
+    if (error.code !== NodeErrorCode.ENOENT && error.code !== NodeErrorCode.ESRCH) throw error
   }
 }
 
@@ -498,7 +499,7 @@ async function ownedGroupProcesses(browserIdentity) {
       )
       result.push(entry)
     } catch (error) {
-      if (error.code !== 'ENOENT' && error.code !== 'ESRCH') throw error
+      if (error.code !== NodeErrorCode.ENOENT && error.code !== NodeErrorCode.ESRCH) throw error
     }
   }
   await assertOriginalProcessGroup(browserIdentity)
@@ -647,7 +648,7 @@ async function devtoolsEndpoint(profile, child) {
       )
       return `http://127.0.0.1:${port}`
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error
+      if (error.code !== NodeErrorCode.ENOENT) throw error
     }
     await pause(50)
   }
@@ -713,7 +714,11 @@ export async function launchOwnedHeadedBrowser({
   observeWindow,
   viewport,
 }) {
-  assert.equal(process.platform, 'linux', 'This fixed Wayland/Vulkan launch recipe requires Linux')
+  assert.equal(
+    process.platform,
+    NodePlatform.linux,
+    'This fixed Wayland/Vulkan launch recipe requires Linux',
+  )
   assert(typeof observeWindow === 'function', 'Actual compositor backend observer required')
   assert(
     viewport &&
@@ -829,7 +834,7 @@ export async function launchOwnedHeadedBrowser({
             try {
               process.kill(entry.pid, signal)
             } catch (error) {
-              if (error.code !== 'ESRCH') throw error
+              if (error.code !== NodeErrorCode.ESRCH) throw error
             }
           })
         await waitForOwnedExit()

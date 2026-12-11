@@ -14,6 +14,7 @@ import type {
   BenchmarkScenario,
   BenchmarkResult,
 } from './renderer-benchmark-types.js'
+import { TerminalLibrary } from './terminal-library.js'
 
 const parameters = new URL(location.href).searchParams
 const columns = Number(parameters.get('columns') ?? 200)
@@ -176,7 +177,7 @@ async function createNativeDriver(): Promise<Driver> {
     theme: { foreground: { r: 255, g: 0, b: 0 }, background: { r: 0, g: 0, b: 0 } },
     renderState,
   }
-  if (backend === 'ghostty-web') throw new Error('Native renderer backend required')
+  if (backend === TerminalLibrary.ghosttyWeb) throw new Error('Native renderer backend required')
   let created: Awaited<ReturnType<typeof createBenchmarkRenderer>>
   try {
     created = await createBenchmarkRenderer(backend, options)
@@ -231,7 +232,8 @@ async function createNativeDriver(): Promise<Driver> {
 }
 
 async function createTerminalVisibilityDriver(): Promise<Driver> {
-  if (backend === 'ghostty-web') throw new Error('Visibility benchmark requires native terminals')
+  if (backend === TerminalLibrary.ghosttyWeb)
+    throw new Error('Visibility benchmark requires native terminals')
   const runtime = await GhosttyRuntime.create({ wasm: '/ghostty-vt.wasm', bridge: '/bridge.wasm' })
   const terminals: Terminal[] = []
   const renderers: Array<{ readonly metrics: RendererMetrics | RowRendererMetrics }> = []
@@ -330,7 +332,7 @@ async function createBaselineDriver(): Promise<Driver> {
 
 async function createDriver(): Promise<Driver> {
   if (terminalVisibility) return createTerminalVisibilityDriver()
-  if (backend === 'ghostty-web') return createBaselineDriver()
+  if (backend === TerminalLibrary.ghosttyWeb) return createBaselineDriver()
   if (terminalCount === 1) return createNativeDriver()
   const drivers: Driver[] = []
   for (let index = 0; index < terminalCount; index += 1) drivers.push(await createNativeDriver())
@@ -500,7 +502,7 @@ window.__rendererBench = {
     rows: visibilityGrid?.rows ?? rows,
     dpr: devicePixelRatio,
     font:
-      backend === 'ghostty-web'
+      backend === TerminalLibrary.ghosttyWeb
         ? { requested: { family: 'monospace', size: 13 }, metrics: 'package defaults' }
         : font,
     canvas: {

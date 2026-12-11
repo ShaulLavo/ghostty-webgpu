@@ -1,3 +1,5 @@
+import { PrimaryFixture } from './comparison-fixtures.ts'
+
 export type InputChunk = string | Uint8Array
 
 export function inputChunks(
@@ -93,7 +95,7 @@ export function expectedScreen(
 ): ExpectedScreen {
   const lines: string[] = Array.from({ length: rows }, () => '')
   const probes: Probe[] = []
-  if (name === 'cursor') {
+  if (name === PrimaryFixture.cursor) {
     lines[0] = 'status: redraw'
     lines[2] = ' value'
     lines[5] = 'progress 42%'
@@ -101,8 +103,8 @@ export function expectedScreen(
     return { lines, cursor: { x: 0, y: 0 }, probes }
   }
   let unitLines: string[]
-  if (name === 'sgr') unitLines = ['red truecolor style']
-  else if (name === 'logs') {
+  if (name === PrimaryFixture.sgr) unitLines = ['red truecolor style']
+  else if (name === PrimaryFixture.logs) {
     unitLines = unit
       .split('\r\n')
       .slice(0, -1)
@@ -117,7 +119,7 @@ export function expectedScreen(
   const visible = Math.min(completed, rows - 1)
   for (let row = 0; row < visible; row++)
     lines[row] = unitLines[(completed - visible + row) % unitLines.length]!
-  if (name === 'sgr') {
+  if (name === PrimaryFixture.sgr) {
     for (let y = 0; y < visible; y++) {
       probes.push(
         { x: 0, y, hue: 'red', bold: false, underline: false },

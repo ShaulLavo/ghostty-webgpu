@@ -47,6 +47,7 @@ import { markdown, summaries } from './comparison-report.mjs'
 import { diagnosticFailed, legacyDiagnostic } from './comparison-diagnostics.mjs'
 import { prepareComparisonBrowserTemp } from './comparison-browser-temp.mjs'
 import { writeComparisonArtifact } from './comparison-artifact.mjs'
+import { BrowserName, NodePlatform, TerminalLibrary } from './comparison-constants.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
@@ -103,13 +104,13 @@ const variantIds = selectedVariants(
 const s = manifest.settings
 const gpuCommandTimeoutMilliseconds = gpuCommandTimeout(s, tracing)
 let gpuSettings = { ...s, gpuCommandTimeoutMilliseconds }
-if (platform() === 'darwin') gpuSettings = macHostSettings(gpuSettings)
+if (platform() === NodePlatform.darwin) gpuSettings = macHostSettings(gpuSettings)
 const ownedComputePids = []
 const gpuGate =
-  platform() === 'darwin'
+  platform() === NodePlatform.darwin
     ? createMacHostGate(gpuSettings)
     : createGpuGate(gpuSettings, { allowedComputePids: ownedComputePids })
-if (!smoke && platform() === 'darwin') {
+if (!smoke && platform() === NodePlatform.darwin) {
   const power = execFileSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8' })
   assert(power.includes("'AC Power'"), 'waiting for AC')
   assert(
@@ -126,9 +127,9 @@ const outputFrames = positiveInteger(args, '--output-frames', s.outputFrames)
 const selectedOutputFixture = outputFixture(args, manifest.fixtures)
 let tickSeconds = null
 let cpuTickSource = null
-if (platform() === 'linux')
+if (platform() === NodePlatform.linux)
   tickSeconds = 1 / Number(execFileSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).trim())
-if (platform() === 'darwin') {
+if (platform() === NodePlatform.darwin) {
   const accounting = macCpuAccounting(
     execFileSync('/usr/sbin/sysctl', ['kern.clockrate'], {
       encoding: 'utf8',
@@ -199,7 +200,7 @@ const browserArgs = [
   '--max-active-webgl-contexts=32',
 ].concat(launch.arguments)
 let launchEnv = process.env
-if (smoke && platform() === 'linux') {
+if (smoke && platform() === NodePlatform.linux) {
   browserArgs.push(
     '--use-angle=vulkan',
     '--enable-features=Vulkan,VulkanFromANGLE',
@@ -208,11 +209,11 @@ if (smoke && platform() === 'linux') {
   const driver = join(dirname(chromium.executablePath()), 'vk_swiftshader_icd.json')
   launchEnv = { ...process.env, VK_ICD_FILENAMES: driver, VK_DRIVER_FILES: driver }
 }
-let browserChannel = 'chromium'
-if (platform() === 'linux' && headless) browserChannel = 'chromium-headless-shell'
+let browserChannel = BrowserName.chromium
+if (platform() === NodePlatform.linux && headless) browserChannel = 'chromium-headless-shell'
 if (executablePath) browserChannel = 'explicit-executable'
 const browserLaunchOptions = {
-  channel: browserChannel === 'chromium' ? 'chromium' : undefined,
+  channel: browserChannel === BrowserName.chromium ? BrowserName.chromium : undefined,
   executablePath,
   headless,
   args: browserArgs,
@@ -275,7 +276,7 @@ async function memory(page, session, browserSession) {
   const heap = await session.send('Runtime.getHeapUsage')
   const info = await page.evaluate(() => window.__compare.info())
   let rssBytes = null
-  if (platform() === 'darwin') {
+  if (platform() === NodePlatform.darwin) {
     const processes = await processCpu(browserSession)
     const rss = execFileSync(
       '/bin/ps',
@@ -538,7 +539,10 @@ async function qualifyDisplay(page, session, browserSession, run, idle = true) {
       2,
     ) + '\n',
   )
-  assertDisplay(probe, { idle, expectedPeriod: tracing && platform() === 'darwin' ? 16.67 : null })
+  assertDisplay(probe, {
+    idle,
+    expectedPeriod: tracing && platform() === NodePlatform.darwin ? 16.67 : null,
+  })
   return probe
 }
 
@@ -606,7 +610,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
     await parserOnly(testCase, run, contexts)
   run.phase = 'rendered/prepare'
   const context = await browser.newContext(
-    platform() === 'darwin' && !headless
+    platform() === NodePlatform.darwin && !headless
       ? { viewport: null }
       : { viewport: s.viewport, deviceScaleFactor: s.dpr },
   )
@@ -624,7 +628,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
     await page.waitForFunction(() => Boolean(window.__compare))
     await page.bringToFront()
     const session = await context.newCDPSession(page)
-    if (platform() === 'darwin' && !headless)
+    if (platform() === NodePlatform.darwin && !headless)
       run.window = await fitWindow(page, browserSession, session)
     if (!smoke) {
       run.phase = 'idle-display/qualification'
@@ -636,7 +640,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
     if (!smoke && phases.includes('memory')) empty = await memory(page, session, browserSession)
     await page.evaluate(() => window.__compare.createTerminals())
     const info = await page.evaluate(() => window.__compare.info())
-    if (!smoke && testCase.variant === 'ghostty-webgpu')
+    if (!smoke && testCase.variant === TerminalLibrary.ghosttyWebgpu)
       assert(info.adapter?.fallback === false, 'Software WebGPU adapter rejected')
     run.info = info
     if (!smoke && !tracing && phases.includes('memory')) {
@@ -647,7 +651,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
     }
     if (tracing) run.historyLengths = await page.evaluate(() => window.__compare.history())
     run.correctness = await page.evaluate(() => window.__compare.correctness())
-    if (tracing || (platform() === 'darwin' && !headless)) {
+    if (tracing || (platform() === NodePlatform.darwin && !headless)) {
       run.grid = await fitGrid(page)
       assert.deepEqual(run.grid.backingBefore, run.grid.backingAfter)
       assert(
@@ -685,7 +689,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
       run.phase = 'diagnostic/legacy-empty-write'
       run.emptyWriteProbe = await page.evaluate(() => window.__compare.legacyEmptyWrite())
       assert.deepEqual(errors, [])
-      if (testCase.variant === 'ghostty-web') {
+      if (testCase.variant === TerminalLibrary.ghosttyWeb) {
         const diagnosticOptions = {
           launchOptions: browserLaunchOptions,
           contextOptions: { viewport: s.viewport, deviceScaleFactor: s.dpr },
@@ -904,7 +908,7 @@ try {
     arguments: args,
     launchArguments: browserArgs,
     power:
-      platform() === 'darwin'
+      platform() === NodePlatform.darwin
         ? execFileSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8' })
         : null,
   }
@@ -932,7 +936,7 @@ try {
     }
     const cases = measurementCases(variantIds, tracing ? ['bytes'] : writePaths, counts, repetition)
     for (const testCase of cases) {
-      if (!smoke && platform() === 'darwin')
+      if (!smoke && platform() === NodePlatform.darwin)
         assert(
           execFileSync('/usr/bin/pmset', ['-g', 'batt'], { encoding: 'utf8' }).includes(
             "'AC Power'",

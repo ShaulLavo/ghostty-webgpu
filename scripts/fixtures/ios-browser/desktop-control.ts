@@ -13,6 +13,7 @@ import {
 } from '../../ios-browser/ios-browser.ts'
 import type { ViteDevServer } from 'vite'
 import type { Json } from '@waffle-os/runtime/testing/page-runner/framework'
+import { BrowserName } from '../../platform.ts'
 
 const report = process.env.GHOSTTY_FRAMEWORK_REPORT
 assert.ok(report)
@@ -180,7 +181,7 @@ try {
           ...base.test.browser,
           headless: true,
           provider: policyProvider,
-          instances: [{ browser: 'chromium' }],
+          instances: [{ browser: BrowserName.chromium }],
           commands: {
             __ghostty_initialViewport: async (_context, request: unknown) => {
               assert.deepEqual(request, {

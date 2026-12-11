@@ -8,6 +8,7 @@ import { startupFixture } from './scripts/startup-fixture.ts'
 import { browserHangCaps } from './src/tests/hang-caps.ts'
 import { workerChunkFixture } from './scripts/browser/worker-chunk-fixture.ts'
 import { swiftShaderArgs, swiftShaderEnv } from './scripts/browser/swiftshader-launch.mjs'
+import { BrowserName, NodePlatform } from './scripts/platform.ts'
 
 // Vitest's browser worker plugin only injects __vitest_browser_runner__ for static ?worker_file URLs.
 function dynamicUrlWorkerRunner(): Plugin {
@@ -23,8 +24,12 @@ function dynamicUrlWorkerRunner(): Plugin {
 }
 
 const hardware = process.env.GHOSTTY_BROWSER_HARDWARE === '1'
-const engine = process.env.GHOSTTY_BROWSER_ENGINE ?? 'chromium'
-if (engine !== 'chromium' && engine !== 'firefox' && engine !== 'webkit')
+const engine = process.env.GHOSTTY_BROWSER_ENGINE ?? BrowserName.chromium
+if (
+  engine !== BrowserName.chromium &&
+  engine !== BrowserName.firefox &&
+  engine !== BrowserName.webkit
+)
   throw new Error(`Unsupported GHOSTTY_BROWSER_ENGINE: ${engine}`)
 
 const browserEngine = engine
@@ -48,19 +53,20 @@ const setModifiedPointer = defineBrowserCommand(
   },
 )
 
-const launchArgs = engine === 'chromium' ? ['--enable-unsafe-webgpu'] : []
+const launchArgs = engine === BrowserName.chromium ? ['--enable-unsafe-webgpu'] : []
 // Headed Retina Chromium otherwise reports native pixels to ResizeObserver at emulated DPR 1.
-if (engine === 'chromium' && hardware && process.platform === 'darwin')
+if (engine === BrowserName.chromium && hardware && process.platform === NodePlatform.darwin)
   launchArgs.push('--force-device-scale-factor=1')
 
-const swiftShader = engine === 'chromium' && process.platform === 'linux' && !hardware
+const swiftShader =
+  engine === BrowserName.chromium && process.platform === NodePlatform.linux && !hardware
 if (swiftShader) launchArgs.push(...swiftShaderArgs)
 // Full headless Chromium finds no adapter with ANGLE on Vulkan; the headless shell does.
-const chromiumChannel = swiftShader ? undefined : 'chromium'
+const chromiumChannel = swiftShader ? undefined : BrowserName.chromium
 if (
-  engine === 'chromium' &&
+  engine === BrowserName.chromium &&
   hardware &&
-  process.platform === 'linux' &&
+  process.platform === NodePlatform.linux &&
   process.env.WAYLAND_DISPLAY
 )
   launchArgs.push('--ozone-platform=wayland')
@@ -99,9 +105,11 @@ export function createBrowserTestConfig() {
         instances: [{ browser: browserEngine }],
         provider: playwright({
           contextOptions:
-            engine === 'chromium' ? { permissions: ['clipboard-read', 'clipboard-write'] } : {},
+            engine === BrowserName.chromium
+              ? { permissions: ['clipboard-read', 'clipboard-write'] }
+              : {},
           launchOptions:
-            engine === 'chromium'
+            engine === BrowserName.chromium
               ? {
                   args: launchArgs,
                   channel: chromiumChannel,

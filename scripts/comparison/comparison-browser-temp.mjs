@@ -1,10 +1,11 @@
 import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { NodePlatform } from './comparison-constants.mjs'
 
 export async function prepareComparisonBrowserTemp(
   root,
-  ipcRoot = process.platform === 'win32' ? tmpdir() : '/tmp',
+  ipcRoot = process.platform === NodePlatform.win32 ? tmpdir() : '/tmp',
 ) {
   const owned = []
   const remove = async () => {
@@ -19,7 +20,11 @@ export async function prepareComparisonBrowserTemp(
     owned.push(ipc)
     const temporary = join(ipc, 'd')
     // Chromium binds its singleton socket through this short alias; data stays under root.
-    await symlink(directory, temporary, process.platform === 'win32' ? 'junction' : 'dir')
+    await symlink(
+      directory,
+      temporary,
+      process.platform === NodePlatform.win32 ? 'junction' : 'dir',
+    )
     return { directory, temporary, remove }
   } catch (error) {
     await remove()

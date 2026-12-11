@@ -13,6 +13,7 @@ import { compactEvidence } from './comparison-compact.mjs'
 import { markdown, summaries } from './comparison-report.mjs'
 import { measurementCases } from './comparison-options.mjs'
 import { presentationResult } from './comparison-latency.mjs'
+import { runnerConstants } from './comparison-runner-prelude.mjs'
 
 const golden = JSON.parse(
   await readFile(new URL('../fixtures/comparison-opt-out-golden.json', import.meta.url)),
@@ -76,9 +77,10 @@ function createArtifact(tracing) {
   }
   const start = source.indexOf('const artifact = {')
   const end = source.indexOf('\nconst artifactPath', start)
-  return new Function(...Object.keys(context), `${source.slice(start, end)}; return artifact`)(
-    ...Object.values(context),
-  )
+  return new Function(
+    ...Object.keys(context),
+    `${runnerConstants}\n${source.slice(start, end)}; return artifact`,
+  )(...Object.values(context))
 }
 
 test('review 1: opt-out CPU samples are byte-identical to the pinned base golden', async () => {

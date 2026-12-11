@@ -1,15 +1,15 @@
-export const lifecycleCases = [
-  'submitted-work',
-  'replacement',
-  'late-replacement',
-  'generation-change',
-  'construction-failure',
-  'replacement-failure',
-  'external-destroy',
-  'realm-removal',
-] as const
-
-export type LifecycleCase = (typeof lifecycleCases)[number]
+export const LifecycleCase = {
+  submittedWork: 'submitted-work',
+  replacement: 'replacement',
+  lateReplacement: 'late-replacement',
+  generationChange: 'generation-change',
+  constructionFailure: 'construction-failure',
+  replacementFailure: 'replacement-failure',
+  externalDestroy: 'external-destroy',
+  realmRemoval: 'realm-removal',
+} as const
+export type LifecycleCase = (typeof LifecycleCase)[keyof typeof LifecycleCase]
+export const lifecycleCases: readonly LifecycleCase[] = Object.values(LifecycleCase)
 
 export interface LifecycleEvent {
   device: string

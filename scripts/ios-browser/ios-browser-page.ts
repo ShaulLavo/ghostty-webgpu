@@ -5,6 +5,7 @@ import {
   type FrameworkObservation,
 } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { errorJson, frameworkTasks, frameworkUpdates, taskUpdate } from '../ios-browser-records.ts'
+import { FrameworkTraceKind } from './ios-browser-framework.ts'
 
 // The returned promise never rejects: reporting failures are swallowed here.
 function observe(
@@ -65,7 +66,7 @@ export function catcherInstalled(): void {
 export async function cleanupResponseReceived(): Promise<void> {
   await observe((observation) => observation.cleanupResponseReceived())
   const trace = getFrameworkTraceDocument()
-  if (trace?.kind === 'orchestrator') await trace.waitForTesterTrace()
+  if (trace?.kind === FrameworkTraceKind.orchestrator) await trace.waitForTesterTrace()
   await observe((observation) => observation.waitForRetirement())
 }
 

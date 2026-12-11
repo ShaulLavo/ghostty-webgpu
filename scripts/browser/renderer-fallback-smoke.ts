@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { chromium, type Page } from 'playwright'
 import { displayedInk } from './displayed-ink'
 import { swiftShaderArgs, swiftShaderEnv } from './swiftshader-launch.mjs'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
 const root = process.env.GHOSTTY_PACKAGE_ROOT ?? join(import.meta.dirname, '../..')
 const origin = 'http://127.0.0.1:41799'
@@ -17,9 +18,9 @@ for (const backend of requested) {
 const selected = backends.filter((backend) => requested.length === 0 || requested.includes(backend))
 const hardware = process.env.GHOSTTY_BROWSER_HARDWARE === '1'
 const args = ['--enable-unsafe-webgpu']
-const swiftShader = process.platform === 'linux' && !hardware
+const swiftShader = process.platform === NodePlatform.linux && !hardware
 if (swiftShader) args.push(...swiftShaderArgs)
-if (hardware && process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+if (hardware && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
   args.push('--ozone-platform=wayland')
 
 const openScenario = `(async (backend, bidi, worker) => {
@@ -66,7 +67,7 @@ async function checkPresentation(page: Page, backend: string): Promise<void> {
 }
 
 // Full headless Chromium finds no adapter with ANGLE on Vulkan; the headless shell does.
-const channel = swiftShader ? undefined : 'chromium'
+const channel = swiftShader ? undefined : BrowserName.chromium
 const env = swiftShader ? swiftShaderEnv() : undefined
 const browser = await chromium.launch({ args, channel, env, headless: !hardware })
 try {

@@ -8,10 +8,11 @@ import { chromium, type Page } from 'playwright'
 import { swiftShaderArgs, swiftShaderEnv } from '../browser/swiftshader-launch.mjs'
 import {
   lifecycleCases,
-  type LifecycleCase,
+  LifecycleCase,
   type LifecycleEvent,
   type LifecycleResult,
 } from './queue-lifecycle-types.js'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const hardware = process.env.GHOSTTY_BROWSER_HARDWARE === '1'
@@ -53,13 +54,13 @@ const args = [
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
 ]
-const software = process.platform === 'linux' && !hardware
+const software = process.platform === NodePlatform.linux && !hardware
 if (software) args.push(...swiftShaderArgs)
-if (hardware && process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+if (hardware && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
   args.push('--ozone-platform=wayland')
 const browser = await chromium.launch({
   args,
-  channel: software ? undefined : 'chromium',
+  channel: software ? undefined : BrowserName.chromium,
   env: software ? swiftShaderEnv() : undefined,
   headless: !hardware,
   timeout: 15_000,
@@ -128,7 +129,7 @@ function verify(name: LifecycleCase, result: LifecycleResult): void {
     0,
     'No WebGPU validation errors',
   )
-  if (name === 'construction-failure') {
+  if (name === LifecycleCase.constructionFailure) {
     const failed = event(result, 'A', 'pipeline-setup-failure')
     assert(failed.writes > 0, 'Constructor failed after viewport upload')
     assert.equal(failed.submits, 0, 'Construction made no explicit queue.submit call')
@@ -137,11 +138,11 @@ function verify(name: LifecycleCase, result: LifecycleResult): void {
   }
   assert.equal(
     result.frames,
-    name === 'replacement' ? 2 : 1,
+    name === LifecycleCase.replacement ? 2 : 1,
     'Real renderer submitted expected frames',
   )
   event(result, 'A', 'submit-return')
-  if (name === 'submitted-work') {
+  if (name === LifecycleCase.submittedWork) {
     const active = event(result, 'A', 'known-good-pending')
     assert.equal(
       active.pending,
@@ -159,7 +160,7 @@ function verify(name: LifecycleCase, result: LifecycleResult): void {
     )
     return
   }
-  if (name === 'replacement') {
+  if (name === LifecycleCase.replacement) {
     assert.equal(result.restores, 1, 'Replacement installed B')
     assert(
       event(result, 'A', 'replacement-start').pending > 0,
@@ -169,16 +170,16 @@ function verify(name: LifecycleCase, result: LifecycleResult): void {
     return
   }
   assert.equal(result.restores, 0, 'Cancelled or failed replacements stay uninstalled')
-  if (name === 'replacement-failure') {
+  if (name === LifecycleCase.replacementFailure) {
     const failed = event(result, 'B', 'pipeline-setup-failure')
     assert(failed.writes > 0, 'Replacement failed after viewport upload')
     assert.equal(failed.submits, 0, 'Failed replacement made no explicit queue.submit call')
   }
-  if (name === 'late-replacement' || name === 'generation-change') {
+  if (name === LifecycleCase.lateReplacement || name === LifecycleCase.generationChange) {
     event(result, 'B', 'submit-return')
     event(result, 'B', 'destroy-call')
   }
-  if (name === 'external-destroy') {
+  if (name === LifecycleCase.externalDestroy) {
     assert(
       event(result, 'A', 'external-destroy-start').pending > 0,
       'External destroy interrupts pending real disposal fences',
@@ -218,6 +219,7 @@ async function removeRealm(page: Page): Promise<LifecycleResult> {
       }
       poll()
     })
+    // Runs in the page, where module constants are not in scope.
     void child.queueLifecycle.run('realm-removal').catch(removed.reject)
     await removed.promise
     return events
@@ -274,15 +276,17 @@ try {
     const runLifecycleCase = async (name: (typeof lifecycleCases)[number], repetition: number) => {
       console.log(JSON.stringify({ stage: 'start', name, repetition }))
       const result =
-        name === 'realm-removal'
+        name === LifecycleCase.realmRemoval
           ? await bounded(removeRealm(page))
           : await bounded(page.evaluate((selected) => window.queueLifecycle.run(selected), name))
       verify(name, result)
       records.push({ name, repetition, result })
       console.log(JSON.stringify({ stage: 'pass', name, repetition, events: result.events }))
-      if (name !== 'realm-removal') return
-      const health = await bounded(page.evaluate(() => window.queueLifecycle.run('submitted-work')))
-      verify('submitted-work', health)
+      if (name !== LifecycleCase.realmRemoval) return
+      const health = await bounded(
+        page.evaluate((name) => window.queueLifecycle.run(name), LifecycleCase.submittedWork),
+      )
+      verify(LifecycleCase.submittedWork, health)
       records.push({ name: 'realm-health', repetition, result: health })
       const afterRemoval = await page.evaluate(() => {
         const events = window.queueLifecycleRealmEvents ?? []
