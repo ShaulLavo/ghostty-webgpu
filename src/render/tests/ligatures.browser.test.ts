@@ -68,7 +68,7 @@ beforeAll(async () => {
 async function webglScreenshotsShowInk(): Promise<boolean> {
   const mounted = await mount('webgl2', 'abc', testFont(16, 24, 20, '"Ligature Test"'), undefined)
   const pixels = await displayedPixels(mounted.canvas)
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
   const { r, g, b } = theme.background
   for (let index = 0; index < pixels.length; index += 4) {
     if (pixels[index] !== r || pixels[index + 1] !== g || pixels[index + 2] !== b) return true
@@ -77,7 +77,7 @@ async function webglScreenshotsShowInk(): Promise<boolean> {
 }
 
 afterEach(() => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
   vi.restoreAllMocks()
 })
 

@@ -2,8 +2,15 @@ import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.j
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { DomTerminalRenderer, Terminal } from '../../index.js'
-import type { GhosttyWebGpuTerminalOptions, LinkProvider, ProvidedLink } from '../../index.js'
-import type { Extension, ExtensionInput, ExtensionScope, TerminalInputEvent } from '../../index.js'
+import type {
+  GhosttyWebGpuTerminalOptions,
+  LinkProvider,
+  ProvidedLink,
+  Extension,
+  ExtensionInput,
+  ExtensionScope,
+  TerminalInputEvent,
+} from '../../index.js'
 import { Terminal as WorkerTerminal } from '../../worker/index.js'
 import { ExtensionManager } from '../../extensions/manager.js'
 import { saveScreenshot } from '../../tests/artifacts.js'

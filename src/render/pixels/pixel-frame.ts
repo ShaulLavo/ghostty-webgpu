@@ -96,7 +96,8 @@ export class PixelFrame {
   present(): void {
     if (this.dirty.size === 0) return
     const image = this.getImage()
-    const rows = [...this.dirty].sort((left, right) => left - right)
+    const rows = Array.from(this.dirty)
+    rows.sort((left, right) => left - right)
     let first = rows[0]!
     let last = first
     for (const row of rows.slice(1)) {

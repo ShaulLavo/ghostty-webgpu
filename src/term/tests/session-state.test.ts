@@ -8,7 +8,7 @@ const decoder = new TextDecoder()
 const sessions: TerminalSession[] = []
 
 afterEach(() => {
-  for (const session of sessions.splice(0).reverse()) session.dispose()
+  for (const session of sessions.splice(0).toReversed()) session.dispose()
 })
 
 async function createSession(options: TerminalSessionOptions = {}): Promise<TerminalSession> {

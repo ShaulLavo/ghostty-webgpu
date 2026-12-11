@@ -15,7 +15,7 @@ beforeAll(async () => {
 })
 
 afterEach(() => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
 })
 
 async function face(family: string, url: string): Promise<FontFace> {

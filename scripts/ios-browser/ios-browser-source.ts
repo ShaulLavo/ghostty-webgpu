@@ -209,7 +209,7 @@ export async function nativePinnedImports(
     // Setup files run before every stage wherever they live, so they are pinned by path.
     return Array.from(reached)
       .filter((file) => setup.includes(file) || isTestOwned(file))
-      .sort()
+      .toSorted()
   } finally {
     await Promise.resolve(server?.close()).finally(() =>
       rm(cacheDir, { force: true, recursive: true }),

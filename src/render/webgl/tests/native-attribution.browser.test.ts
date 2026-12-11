@@ -12,7 +12,7 @@ import { saveScreenshot } from '../../../tests/artifacts.js'
 const disposables: (() => void)[] = []
 
 afterEach(() => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
 })
 
 async function fixture(tracing?: ComparisonTracing) {

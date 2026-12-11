@@ -14,7 +14,7 @@ it('preserves the Ghostty constraints across the full Unicode range', () => {
     if (min === -1) min = cp
     max = cp
     count++
-    const fields = Object.entries(constraint).sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
+    const fields = Object.entries(constraint).toSorted(([a], [b]) => (a < b ? -1 : Number(a > b)))
     const entry = JSON.stringify([cp, fields], (_key, value: unknown) =>
       Object.is(value, -0) ? '-0' : value,
     )

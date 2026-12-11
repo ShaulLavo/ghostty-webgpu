@@ -126,7 +126,7 @@ test('even repetitions remain at least four and selected native/counterpart orde
         selected
           .filter((entry) => entry.frameBuilder)
           .map((entry) => entry.variant)
-          .sort(),
+          .toSorted(),
         ['ghostty-webgl', 'ghostty-webgpu'],
       )
       for (const [native, [counterpart]] of Object.entries(counterparts)) {

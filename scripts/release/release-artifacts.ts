@@ -158,8 +158,8 @@ async function artifactIdentity(
 
 async function artifactIdentities(root: string, artifacts: string) {
   const entries = await releasePackages(root)
-  const filenames = (await readdir(artifacts)).filter((name) => name.endsWith('.tgz')).sort()
-  const expected = entries.map((entry) => entry.filename).sort()
+  const filenames = (await readdir(artifacts)).filter((name) => name.endsWith('.tgz')).toSorted()
+  const expected = entries.map((entry) => entry.filename).toSorted()
   if (JSON.stringify(filenames) !== JSON.stringify(expected)) {
     throw new ReleaseError('Release tarball set differs from the source package inventory')
   }

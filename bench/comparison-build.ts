@@ -18,7 +18,7 @@ export function framedInputHash(chunks: readonly Uint8Array[]): string {
 export async function sourceInventory(root: string, paths: readonly string[]) {
   const files: Record<string, string> = {}
   const digest = createHash('sha256')
-  for (const path of [...new Set(paths)].sort()) {
+  for (const path of [...new Set(paths)].toSorted()) {
     const bytes = await readFile(join(root, path))
     files[path] = sha256(bytes)
     digest.update(path).update('\0').update(bytes).update('\0')

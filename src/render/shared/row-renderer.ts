@@ -360,7 +360,9 @@ export class RowTerminalRenderer {
     for (const row of this.readRows({ rows: missing })) {
       if (missing.has(row.y)) rows.set(row.y, row)
     }
-    return [...rows.values()].sort((left, right) => left.y - right.y)
+    const sorted = Array.from(rows.values())
+    sorted.sort((left, right) => left.y - right.y)
+    return sorted
   }
 
   private synchronizeCursorBlink(): void {

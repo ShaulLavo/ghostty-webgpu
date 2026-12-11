@@ -8,6 +8,7 @@
     },
     "lib": ["ES2023", "DOM"],
     "allowImportingTsExtensions": true,
+    "noEmit": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "moduleDetection": "force",

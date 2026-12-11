@@ -24,7 +24,7 @@ beforeAll(async () => {
       expect(
         WebAssembly.Module.exports(module)
           .map((entry) => `${entry.name}:${entry.kind}`)
-          .sort(),
+          .toSorted(),
       ).toEqual(
         [
           'memory:memory',
@@ -34,7 +34,7 @@ beforeAll(async () => {
           'compose_fill:function',
           'compose_stamp:function',
           'compose_move:function',
-        ].sort(),
+        ].toSorted(),
       )
       arms.push(new ComposeKernel(instance.exports as unknown as ComposeExports))
     }

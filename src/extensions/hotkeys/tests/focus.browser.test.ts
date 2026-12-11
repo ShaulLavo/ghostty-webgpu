@@ -24,7 +24,7 @@ beforeAll(async () => {
   document.fonts.add(await new FontFace('Terminal205', `url(${JSON.stringify(fontUrl)})`).load())
 })
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
   vi.restoreAllMocks()
   restoreRendererNavigator()
 })

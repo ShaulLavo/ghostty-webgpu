@@ -1357,7 +1357,7 @@ describe('WASM Unicode descriptors and native records', () => {
     const keys = [...builder.missingGlyphs]
     expect(keys).toHaveLength(180)
     expect(new Set(keys).size).toBe(180)
-    expect(keys.map((key) => builder!.glyphInput(key).text).sort()).toEqual(texts.sort())
+    expect(keys.map((key) => builder!.glyphInput(key).text).toSorted()).toEqual(texts.toSorted())
     const registered = fixtureGlyphs('grayscale')
     for (const key of keys.slice(0, 90))
       builder.registerGlyph(key, registered.resolveInput(builder.glyphInput(key)))

@@ -327,20 +327,20 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
     const last = first === anchor ? end : anchor
     this.source.update()
     const rows = this.source.readRows()
-    return rows
-      .flatMap((row) => {
-        if (row.y < first.y || row.y > last.y) return []
-        const start = row.y === first.y ? first.x : 0
-        const finish = row.y === last.y ? last.x : row.cells.length - 1
-        const left = rectangle ? Math.min(anchor.x, end.x) : start
-        const right = rectangle ? Math.max(anchor.x, end.x) : finish
-        return this.mapper
-          .getMap(row.cells)
-          .visualToLogical.slice(left, right + 1)
-          .map((x) => (row.cells[x]!.continuation ? Math.max(0, x - 1) : x))
-          .filter((x, index, columns) => columns.indexOf(x) === index)
-          .map((x) => ({ x, y: row.y }))
-      })
-      .sort(order)
+    const points = rows.flatMap((row) => {
+      if (row.y < first.y || row.y > last.y) return []
+      const start = row.y === first.y ? first.x : 0
+      const finish = row.y === last.y ? last.x : row.cells.length - 1
+      const left = rectangle ? Math.min(anchor.x, end.x) : start
+      const right = rectangle ? Math.max(anchor.x, end.x) : finish
+      return this.mapper
+        .getMap(row.cells)
+        .visualToLogical.slice(left, right + 1)
+        .map((x) => (row.cells[x]!.continuation ? Math.max(0, x - 1) : x))
+        .filter((x, index, columns) => columns.indexOf(x) === index)
+        .map((x) => ({ x, y: row.y }))
+    })
+    points.sort(order)
+    return points
   }
 }

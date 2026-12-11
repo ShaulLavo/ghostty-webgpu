@@ -5,7 +5,7 @@ import type {
   TerminalInputEvent,
   TerminalMeasuredText,
 } from 'ghostty-webgpu'
-import { History } from './history.js'
+import type { History } from './history.js'
 import { keyCommand, type EditCommand, type KeyStroke } from './keymap.js'
 import {
   ReadSession,

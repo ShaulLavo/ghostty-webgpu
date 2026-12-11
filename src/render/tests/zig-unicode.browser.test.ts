@@ -1,5 +1,5 @@
 import { readSfntFontMetrics } from '../../term/font-metrics.js'
-import type { TerminalFontMetrics } from '../../term/types.js'
+import type { TerminalFontMetrics, TerminalFittedFont } from '../../term/types.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -12,7 +12,6 @@ import {
   zigUnicodeFixtures,
 } from '../../core/tests/zig-frame-fixtures.js'
 import type { RenderRow, RgbColor } from '../../core/types.js'
-import type { TerminalFittedFont } from '../../term/types.js'
 import { ZigFrameBuilder } from '../../core/zig-frame.js'
 import { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import { glyphConstraint, isEmojiPresentationText } from '../shared/atlas/glyph-constraints.js'
@@ -59,7 +58,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
   for (const check of resourceChecks.splice(0)) check()
   await Promise.all(devices.splice(0).map((device) => device.queue.onSubmittedWorkDone()))
   vi.restoreAllMocks()

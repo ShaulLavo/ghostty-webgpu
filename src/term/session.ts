@@ -26,7 +26,7 @@ import {
 } from '../core/input.js'
 import type { MouseEncoderState, NormalizedKeyEvent, NormalizedMouseEvent } from '../core/input.js'
 import { measurePrintingText, printingText } from '../core/measurement.js'
-import { GhosttyRenderState } from '../core/render-state.js'
+import type { GhosttyRenderState } from '../core/render-state.js'
 import { GhosttyRuntime } from '../core/runtime.js'
 import {
   GhosttySelectionGesture,
@@ -35,7 +35,7 @@ import {
   type SelectionGestureUpdate,
   type SelectionPoint,
 } from '../core/selection.js'
-import { GhosttyTerminal } from '../core/terminal.js'
+import type { GhosttyTerminal } from '../core/terminal.js'
 import type {
   CustomOscObservation,
   ClipboardWrite,

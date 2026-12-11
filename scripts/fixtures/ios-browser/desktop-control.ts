@@ -198,7 +198,7 @@ try {
   await context.start(['scripts/fixtures/ios-browser/lifecycle.browser.test.ts'])
   if (mode === 'clean') await checkLocalSink()
   assert.equal(ended, true)
-  assert.deepEqual(emissions.map((item) => item.kind).sort(), ['orchestrator', 'tester'])
+  assert.deepEqual(emissions.map((item) => item.kind).toSorted(), ['orchestrator', 'tester'])
   const names = events.map((item) => item.event)
   assert(names.indexOf('startup-wait') < names.indexOf('dedicated-initial-viewport'))
   assert(names.indexOf('dedicated-initial-viewport') < names.indexOf('collected'))

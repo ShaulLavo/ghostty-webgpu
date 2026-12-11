@@ -566,7 +566,7 @@ describe('packaged worker link authority transport', () => {
     const payload = initialize.mock.calls
       .map(([message]) => message as WorkerInitialize)
       .find((message) => message.type === 'initialize')!
-    expect(Object.keys(payload).sort()).toEqual([
+    expect(Object.keys(payload).toSorted()).toEqual([
       'appearance',
       'assets',
       'backend',

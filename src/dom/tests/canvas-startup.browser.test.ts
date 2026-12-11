@@ -10,7 +10,7 @@ const holdOutput = '\x1b[?2026h'
 const releaseOutput = '\x1b[?2026l'
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
   vi.restoreAllMocks()
 })
 

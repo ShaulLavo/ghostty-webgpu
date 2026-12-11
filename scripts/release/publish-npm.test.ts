@@ -434,7 +434,7 @@ test('packs all four release packages from an isolated stage when a sibling pack
     packed[filename] = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
       .trim()
       .split('\n')
-      .sort()
+      .toSorted()
     if (filename === 'ghostty-webgpu-shaders.tgz') {
       const manifest = JSON.parse(
         execFileSync('tar', ['-xOzf', tarball, 'package/package.json'], { encoding: 'utf8' }),

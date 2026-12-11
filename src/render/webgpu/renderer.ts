@@ -30,7 +30,7 @@ import type { GlyphAtlas } from '../shared/atlas/atlas.js'
 import type { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import type { SharedAtlasSync, SharedGlyphAtlas } from './shared-atlas.js'
 import { acquireSharedAtlas, releaseSharedAtlas } from './atlas-registry.js'
-import { AtlasGpuTextures } from './gpu-textures.js'
+import type { AtlasGpuTextures } from './gpu-textures.js'
 import { renderCursorState, type InactiveCursorStyle, ligatureCursor } from '../shared/cursor.js'
 import {
   browserRenderClock,

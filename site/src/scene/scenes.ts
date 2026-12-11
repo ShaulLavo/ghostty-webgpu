@@ -1,5 +1,4 @@
-import { load, names, type PieceName } from 'ascii.rest'
-import type { Piece } from 'ascii.rest'
+import { load, names, type PieceName, type Piece } from 'ascii.rest'
 import { sceneTheme, type SceneTheme } from './theme'
 
 // How much of a cell each of a scene's dots inks, as ascii.rest weighs them.

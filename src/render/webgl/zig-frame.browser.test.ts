@@ -30,7 +30,7 @@ const paintObservers = new Map<
 >()
 
 afterEach(() => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
   paintObservers.clear()
   vi.restoreAllMocks()
 })

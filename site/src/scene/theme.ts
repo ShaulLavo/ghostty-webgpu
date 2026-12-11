@@ -37,7 +37,7 @@ const linear = (channel: number) => {
 const luminance = ({ r, g, b }: Rgb) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
 
 const contrast = (a: Rgb, b: Rgb) => {
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  const [light, dark] = [luminance(a), luminance(b)].toSorted((x, y) => y - x)
   return (light! + 0.05) / (dark! + 0.05)
 }
 
@@ -87,7 +87,7 @@ export function sceneTheme(
   const presence = (index: number) =>
     chroma(colors[index]!) * Math.min(1, luminance(colors[index]!) * 4) * Math.sqrt(ink[index] ?? 0)
   const ranked = Array.from(colors.keys())
-    .sort((a, b) => presence(b) - presence(a))
+    .toSorted((a, b) => presence(b) - presence(a))
     .map((index) => colors[index]!)
   const accent = readable(ranked[0]!, ground, 6.2)
   const second = readable(

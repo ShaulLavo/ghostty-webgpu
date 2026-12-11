@@ -7,7 +7,7 @@ import { WorkerTerminalExecution } from '../../../dist/worker/execution.js'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
 it.each(['cancel', 'dispose', 'new press'] as const)(

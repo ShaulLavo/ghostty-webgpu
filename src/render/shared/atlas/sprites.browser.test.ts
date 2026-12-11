@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import type { TerminalFittedFont } from '../../../term/types.js'
+import type { TerminalFittedFont, TerminalFontMetrics } from '../../../term/types.js'
 import { withComparisonSheet } from '../../tests/comparison-sheet.js'
 import { CanvasGlyphRasterizer } from './canvas-rasterizer.js'
 import { readSfntFontMetrics } from '../../../term/font-metrics.js'
-import type { TerminalFontMetrics } from '../../../term/types.js'
 import { spriteCodepoint, spriteThickness } from './sprites.js'
 import { decodePngFixture } from '../../tests/fixture-png.js'
 

@@ -229,7 +229,7 @@ test('all 36 raster CSS-scale saved paths and the device-scale temporary oracle 
     assert.deepEqual(await Promise.all(directories.map((path) => readdir(path))), before)
     await assert.rejects(access(temporary), { code: 'ENOENT' })
   } finally {
-    for (const path of created.reverse()) await rmdir(path)
+    for (const path of created.toReversed()) await rmdir(path)
   }
 })
 

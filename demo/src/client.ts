@@ -261,10 +261,10 @@ function tracingSchedulerClock(): RenderSchedulerClock {
 function availableAdapterInfoKeys(info: GPUAdapterInfo): readonly string[] {
   const keys = new Set(standardAdapterInfoKeys.concat(Object.keys(info)))
   const prototype = Object.getPrototypeOf(info) as object | null
-  if (!prototype) return [...keys].sort()
+  if (!prototype) return [...keys].toSorted()
   for (const key of Object.getOwnPropertyNames(prototype)) keys.add(key)
   keys.delete('constructor')
-  return [...keys].sort()
+  return [...keys].toSorted()
 }
 
 function adapterInfoValue(info: GPUAdapterInfo, key: string): AdapterInfoValue | undefined {

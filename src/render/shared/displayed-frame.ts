@@ -1,13 +1,13 @@
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import {
-  attachCanvasImage,
-  captureDisplayedRows,
-  displayedRows,
-  capturedSubmission,
-  captureSubmission,
+  type attachCanvasImage,
+  type captureDisplayedRows,
+  type displayedRows,
+  type capturedSubmission,
+  type captureSubmission,
+  type retainDisplayedFrame,
   type DisplayedRows,
   observeDisplayedFrame,
-  retainDisplayedFrame,
 } from '../../core/frame-observers.js'
 export {
   attachCanvasImage,

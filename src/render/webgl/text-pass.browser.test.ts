@@ -18,7 +18,7 @@ const cellSize = 16
 const disposables: (() => void)[] = []
 
 afterEach(() => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) dispose()
   vi.restoreAllMocks()
 })
 

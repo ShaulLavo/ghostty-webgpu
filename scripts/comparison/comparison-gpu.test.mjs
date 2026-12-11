@@ -692,8 +692,8 @@ for (const driverQuery of ['--query-gpu=', '--query-compute-apps=']) {
       assert.equal(error.evidence.samplingError.code, 9)
       assert.equal(error.evidence.samplingError.commands.length, 2)
       assert.deepEqual(
-        error.evidence.samplingError.failures.map(({ code }) => code).sort(),
-        [9, 'ETIMEDOUT'].sort(),
+        error.evidence.samplingError.failures.map(({ code }) => code).toSorted(),
+        [9, 'ETIMEDOUT'].toSorted(),
       )
       return true
     })

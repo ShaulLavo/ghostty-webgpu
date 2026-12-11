@@ -45,7 +45,7 @@ beforeAll(async () => {
   webglSkipReason = await webglScreenshotSkipReason()
 })
 afterEach(() => {
-  for (const dispose of cleanups.splice(0).reverse()) dispose()
+  for (const dispose of cleanups.splice(0).toReversed()) dispose()
   vi.restoreAllMocks()
 })
 afterAll(async () => {

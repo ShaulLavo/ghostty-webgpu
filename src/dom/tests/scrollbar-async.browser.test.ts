@@ -5,7 +5,7 @@ import { createTerminalScrollbar } from '../scrollbar.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
 })
 
 it('keeps scroll event ownership synchronous and observes a delayed transport failure', async () => {

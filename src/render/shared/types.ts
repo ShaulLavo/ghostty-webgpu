@@ -1,4 +1,4 @@
-import { captureRenderAcknowledgement } from './displayed-frame.js'
+import type { captureRenderAcknowledgement } from './displayed-frame.js'
 import type { ZigFrameBuilder } from '../../core/zig-frame.js'
 import type { GhosttyRenderState } from '../../core/render-state.js'
 import type {

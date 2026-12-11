@@ -7,7 +7,7 @@ import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 
 const cleanups: Array<() => unknown> = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 const family = 'ClearConformanceTest'
 const decoder = new TextDecoder()
