@@ -160,7 +160,7 @@ const rendererFactory: GhosttyWebGpuRendererFactory = WebGpuTerminalRenderer.cre
 void Terminal.create({ rendererFactory })
 
 function attachHostedHotkeys(terminal: Awaited<ReturnType<typeof Terminal.create>>, root: Document) {
-  const platform = 'linux'
+  const platform = NodePlatform.linux
   const dispatcher = createBrowserDispatcher<{ 'workspace.toggle': void }>({ root, platform })
   const parent = dispatcher.createNode({ context: 'Workspace' })
   return attachTerminalHotkeys(terminal, { mode: 'hosted', dispatcher: dispatcher.asHosted(), parent, platform })
@@ -351,6 +351,7 @@ async function verifyRootIsolation(root: string, packageRoot: string): Promise<v
 import * as Native from 'ghostty-webgpu'
 import * as Core from 'ghostty-webgpu/core'
 import * as Hotkeys from 'ghostty-webgpu/hotkeys'
+import { NodePlatform } from '../platform.ts'
 if (typeof Hotkeys.attachTerminalHotkeys !== 'function' || !Hotkeys.ghosttyKeymap.mac.length) throw new Error('hotkeys subpath is unavailable')
 if ('attachTerminalHotkeys' in Native || 'ghosttyKeymap' in Native || 'terminalShellKeysPack' in Native) throw new Error('main entry exports a keymap add-on')
 const { Terminal } = Native

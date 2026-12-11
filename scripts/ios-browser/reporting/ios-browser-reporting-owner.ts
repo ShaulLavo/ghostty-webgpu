@@ -1,5 +1,6 @@
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
 import type { FrameworkResult } from '@waffle-os/runtime/testing/page-runner/framework'
+import { ConfirmationStatus } from '../ios-browser-framework.ts'
 
 const monotonicNow = performance.now.bind(performance)
 const schedule = setTimeout
@@ -142,12 +143,14 @@ export class ReportingNodeOwner {
       await this.remaining(closing, result.cleanupDeadlineAt)
       const resources = this.observations()
       const sdkUnconfirmed = Object.entries(result.cleanup)
-        .filter(([, step]) => typeof step === 'object' && step.status === 'unconfirmed')
+        .filter(
+          ([, step]) => typeof step === 'object' && step.status === ConfirmationStatus.unconfirmed,
+        )
         .map(([name]) => name)
       const confirmed =
         sdkUnconfirmed.length === 0 && resources.every((item) => item.settlement === 'fulfilled')
       return Object.freeze({
-        status: confirmed ? 'confirmed' : 'unconfirmed',
+        status: confirmed ? ConfirmationStatus.confirmed : ConfirmationStatus.unconfirmed,
         exit: confirmed ? result.exit : 2,
         cleanupDeadlineAt: result.cleanupDeadlineAt,
         observedAt: this.now(),

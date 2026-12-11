@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
+import { TerminalLibrary } from '../../bench/terminal-library.ts'
 
 const packages = [
   { directory: '.', name: 'ghostty-webgpu' },
@@ -204,7 +205,7 @@ export async function validateReleaseArtifacts(options: {
     }
   }
   if (tag === undefined) return
-  const terminal = identities.find((entry) => entry.name === 'ghostty-webgpu')
+  const terminal = identities.find((entry) => entry.name === TerminalLibrary.ghosttyWebgpu)
   if (!terminal) throw new ReleaseError('Terminal release identity is missing')
   const prefix = `v${terminal.version}-`
   const suffix = tag.slice(prefix.length)

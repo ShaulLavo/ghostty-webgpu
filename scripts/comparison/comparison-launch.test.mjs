@@ -8,6 +8,7 @@ import {
   measurementPhases,
   selectedPhases,
 } from './comparison-options.mjs'
+import { runnerConstants } from './comparison-runner-prelude.mjs'
 
 const source = await readFile(new URL('./comparison-runner.mjs', import.meta.url), 'utf8')
 const start = source.indexOf('const args = process.argv.slice(2)')
@@ -21,7 +22,7 @@ const configure = new Function(
   'selectedPhases',
   'hardwareLaunch',
   'browserExecutable',
-  `${source.slice(start, end)}\nreturn { smoke, tracing, phases, launch, headless }`,
+  `${runnerConstants}\n${source.slice(start, end)}\nreturn { smoke, tracing, phases, launch, headless }`,
 )
 
 function options(host, args) {
@@ -53,7 +54,7 @@ test('ordinary Linux --headed preserves hardware launch flags and measurement mo
 })
 
 test('headed Chromium launch retains the ordinary hardware GPU requirement', async () => {
-  const optionsStart = source.indexOf("let browserChannel = 'chromium'")
+  const optionsStart = source.indexOf('let browserChannel = BrowserName.chromium')
   const optionsEnd = source.indexOf('\nlet browser', optionsStart)
   const launchStart = source.indexOf('  browser = await chromium.launch(browserLaunchOptions)')
   const launchEnd = source.indexOf('\n  artifact.environment =', launchStart)
@@ -71,7 +72,8 @@ test('headed Chromium launch retains the ordinary hardware GPU requirement', asy
     'launchEnv',
     'smoke',
     'assert',
-    `let browser, browserSession; const artifact = {}; const executablePath = undefined;
+    `${runnerConstants}
+let browser, browserSession; const artifact = {}; const executablePath = undefined;
 ${source.slice(optionsStart, optionsEnd)}
 ${source.slice(rendererStart, rendererEnd)}
 ${source.slice(launchStart, launchEnd)}

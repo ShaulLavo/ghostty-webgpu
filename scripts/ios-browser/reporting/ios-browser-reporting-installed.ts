@@ -12,19 +12,28 @@ import { attachedGhosttyProvider, ghosttyFrameworkPlugin } from '../ios-browser.
 import { reportingSyntheticNames, reportingFullName } from '../../ios-browser-reporting-manifest.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { runFrameworkNode, joinFrameworkExecution } from '../ios-browser-node.ts'
-import { realmAsset } from './ios-browser-reporting-controller.ts'
+import {
+  assertGateBarrier,
+  realmAsset,
+  ReportingGate,
+  ReportingMode,
+} from './ios-browser-reporting-controller.ts'
+import { FrameworkStatus } from '../ios-browser-framework.ts'
 
-type Mode = 'matrix' | 'errors' | 'flush' | 'capacity' | 'malformed'
+type Mode = ReportingMode
 function modeFromArguments(): Mode {
-  if (process.argv.includes('--malformed')) return 'malformed'
-  if (process.argv.includes('--capacity')) return 'capacity'
-  if (process.argv.includes('--errors')) return 'errors'
-  if (process.argv.includes('--flush')) return 'flush'
-  return 'matrix'
+  if (process.argv.includes('--malformed')) return ReportingMode.malformed
+  if (process.argv.includes('--capacity')) return ReportingMode.capacity
+  if (process.argv.includes('--errors')) return ReportingMode.errors
+  if (process.argv.includes('--flush')) return ReportingMode.flush
+  return ReportingMode.matrix
 }
 const mode = modeFromArguments()
-const errorsMode = mode === 'errors' || mode === 'capacity' || mode === 'malformed'
-const flushMode = mode === 'flush'
+const errorsMode =
+  mode === ReportingMode.errors ||
+  mode === ReportingMode.capacity ||
+  mode === ReportingMode.malformed
+const flushMode = mode === ReportingMode.flush
 const errorNames = [
   'reporting refusal remains infrastructure only',
   'official update and both error paths survive reporting refusal',
@@ -35,13 +44,13 @@ const fixtures = {
     file: 'scripts/ios-browser-reporting.synthetic.browser.test.ts',
     names: reportingSyntheticNames.map(reportingFullName),
     gates: [
-      'collected',
-      'suite-start',
-      'task-started',
-      'case-settled',
-      'execution-flushed',
-      'tester-cleanup-settled',
-      'cleanup-response-received',
+      ReportingGate.collected,
+      ReportingGate.suiteStart,
+      ReportingGate.taskStarted,
+      ReportingGate.caseSettled,
+      ReportingGate.executionFlushed,
+      ReportingGate.testerCleanupSettled,
+      ReportingGate.cleanupResponseReceived,
     ],
   },
   errors: {
@@ -62,7 +71,7 @@ const fixtures = {
   flush: {
     file: 'scripts/ios-browser-reporting-flush.synthetic.browser.test.ts',
     names: ['real throttling and final flush retain separate RPC and ACK owners'],
-    gates: ['task-update', 'execution-flushed'],
+    gates: [ReportingGate.taskUpdate, ReportingGate.executionFlushed],
   },
 }
 const selected = fixtures[mode]
@@ -177,21 +186,22 @@ async function routeReport(route: Route): Promise<void> {
   const response = await route.fetch()
   trace.push({ report: body, status: response.status() })
   const event = object(body) && object(body.event) ? body.event : undefined
-  if (event?.kind === 'collected' && Array.isArray(event.tasks)) reportTasks = event.tasks
+  if (event?.kind === ReportingGate.collected && Array.isArray(event.tasks))
+    reportTasks = event.tasks
   let kind = event?.kind
-  if (kind === 'task-started' && !flushMode) {
+  if (kind === ReportingGate.taskStarted && !flushMode) {
     const task = reportTasks.find((task) => object(task) && task.id === event?.id)
-    if (object(task) && task.type !== 'test') kind = 'suite-start'
+    if (object(task) && task.type !== 'test') kind = ReportingGate.suiteStart
   }
-  const flush = flushMode && kind === 'task-update' ? (await state())?.flush : undefined
-  const canHold = !flushMode || kind !== 'task-update' || flush?.rpcHeld === true
+  const flush = flushMode && kind === ReportingGate.taskUpdate ? (await state())?.flush : undefined
+  const canHold = !flushMode || kind !== ReportingGate.taskUpdate || flush?.rpcHeld === true
   if (typeof kind === 'string' && held.has(kind) && canHold) {
     const gate = held.get(kind)
     held.delete(kind)
     reached.get(kind)?.resolve()
     await gate?.promise
   }
-  if (mode === 'malformed' && event?.kind === 'task-update') {
+  if (mode === ReportingMode.malformed && event?.kind === ReportingGate.taskUpdate) {
     await route.fulfill({ response, body: JSON.stringify({ ackedThrough: -1 }) })
     return
   }
@@ -218,12 +228,7 @@ async function gates(): Promise<void> {
     trace.push({ held: kind, state: before })
     assert(before)
     assert(Array.isArray(before.bodies))
-    if (kind === 'collected' || kind === 'suite-start' || kind === 'task-started')
-      assert.equal(before.bodies.length, 0)
-    if (kind === 'case-settled') assert.equal(before.bodies.length, 1)
-    if (kind === 'execution-flushed') assert(!before.messages.includes('response:execute'))
-    if (kind === 'tester-cleanup-settled') assert(!before.messages.includes('response:cleanup'))
-    if (kind === 'cleanup-response-received') assert(before.messages.includes('response:cleanup'))
+    assertGateBarrier(kind, before)
     await delay(60)
     assert.deepEqual(
       (await state())?.bodies,
@@ -242,19 +247,19 @@ async function waitForControl(check: () => Promise<boolean>): Promise<void> {
   throw new Error('Installed synthetic boundary not reached')
 }
 async function flushGates(): Promise<void> {
-  await reached.get('task-update')?.promise
+  await reached.get(ReportingGate.taskUpdate)?.promise
   await waitForControl(async () => (await state())?.flush?.bodyFinished === true)
   const heldState = await state()
   trace.push({ independentHolds: heldState })
   assert.equal(heldState?.flush?.rpcReleased, false)
-  releases.get('task-update')?.resolve()
+  releases.get(ReportingGate.taskUpdate)?.resolve()
   await waitForControl(async () =>
     trace.some(
       (item) =>
         object(item) &&
         object(item.report) &&
         object(item.report.event) &&
-        item.report.event.kind === 'case-settled',
+        item.report.event.kind === ReportingGate.caseSettled,
     ),
   )
   assert(
@@ -263,7 +268,7 @@ async function flushGates(): Promise<void> {
         object(item) &&
         object(item.report) &&
         object(item.report.event) &&
-        item.report.event.kind === 'execution-flushed',
+        item.report.event.kind === ReportingGate.executionFlushed,
     ),
   )
   assert(!(await state())?.messages.includes('response:execute'))
@@ -274,9 +279,9 @@ async function flushGates(): Promise<void> {
     if (typeof release !== 'function') throw new Error('Missing original RPC release')
     release()
   })
-  await reached.get('execution-flushed')?.promise
+  await reached.get(ReportingGate.executionFlushed)?.promise
   trace.push({ afterOriginalFlush: await state() })
-  releases.get('execution-flushed')?.resolve()
+  releases.get(ReportingGate.executionFlushed)?.resolve()
 }
 
 function ownedPlugin(): Plugin {
@@ -416,7 +421,7 @@ await runFrameworkNode(async () => {
       trace.push({ errorPathState: actual })
       assert.equal(
         result.framework?.status,
-        'passed',
+        FrameworkStatus.passed,
         'Reporting refusal must not change ordinary task outcomes',
       )
       assert(actual && Array.isArray(actual.errorTrace))
@@ -438,7 +443,11 @@ await runFrameworkNode(async () => {
     if (routeFailure) throw routeFailure.reason
     assert.equal(result.exit, 4)
     assert.deepEqual(result.failures, [])
-    assert.equal(result.framework?.status, 'passed', 'Synthetic case failures must remain visible')
+    assert.equal(
+      result.framework?.status,
+      FrameworkStatus.passed,
+      'Synthetic case failures must remain visible',
+    )
     assert.equal(
       reportTasks.filter((task) => object(task) && task.type === 'test').length,
       names.length,

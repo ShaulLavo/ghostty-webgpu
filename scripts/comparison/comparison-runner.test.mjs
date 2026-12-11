@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { measurementCases } from './comparison-options.mjs'
 import { summaries } from './comparison-report.mjs'
+import { runnerConstants } from './comparison-runner-prelude.mjs'
 
 const source = await readFile(new URL('./comparison-runner.mjs', import.meta.url), 'utf8')
 const start = source.indexOf('async function measureBody(')
@@ -25,7 +26,8 @@ const createMeasureBody = new Function(
   'accessibility',
   'platform',
   'bindings',
-  `const { assert, memory, qualifyDisplay, selectedOutputFixture, outputFrames,
+  `${runnerConstants}
+  const { assert, memory, qualifyDisplay, selectedOutputFixture, outputFrames,
     qualifiedWindow, measureCpu, manifest, cpuOptions } = bindings ?? {};
    return ${source.slice(start, end)}`,
 )
@@ -226,7 +228,7 @@ for (const name of ['rolling-logs', 'rolling-slow'])
     const artifactEnd = source.indexOf('\nconst artifactPath', artifactStart)
     const artifact = new Function(
       'context',
-      `
+      `${runnerConstants}
     const {randomUUID, manifest, smoke, tracing, repetitions, latencySamples, outputFrames,
       selectedOutputFixture, tickSeconds, cpuTickSource, counts, variantIds, phases, writePaths,
       fixtures, s, tracePhases, traceFrames, accessibility, measurementCases,
@@ -279,7 +281,7 @@ for (const name of ['rolling-logs', 'rolling-slow'])
     const run = {}
     const execute = new Function(
       'context',
-      `
+      `${runnerConstants}
     const {phases, run, page, selectedOutputFixture, qualifiedWindow, measureCpu,
       browserSession, cpuOptions, outputFrames, manifest} = context;
     return (async () => { ${source.slice(blockStart, blockEnd)} })();

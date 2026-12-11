@@ -4,6 +4,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { parseHostSummary } from './ios-browser-result.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 import { isNativeStage, type NativeStage } from './ios-browser-options.ts'
+import { FrameworkStatus, FrameworkTraceKind, HostExit } from './ios-browser-framework.ts'
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -42,7 +43,7 @@ function finalDocument(value: unknown): value is Record<string, unknown> {
     record(value) &&
     typeof value.doc === 'string' &&
     value.doc.length > 0 &&
-    (value.kind === 'orchestrator' || value.kind === 'tester') &&
+    (value.kind === FrameworkTraceKind.orchestrator || value.kind === FrameworkTraceKind.tester) &&
     typeof value.ackedThrough === 'number' &&
     Number.isSafeInteger(value.ackedThrough) &&
     value.ackedThrough >= 0 &&
@@ -57,9 +58,9 @@ function finalDocument(value: unknown): value is Record<string, unknown> {
 export function verifyNativeStage(stage: NativeStage, result: unknown, receipt: unknown): void {
   const summary = parseHostSummary(result)
   if (
-    summary.exit !== 4 ||
+    summary.exit !== HostExit.selectedFileComplete ||
     !summary.fileComplete ||
-    summary.framework !== 'passed' ||
+    summary.framework !== FrameworkStatus.passed ||
     !summary.cleanupConfirmed
   )
     throw new Error('Selected file did not complete with sound partial exit 4')

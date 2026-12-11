@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { NodePlatform, TerminalLibrary } from './comparison-constants.mjs'
 
 export function positiveInteger(args, flag, fallback) {
   const index = args.indexOf(flag)
@@ -44,9 +45,9 @@ export function selection(args, flag, fallback, allowed) {
 }
 
 export function hardwareLaunch(host, smoke, headed = false) {
-  const headless = host === 'linux' ? !headed : smoke && !headed
+  const headless = host === NodePlatform.linux ? !headed : smoke && !headed
   const arguments_ =
-    host === 'linux' && !smoke
+    host === NodePlatform.linux && !smoke
       ? ['--enable-features=Vulkan', '--use-angle=vulkan', '--ignore-gpu-blocklist']
       : []
   return { headless, arguments: arguments_ }
@@ -106,7 +107,8 @@ export function measurementCases(variants, paths, counts, repetition) {
     return repetition % 2 ? rotated.toReversed() : rotated
   }
   const treatments = ordered(variants).flatMap((variant) => {
-    if (variant !== 'ghostty-webgpu' && variant !== 'ghostty-webgl') return [{ variant }]
+    if (variant !== TerminalLibrary.ghosttyWebgpu && variant !== 'ghostty-webgl')
+      return [{ variant }]
     return [{ variant, frameBuilder: 'zig' }]
   })
   return (repetition % 2 ? paths.toReversed() : paths).flatMap((path) =>

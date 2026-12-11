@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { analysisArguments, positiveInteger } from './comparison-options.mjs'
 import { writeComparisonArtifact } from './comparison-artifact.mjs'
+import { runnerConstants } from './comparison-runner-prelude.mjs'
 
 test('sample overrides require finite positive integers and a value', () => {
   for (const value of [undefined, '--output', 'NaN', 'Infinity', '1.5', '0', '-1']) {
@@ -279,7 +280,7 @@ for (const tracing of [false, true]) {
     }
     const initialize = new Function(
       ...Object.keys(context),
-      `${source.slice(start, end)}\n${source.slice(artifactStart, artifactEnd)}\nartifact.environment.gpu = gpuInfo;\n${source.slice(recordingStart, recordingEnd)}\nreturn artifact`,
+      `${runnerConstants}\n${source.slice(start, end)}\n${source.slice(artifactStart, artifactEnd)}\nartifact.environment.gpu = gpuInfo;\n${source.slice(recordingStart, recordingEnd)}\nreturn artifact`,
     )
     const artifact = initialize(...Object.values(context))
     const timeout = tracing ? 10000 : 2000
@@ -300,7 +301,7 @@ for (const tracing of [false, true]) {
       'artifactPath',
       'output',
       'artifact',
-      source.slice(finalStart + writerStart.length, finalEnd),
+      `${runnerConstants}\n${source.slice(finalStart + writerStart.length, finalEnd)}`,
     )
     const output = await mkdtemp(join(tmpdir(), 'ghostty-trace-timeout-'))
     try {

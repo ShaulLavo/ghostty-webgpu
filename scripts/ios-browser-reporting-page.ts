@@ -1,5 +1,6 @@
 import { getFrameworkTraceDocument } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { ReportingRecorder } from './ios-browser/reporting/ios-browser-reporting-data.ts'
+import { FrameworkTraceKind } from './ios-browser/ios-browser-framework.ts'
 
 const apply = Reflect.apply
 const ownDescriptor = Object.getOwnPropertyDescriptor
@@ -12,7 +13,8 @@ export function reportingArray<T>(): T[] {
 
 export function installReportingTrace(mode: string): void {
   const trace = getFrameworkTraceDocument()
-  if (!trace || trace.kind !== 'tester') throw new Error('Actual tester trace was not armed')
+  if (!trace || trace.kind !== FrameworkTraceKind.tester)
+    throw new Error('Actual tester trace was not armed')
   if (recorder) throw new Error('Actual tester fixture already bound')
   const recorded = new ReportingRecorder()
   recorder = recorded

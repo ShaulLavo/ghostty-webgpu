@@ -8,6 +8,7 @@ import {
 } from './ios-browser-options.ts'
 import { runNodeProcess } from './ios-browser-process.ts'
 import { launcherReceipt } from './ios-browser-result.ts'
+import { HostExit } from './ios-browser-framework.ts'
 
 export async function nativeLauncher(args: readonly string[]): Promise<number> {
   try {
@@ -36,7 +37,9 @@ export async function nativeLauncher(args: readonly string[]): Promise<number> {
     }
   } catch (error) {
     console.error(error)
-    return error instanceof NativePreconditionError ? 3 : 2
+    return error instanceof NativePreconditionError
+      ? HostExit.precondition
+      : HostExit.infrastructure
   }
 }
 

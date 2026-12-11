@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { chromium } from 'playwright'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
 const output = resolve(process.env.BENCH_OUTPUT ?? '.artifacts/upload-gaps.json')
 const bundle = await Bun.build({
@@ -16,9 +17,9 @@ const args = [
   '--disable-background-timer-throttling',
   '--disable-renderer-backgrounding',
 ]
-if (process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+if (process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
   args.push('--ozone-platform=wayland')
-const browser = await chromium.launch({ channel: 'chromium', headless: false, args })
+const browser = await chromium.launch({ channel: BrowserName.chromium, headless: false, args })
 try {
   const session = await browser.newBrowserCDPSession()
   const gpu = await session.send('SystemInfo.getInfo')

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { runnerConstants } from './comparison-runner-prelude.mjs'
 
 const runner = await readFile(new URL('./comparison-runner.mjs', import.meta.url), 'utf8')
 const start = runner.indexOf('async function qualifiedWindow(')
@@ -10,7 +11,7 @@ const createWindow = new Function(
   'refreshGpuOwnership',
   'gpuGate',
   's',
-  `${runner.slice(start, end)}; return qualifiedWindow`,
+  `${runnerConstants}\n${runner.slice(start, end)}; return qualifiedWindow`,
 )
 
 test('every measured output fixture keeps the existing measured GPU sampling cadence', async () => {

@@ -34,7 +34,26 @@ export function realmAsset(
   void readFile(path, 'utf8').then((script) => response.end(script), next)
 }
 
-export type ReportingMode = 'matrix' | 'flush' | 'errors' | 'capacity' | 'malformed'
+export const ReportingMode = {
+  matrix: 'matrix',
+  flush: 'flush',
+  errors: 'errors',
+  capacity: 'capacity',
+  malformed: 'malformed',
+} as const
+export type ReportingMode = (typeof ReportingMode)[keyof typeof ReportingMode]
+// Collector event kinds from the page-runner framework, plus the `suite-start` split of
+// `task-started` that the fixture gates on.
+export const ReportingGate = {
+  collected: 'collected',
+  suiteStart: 'suite-start',
+  taskStarted: 'task-started',
+  taskUpdate: 'task-update',
+  caseSettled: 'case-settled',
+  executionFlushed: 'execution-flushed',
+  testerCleanupSettled: 'tester-cleanup-settled',
+  cleanupResponseReceived: 'cleanup-response-received',
+} as const
 export type ReportingState = {
   bodies: unknown[]
   messages: string[]
@@ -50,13 +69,13 @@ type Gate = {
   readonly release: ReturnType<typeof Promise.withResolvers<void>>
 }
 const matrixGates = [
-  'collected',
-  'suite-start',
-  'task-started',
-  'case-settled',
-  'execution-flushed',
-  'tester-cleanup-settled',
-  'cleanup-response-received',
+  ReportingGate.collected,
+  ReportingGate.suiteStart,
+  ReportingGate.taskStarted,
+  ReportingGate.caseSettled,
+  ReportingGate.executionFlushed,
+  ReportingGate.testerCleanupSettled,
+  ReportingGate.cleanupResponseReceived,
 ]
 
 export class ReportingFixtureController {
@@ -93,20 +112,26 @@ export class ReportingFixtureController {
       throw new Error('Collector recorder exceeds 1,024 entries')
     this.observations.push(observation)
     const event = observation.event
-    if (event.kind === 'collected') this.tasks = event.tasks
+    if (event.kind === ReportingGate.collected) this.tasks = event.tasks
     let kind: string = event.kind
     if (
-      event.kind === 'task-started' &&
+      event.kind === ReportingGate.taskStarted &&
       this.tasks.find((task) => task.id === event.id)?.type !== 'test'
     )
-      kind = 'suite-start'
+      kind = ReportingGate.suiteStart
     const gate = this.gates.get(kind)
     if (gate && !this.consumed.has(kind) && !signal.aborted) await this.holdGate(gate, signal, kind)
-    return this.mode === 'malformed' && event.kind === 'task-update' ? 'malformed-ack' : 'unchanged'
+    return this.mode === ReportingMode.malformed && event.kind === ReportingGate.taskUpdate
+      ? 'malformed-ack'
+      : 'unchanged'
   }
 
   private async holdGate(gate: Gate, signal: AbortSignal, kind: string): Promise<void> {
-    if (this.mode === 'flush' && kind === 'task-update' && !(await this.state()).flush?.rpcHeld)
+    if (
+      this.mode === ReportingMode.flush &&
+      kind === ReportingGate.taskUpdate &&
+      !(await this.state()).flush?.rpcHeld
+    )
       return
     this.consumed.add(kind)
     const cancel = () => this.cancel()
@@ -138,11 +163,11 @@ export class ReportingFixtureController {
   }
 
   async run(): Promise<void> {
-    if (this.mode === 'flush') {
+    if (this.mode === ReportingMode.flush) {
       await this.flush()
       return
     }
-    if (this.mode !== 'matrix') return
+    if (this.mode !== ReportingMode.matrix) return
     const gates = Array.from(this.gates.entries())
     for (const [kind, gate] of gates) await this.compareGate(kind, gate)
   }
@@ -151,12 +176,7 @@ export class ReportingFixtureController {
     await gate.reached.promise
     const before = await this.state()
     this.reads.push({ gate: kind, state: before })
-    if (['collected', 'suite-start', 'task-started'].includes(kind))
-      assert.equal(before.bodies.length, 0)
-    if (kind === 'case-settled') assert.equal(before.bodies.length, 1)
-    if (kind === 'execution-flushed') assert(!before.messages.includes('response:execute'))
-    if (kind === 'tester-cleanup-settled') assert(!before.messages.includes('response:cleanup'))
-    if (kind === 'cleanup-response-received') assert(before.messages.includes('response:cleanup'))
+    assertGateBarrier(kind, before)
     await delay(60)
     const after = await this.state()
     this.reads.push({ gate: kind, state: after })
@@ -173,8 +193,8 @@ export class ReportingFixtureController {
   }
 
   private async flush(): Promise<void> {
-    const update = this.gates.get('task-update')
-    const flushed = this.gates.get('execution-flushed')
+    const update = this.gates.get(ReportingGate.taskUpdate)
+    const flushed = this.gates.get(ReportingGate.executionFlushed)
     assert(update && flushed && this.capture)
     await update.reached.promise
     await this.until(async () => (await this.state()).flush?.bodyFinished === true)
@@ -183,9 +203,9 @@ export class ReportingFixtureController {
     assert.equal(held.flush?.rpcReleased, false)
     update.release.resolve()
     await this.until(async () =>
-      this.observations.some((item) => item.event.kind === 'case-settled'),
+      this.observations.some((item) => item.event.kind === ReportingGate.caseSettled),
     )
-    assert(!this.observations.some((item) => item.event.kind === 'execution-flushed'))
+    assert(!this.observations.some((item) => item.event.kind === ReportingGate.executionFlushed))
     assert(!(await this.state()).messages.includes('response:execute'))
     await this.capture.releaseOriginalRpc()
     await flushed.reached.promise
@@ -236,7 +256,27 @@ function parseFlush(value: unknown): ReportingState['flush'] {
 }
 
 function gateNames(mode: ReportingMode): string[] {
-  if (mode === 'matrix') return matrixGates
-  if (mode === 'flush') return ['task-update', 'execution-flushed']
+  if (mode === ReportingMode.matrix) return matrixGates
+  if (mode === ReportingMode.flush)
+    return [ReportingGate.taskUpdate, ReportingGate.executionFlushed]
   return []
+}
+
+/** Asserts what a held lifecycle gate may already have recorded. */
+export function assertGateBarrier(
+  kind: string,
+  before: Pick<ReportingState, 'bodies' | 'messages'>,
+): void {
+  if (
+    kind === ReportingGate.collected ||
+    kind === ReportingGate.suiteStart ||
+    kind === ReportingGate.taskStarted
+  )
+    assert.equal(before.bodies.length, 0)
+  if (kind === ReportingGate.caseSettled) assert.equal(before.bodies.length, 1)
+  if (kind === ReportingGate.executionFlushed) assert(!before.messages.includes('response:execute'))
+  if (kind === ReportingGate.testerCleanupSettled)
+    assert(!before.messages.includes('response:cleanup'))
+  if (kind === ReportingGate.cleanupResponseReceived)
+    assert(before.messages.includes('response:cleanup'))
 }

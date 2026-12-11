@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { chromium, type Browser, type CDPSession } from 'playwright'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
 const root = join(import.meta.dirname, '../..')
 const origin = 'http://localhost:41811'
@@ -70,7 +71,7 @@ function cpuPercent(before: Cpu[], after: Cpu[], ms: number, type: string): numb
 }
 
 function freeVram(): number | undefined {
-  if (process.platform !== 'linux') return undefined
+  if (process.platform !== NodePlatform.linux) return undefined
   const text = execFileSync(
     'nvidia-smi',
     ['--query-gpu=memory.free', '--format=csv,noheader,nounits'],
@@ -251,10 +252,11 @@ async function measureBackend(backend: string): Promise<void> {
     '--disable-backgrounding-occluded-windows',
     '--disable-renderer-backgrounding',
   ]
-  if (!headless && process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+  if (!headless && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
     args.push('--ozone-platform=wayland')
-  if (process.platform === 'linux' && backend === 'webgpu') args.push('--enable-features=Vulkan')
-  const browser = await chromium.launch({ channel: 'chromium', headless, args })
+  if (process.platform === NodePlatform.linux && backend === 'webgpu')
+    args.push('--enable-features=Vulkan')
+  const browser = await chromium.launch({ channel: BrowserName.chromium, headless, args })
   try {
     browserVersion = browser.version()
     const browserSession = await browser.newBrowserCDPSession()

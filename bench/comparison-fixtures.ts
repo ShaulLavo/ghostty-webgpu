@@ -18,7 +18,14 @@ export type WritePath = 'bytes' | 'string'
 export const rollingFixtureNames = ['rolling-logs', 'rolling-unicode-logs', 'rolling-slow'] as const
 export type RollingFixtureName = (typeof rollingFixtureNames)[number]
 
-const primaryFixtureNames = ['ascii', 'sgr', 'unicode', 'cursor', 'logs'] as const
+export const PrimaryFixture = {
+  ascii: 'ascii',
+  sgr: 'sgr',
+  unicode: 'unicode',
+  cursor: 'cursor',
+  logs: 'logs',
+} as const
+const primaryFixtureNames = Object.values(PrimaryFixture)
 export type FixtureName = (typeof primaryFixtureNames)[number] | RollingFixtureName
 const primaryFixtures: readonly FixtureName[] = primaryFixtureNames
 export const fixtureNames = primaryFixtures.concat(rollingFixtureNames)
@@ -71,11 +78,11 @@ export interface ComparisonCase {
 }
 
 export function fixtureText(name: FixtureName, logs: string): string {
-  if (name === 'ascii') return '0123456789 plain ASCII terminal output\r\n'
-  if (name === 'sgr')
+  if (name === PrimaryFixture.ascii) return '0123456789 plain ASCII terminal output\r\n'
+  if (name === PrimaryFixture.sgr)
     return '\x1b[31mred\x1b[0m \x1b[38;2;50;180;240mtruecolor\x1b[0m \x1b[1;4mstyle\x1b[0m\r\n'
-  if (name === 'unicode') return '日本語 中文 é café 👩‍💻 👨‍👩‍👧‍👦 🧪\r\n'
-  if (name === 'cursor')
+  if (name === PrimaryFixture.unicode) return '日本語 中文 é café 👩‍💻 👨‍👩‍👧‍👦 🧪\r\n'
+  if (name === PrimaryFixture.cursor)
     return '\x1b[H\x1b[2Kstatus: redraw\x1b[3;2H\x1b[32mvalue\x1b[0m\x1b[6;1H\x1b[Kprogress 42%\x1b[1;1H'
   if (name === 'rolling-slow')
     return Array.from(

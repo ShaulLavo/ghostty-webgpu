@@ -102,67 +102,65 @@ const frameworkStageCases = [
   },
 ] satisfies readonly ExpectedCase[]
 
-export function nativeStage(stage: NativeStage): {
-  file: string
-  expected: readonly ExpectedCase[]
-} {
-  if (stage === 'legacy-text') return { file: legacyTextFile, expected: legacyTextCases }
-  if (stage === 'pointer-selection')
-    return { file: pointerSelectionFile, expected: pointerSelectionCases }
-  if (stage === 'hotkeys-focus') return { file: hotkeysFocusFile, expected: hotkeysFocusCases }
-  if (stage === 'renderer-benchmark')
-    return { file: rendererBenchmarkFile, expected: rendererBenchmarkCases }
-  if (stage === 'text-pass') return { file: textPassFile, expected: textPassCases }
-  if (stage === 'selector') return { file: selectorFile, expected: selectorCases }
-  if (stage === 'shared-atlas') return { file: sharedAtlasFile, expected: sharedAtlasCases }
-  if (stage === 'webgpu') return { file: webgpuFile, expected: webgpuCases }
-  if (stage === 'atlas-registry') return { file: atlasRegistryFile, expected: atlasRegistryCases }
-  if (stage === 'gpu-textures') return { file: gpuTexturesFile, expected: gpuTexturesCases }
-  if (stage === 'displayed-frame-boundaries')
-    return { file: displayedFrameBoundariesFile, expected: displayedFrameBoundariesCases }
-  if (stage === 'canvas-image') return { file: canvasImageFile, expected: canvasImageCases }
-  if (stage === 'selection-worker-ownership')
-    return { file: selectionWorkerOwnershipFile, expected: selectionWorkerOwnershipCases }
-  if (stage === 'glyph-fidelity') return { file: glyphFidelityFile, expected: glyphFidelityCases }
-  if (stage === 'worker-write-queue')
-    return { file: workerWriteQueueFile, expected: workerWriteQueueCases }
-  if (stage === 'managed-fallback')
-    return { file: managedFallbackFile, expected: managedFallbackCases }
-  if (stage === 'ui-declarations')
-    return { file: uiDeclarationsFile, expected: uiDeclarationsCases }
-  if (stage === 'output-timing') return { file: outputTimingFile, expected: outputTimingCases }
-  if (stage === 'mac-keybindings')
-    return { file: macKeybindingsFile, expected: macKeybindingsCases }
-  if (stage === 'ghostty-keymap') return { file: ghosttyKeymapFile, expected: ghosttyKeymapCases }
-  if (stage === 'dom-appearance') return { file: domAppearanceFile, expected: domAppearanceCases }
-  if (stage === 'mounted-scroll') return { file: mountedScrollFile, expected: mountedScrollCases }
-  if (stage === 'canvas-theme-cache')
-    return { file: canvasThemeCacheFile, expected: canvasThemeCacheCases }
-  if (stage === 'canvas-zwj') return { file: canvasZwjFile, expected: canvasZwjCases }
-  if (stage === 'pixels') return { file: pixelsFile, expected: pixelsCases }
-  if (stage === 'glyph-constraints')
-    return { file: glyphConstraintsFile, expected: glyphConstraintsCases }
-  if (stage === 'sprites') return { file: spritesFile, expected: spritesCases }
-  if (stage === 'displayed-pixels-fixture')
-    return { file: displayedPixelsFixtureFile, expected: displayedPixelsFixtureCases }
-  if (stage === 'canvas-scroll') return { file: canvasScrollFile, expected: canvasScrollCases }
-  if (stage === 'pixel-damage') return { file: pixelDamageFile, expected: pixelDamageCases }
-  if (stage === 'stamp-cache') return { file: stampCacheFile, expected: stampCacheCases }
-  if (stage === 'canvas-rasterizer')
-    return { file: canvasRasterizerFile, expected: canvasRasterizerCases }
-  if (stage === 'font-geometry') return { file: fontGeometryFile, expected: fontGeometryCases }
-  if (stage === 'font-fixture') return { file: fontFixtureFile, expected: fontFixtureCases }
-  if (stage === 'module-mock') return { file: moduleMockFile, expected: moduleMockCases }
-  if (stage === 'history') return { file: historyFile, expected: historyCases }
-  if (stage === 'readline-layout')
-    return { file: readlineLayoutFile, expected: readlineLayoutCases }
-  if (stage === 'write-queue') return { file: writeQueueFile, expected: writeQueueCases }
-  if (stage === 'presentation') return { file: presentationFile, expected: presentationCases }
-  if (stage === 'scrollbar-async')
-    return { file: scrollbarAsyncFile, expected: scrollbarAsyncCases }
-  if (stage === 'synthetic') return { file: frameworkStageFile, expected: frameworkStageCases }
-  if (stage === 'measurement') return { file: measurementFile, expected: measurementCases }
-  if (stage === 'font-resources') return { file: fontResourcesFile, expected: fontResourcesCases }
-  if (stage === 'bulk-snapshot') return { file: bulkSnapshotFile, expected: bulkSnapshotCases }
-  return { file: viewportFile, expected: viewportCases }
+type NativeStageSource = { file: string; expected: readonly ExpectedCase[] }
+
+const nativeStageSources: Readonly<Record<NativeStage, NativeStageSource>> = {
+  'legacy-text': { file: legacyTextFile, expected: legacyTextCases },
+  'pointer-selection': { file: pointerSelectionFile, expected: pointerSelectionCases },
+  'hotkeys-focus': { file: hotkeysFocusFile, expected: hotkeysFocusCases },
+  'renderer-benchmark': { file: rendererBenchmarkFile, expected: rendererBenchmarkCases },
+  'text-pass': { file: textPassFile, expected: textPassCases },
+  selector: { file: selectorFile, expected: selectorCases },
+  'shared-atlas': { file: sharedAtlasFile, expected: sharedAtlasCases },
+  webgpu: { file: webgpuFile, expected: webgpuCases },
+  'atlas-registry': { file: atlasRegistryFile, expected: atlasRegistryCases },
+  'gpu-textures': { file: gpuTexturesFile, expected: gpuTexturesCases },
+  'displayed-frame-boundaries': {
+    file: displayedFrameBoundariesFile,
+    expected: displayedFrameBoundariesCases,
+  },
+  'canvas-image': { file: canvasImageFile, expected: canvasImageCases },
+  'selection-worker-ownership': {
+    file: selectionWorkerOwnershipFile,
+    expected: selectionWorkerOwnershipCases,
+  },
+  'glyph-fidelity': { file: glyphFidelityFile, expected: glyphFidelityCases },
+  'worker-write-queue': { file: workerWriteQueueFile, expected: workerWriteQueueCases },
+  'managed-fallback': { file: managedFallbackFile, expected: managedFallbackCases },
+  'ui-declarations': { file: uiDeclarationsFile, expected: uiDeclarationsCases },
+  'output-timing': { file: outputTimingFile, expected: outputTimingCases },
+  'mac-keybindings': { file: macKeybindingsFile, expected: macKeybindingsCases },
+  'ghostty-keymap': { file: ghosttyKeymapFile, expected: ghosttyKeymapCases },
+  'dom-appearance': { file: domAppearanceFile, expected: domAppearanceCases },
+  'mounted-scroll': { file: mountedScrollFile, expected: mountedScrollCases },
+  'canvas-theme-cache': { file: canvasThemeCacheFile, expected: canvasThemeCacheCases },
+  'canvas-zwj': { file: canvasZwjFile, expected: canvasZwjCases },
+  pixels: { file: pixelsFile, expected: pixelsCases },
+  'glyph-constraints': { file: glyphConstraintsFile, expected: glyphConstraintsCases },
+  sprites: { file: spritesFile, expected: spritesCases },
+  'displayed-pixels-fixture': {
+    file: displayedPixelsFixtureFile,
+    expected: displayedPixelsFixtureCases,
+  },
+  'canvas-scroll': { file: canvasScrollFile, expected: canvasScrollCases },
+  'pixel-damage': { file: pixelDamageFile, expected: pixelDamageCases },
+  'stamp-cache': { file: stampCacheFile, expected: stampCacheCases },
+  'canvas-rasterizer': { file: canvasRasterizerFile, expected: canvasRasterizerCases },
+  'font-geometry': { file: fontGeometryFile, expected: fontGeometryCases },
+  'font-fixture': { file: fontFixtureFile, expected: fontFixtureCases },
+  'module-mock': { file: moduleMockFile, expected: moduleMockCases },
+  history: { file: historyFile, expected: historyCases },
+  'readline-layout': { file: readlineLayoutFile, expected: readlineLayoutCases },
+  'write-queue': { file: writeQueueFile, expected: writeQueueCases },
+  presentation: { file: presentationFile, expected: presentationCases },
+  'scrollbar-async': { file: scrollbarAsyncFile, expected: scrollbarAsyncCases },
+  synthetic: { file: frameworkStageFile, expected: frameworkStageCases },
+  measurement: { file: measurementFile, expected: measurementCases },
+  'font-resources': { file: fontResourcesFile, expected: fontResourcesCases },
+  'bulk-snapshot': { file: bulkSnapshotFile, expected: bulkSnapshotCases },
+  viewport: { file: viewportFile, expected: viewportCases },
+}
+
+export function nativeStage(stage: NativeStage): NativeStageSource {
+  return nativeStageSources[stage]
 }

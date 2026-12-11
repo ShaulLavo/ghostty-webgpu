@@ -1,9 +1,9 @@
 import results from '../../docs/benchmarks/2026-11-24/results.json'
+import { Verdict } from './verdict'
 
 type CellValue = number | string
 type Host = 'pc' | 'mac'
 type Metric = 'cpu' | 'energy'
-type Verdict = 'win' | 'even' | 'loss'
 
 interface RawSpeedRow {
   readonly workload: string
@@ -189,9 +189,9 @@ function medianOf(values: readonly number[]): number {
 }
 
 function verdictFor(ratio: number): Verdict {
-  if (ratio < WIN_THRESHOLD) return 'win'
-  if (ratio > LOSS_THRESHOLD) return 'loss'
-  return 'even'
+  if (ratio < WIN_THRESHOLD) return Verdict.win
+  if (ratio > LOSS_THRESHOLD) return Verdict.loss
+  return Verdict.even
 }
 
 function computeStanding(rows: readonly RawSpeedRow[]): StandingSummary {
@@ -209,8 +209,8 @@ function computeStanding(rows: readonly RawSpeedRow[]): StandingSummary {
     const ratio = ours.value / theirs.value
     ratios.push(ratio)
     const verdict = verdictFor(ratio)
-    if (verdict === 'win') wins += 1
-    else if (verdict === 'loss') losses += 1
+    if (verdict === Verdict.win) wins += 1
+    else if (verdict === Verdict.loss) losses += 1
     else even += 1
   }
 

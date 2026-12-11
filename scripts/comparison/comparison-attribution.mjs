@@ -8,6 +8,7 @@ import { quantile } from './comparison-report.mjs'
 import { assertDisplay } from './comparison-trace.mjs'
 import { analysisArguments, positiveInteger, counterparts } from './comparison-options.mjs'
 import { renderedFrame, renderOperations } from './comparison-render.mjs'
+import { NodePlatform } from './comparison-constants.mjs'
 
 export function unionMilliseconds(intervals) {
   const sorted = intervals
@@ -269,7 +270,7 @@ function validateRun(run, artifact, phases) {
   for (const probe of probes)
     assertDisplay(probe, {
       idle: probe.kind === 'idle-display',
-      expectedPeriod: artifact.environment?.os?.startsWith('darwin') ? 16.67 : null,
+      expectedPeriod: artifact.environment?.os?.startsWith(NodePlatform.darwin) ? 16.67 : null,
     })
 }
 

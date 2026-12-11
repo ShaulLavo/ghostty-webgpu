@@ -46,6 +46,7 @@ import {
   type RollingFixture,
   type RollingFixtureName,
 } from './comparison-fixtures.js'
+import { TerminalLibrary } from './terminal-library.js'
 
 document.body.classList.toggle('study', new URL(location.href).searchParams.has('study'))
 
@@ -182,7 +183,7 @@ async function createNative(host: HTMLElement): Promise<Driver> {
     autoFit: false,
     accessibility: accessibility ? {} : false,
     rendererFactory: async (options) => {
-      if (current.variant !== 'ghostty-webgpu') {
+      if (current.variant !== TerminalLibrary.ghosttyWebgpu) {
         const factories = {
           'ghostty-webgl': WebGlTerminalRenderer,
           'ghostty-canvas': CanvasTerminalRenderer,
@@ -446,9 +447,12 @@ async function createTerminals(): Promise<void> {
           { cause },
         )
       })
-    else if (current.variant !== 'ghostty-web' && current.variant.startsWith('ghostty-'))
+    else if (
+      current.variant !== TerminalLibrary.ghosttyWeb &&
+      current.variant.startsWith('ghostty-')
+    )
       driver = await createNative(host)
-    else if (current.variant === 'ghostty-web') driver = await createLegacy(host)
+    else if (current.variant === TerminalLibrary.ghosttyWeb) driver = await createLegacy(host)
     else if (current.variant === 'nm-webgpu') driver = await createNm(host, settings)
     else if (current.variant === 'wraith-native') driver = await createWraith(host, settings)
     else driver = createXterm(host)
@@ -681,7 +685,7 @@ async function parser(): Promise<ParserDriver> {
       dispose: () => terminal.dispose(),
     }
   }
-  if (current.variant === 'ghostty-web') {
+  if (current.variant === TerminalLibrary.ghosttyWeb) {
     const runtime = await Ghostty.load('/legacy.wasm')
     const terminal = runtime.createTerminal(settings.columns, settings.rows, {
       scrollbackLimit: settings.scrollback,
@@ -762,7 +766,7 @@ async function parser(): Promise<ParserDriver> {
 }
 
 async function legacyEmptyWrite(): Promise<unknown> {
-  if (current.variant !== 'ghostty-web') return undefined
+  if (current.variant !== TerminalLibrary.ghosttyWeb) return undefined
   const runtime = await Ghostty.load('/legacy.wasm')
   const terminal = runtime.createTerminal(settings.columns, settings.rows)
   const probe = (write: () => void) => {
@@ -801,7 +805,7 @@ async function legacyWriteControl(): Promise<unknown> {
 }
 
 async function legacyOriginalUnicode(): Promise<unknown> {
-  if (current.variant !== 'ghostty-web') return undefined
+  if (current.variant !== TerminalLibrary.ghosttyWeb) return undefined
   const unit = '日本語 中文 é café 👩‍💻 👨‍👩‍👧‍👦 🧪\r\n'
   const text = corpus(unit, settings.chunkBytes)
   const data = current.path === 'bytes' ? encoder.encode(text) : text

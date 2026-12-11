@@ -5,8 +5,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBrowserTestConfig } from '../../vitest.browser.config.ts'
 import { checkoutStatus, checkoutWrites, reportCheckoutWrites } from './checkout-writes.ts'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
-export const BROWSER_ENGINES = ['chromium', 'firefox', 'webkit'] as const
+export const BROWSER_ENGINES = [
+  BrowserName.chromium,
+  BrowserName.firefox,
+  BrowserName.webkit,
+] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
 export const SHARD_RUN_ID_ENV = 'GHOSTTY_BROWSER_SHARD_RUN_ID'
@@ -164,7 +169,8 @@ export function engineInvocation(
 ): EngineInvocation {
   const baseCommand = ['bun', 'run', 'test:browser'].concat(files)
   // Firefox needs an X display to initialize Mesa WebGL, even in headless mode.
-  const command = engine === 'firefox' ? ['xvfb-run', '-a'].concat(baseCommand) : baseCommand
+  const command =
+    engine === BrowserName.firefox ? ['xvfb-run', '-a'].concat(baseCommand) : baseCommand
   const env: Record<string, string> = { GHOSTTY_BROWSER_ENGINE: engine }
   if (options?.cacheDir) env.GHOSTTY_BROWSER_CACHE_DIR = options.cacheDir
   if (options?.apiPort) env.GHOSTTY_BROWSER_API_PORT = String(options.apiPort)
@@ -174,14 +180,14 @@ export function engineInvocation(
 
 function sendSignal(pid: number, signal: NodeJS.Signals, asGroup: boolean): void {
   try {
-    process.kill(asGroup && process.platform !== 'win32' ? -pid : pid, signal)
+    process.kill(asGroup && process.platform !== NodePlatform.win32 ? -pid : pid, signal)
   } catch {
     // Ignore ESRCH when the process or its group has already exited.
   }
 }
 
 export async function findTaggedPids(envKey: string, token: string): Promise<number[]> {
-  if (process.platform !== 'linux') return []
+  if (process.platform !== NodePlatform.linux) return []
   const marker = `${envKey}=${token}`
   let entries: string[]
   try {
@@ -228,7 +234,7 @@ async function readProcessEntry(pid: number): Promise<ProcessEntry | undefined> 
 }
 
 async function listProcessEntries(): Promise<ProcessEntry[]> {
-  if (process.platform !== 'linux') return []
+  if (process.platform !== NodePlatform.linux) return []
   let entries: string[]
   try {
     entries = await readdir('/proc')
@@ -245,7 +251,7 @@ async function listProcessEntries(): Promise<ProcessEntry[]> {
 }
 
 export async function isLivePid(pid: number): Promise<boolean> {
-  if (process.platform === 'linux') {
+  if (process.platform === NodePlatform.linux) {
     const entry = await readProcessEntry(pid)
     // Treat unreaped zombies (Z) and dead entries (X) as exited.
     return entry !== undefined && entry.state !== 'Z' && entry.state !== 'X'
@@ -372,7 +378,7 @@ function createSpawnRunner(activeChildren: Set<ChildProcess>): InvocationRunner 
         env: { ...process.env, ...invocation.env },
         stdio: ['ignore', 'pipe', 'pipe'],
         // Detached gives each invocation its own process group so signals reap xvfb-run and descendants.
-        detached: process.platform !== 'win32',
+        detached: process.platform !== NodePlatform.win32,
       })
       activeChildren.add(child)
       const stdoutChunks: Buffer[] = []

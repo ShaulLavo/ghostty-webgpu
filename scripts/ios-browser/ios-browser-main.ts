@@ -6,6 +6,7 @@ import {
   nativeUsage,
   parseNativeArguments,
 } from './ios-browser-options.ts'
+import { HostExit } from './ios-browser-framework.ts'
 
 export async function nativeWorker(args: readonly string[]): Promise<number> {
   try {
@@ -19,7 +20,9 @@ export async function nativeWorker(args: readonly string[]): Promise<number> {
     return await executeNativeStage(request.options)
   } catch (error) {
     console.error(error)
-    return error instanceof NativePreconditionError ? 3 : 2
+    return error instanceof NativePreconditionError
+      ? HostExit.precondition
+      : HostExit.infrastructure
   }
 }
 

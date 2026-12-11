@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import { performance } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
+import { NodeErrorCode, NodePlatform } from './comparison-constants.mjs'
 
 const execute = promisify(execFile)
 
@@ -274,7 +275,8 @@ export function createGpuGate(
   } = {},
 ) {
   validateSettings(settings)
-  let skipReason = platform === 'linux' ? null : 'NVIDIA qualification is available on Linux'
+  let skipReason =
+    platform === NodePlatform.linux ? null : 'NVIDIA qualification is available on Linux'
   let sampledSuccessfully = false
   let idleBaseline = null
 
@@ -293,7 +295,7 @@ export function createGpuGate(
       const noDevices = failures.every((failure) =>
         /no devices were found|no devices found/i.test(failure.stdout ?? ''),
       )
-      const unavailable = failures.every((failure) => failure.code === 'ENOENT')
+      const unavailable = failures.every((failure) => failure.code === NodeErrorCode.ENOENT)
       const allQueriesFailed =
         !error.samplingCommands || failures.length === error.samplingCommands.length
       if (!sampledSuccessfully && allQueriesFailed && (unavailable || noDevices)) {

@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { chromium, type Route } from 'playwright'
 import { inspectQueueProbe, type QueueProbeResult } from '../../bench/write-queue-probe.js'
 import { swiftShaderArgs, swiftShaderEnv } from '../browser/swiftshader-launch.mjs'
+import { BrowserName, NodePlatform } from '../platform.ts'
 
 const output = resolve(process.env.QUEUE_PROBE_OUTPUT ?? '.artifacts/write-queue-probe.json')
 const root = resolve(import.meta.dirname, '../..')
@@ -56,11 +57,11 @@ const resources = new Map([
 ])
 const args = ['--enable-unsafe-webgpu']
 if (!hardware) args.push(...swiftShaderArgs)
-if (hardware && process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+if (hardware && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
   args.push('--ozone-platform=wayland')
 const browser = await chromium.launch({
   headless: !hardware,
-  channel: hardware ? 'chromium' : undefined,
+  channel: hardware ? BrowserName.chromium : undefined,
   args,
   env: hardware ? undefined : swiftShaderEnv(),
 })

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { NodeErrorCode } from '../platform.ts'
 
 export const nativeProcessLimits = Object.freeze({
   wallMs: 960000,
@@ -22,7 +23,12 @@ function signalGroup(pid: number | undefined, signal: NodeJS.Signals): string | 
     process.kill(-pid, signal)
     return null
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ESRCH')
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === NodeErrorCode.ESRCH
+    )
       return null
     return String(error)
   }
@@ -38,7 +44,7 @@ function groupExists(pid: number | undefined): boolean {
       typeof error === 'object' &&
       error !== null &&
       'code' in error &&
-      error.code === 'ESRCH'
+      error.code === NodeErrorCode.ESRCH
     )
   }
 }

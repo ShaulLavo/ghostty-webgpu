@@ -6,6 +6,7 @@ import { join, posix } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { promisify } from 'node:util'
+import { NodeErrorCode, NodePlatform } from '../platform.ts'
 
 const scenario = process.argv[2]
 const scenarios = [
@@ -63,7 +64,7 @@ function externalFailure(code) {
 }
 function statText(pid) {
   const owner = processes.get(pid)
-  if (!owner) throw externalFailure('ENOENT')
+  if (!owner) throw externalFailure(NodeErrorCode.ENOENT)
   const fields = Array(20).fill('0')
   fields[0] = 'S'
   fields[1] = String(owner.parent)
@@ -109,7 +110,7 @@ function synchronousRead(path) {
       birth: '900',
       argv: ['foreign'],
     })
-    throw externalFailure('ENOENT')
+    throw externalFailure(NodeErrorCode.ENOENT)
   }
   assert.equal(path, `/proc/${browserPid}/stat`)
   events.push('launch-birth-read-synchronously')
@@ -173,7 +174,7 @@ const mockFs = {
         birth: '900',
         argv: ['foreign'],
       })
-      throw externalFailure('ENOENT')
+      throw externalFailure(NodeErrorCode.ENOENT)
     }
     if (match[2] === 'stat') return statText(pid)
     const bytes = Buffer.from(processes.get(pid).argv.join(' ') + '\0')
@@ -182,7 +183,7 @@ const mockFs = {
 }
 const mockProcess = {
   pid: parentPid,
-  platform: 'linux',
+  platform: NodePlatform.linux,
   getuid: () => 1000,
   kill(pid, signal) {
     events.push({ signal, pid, birth: processes.get(pid)?.birth })

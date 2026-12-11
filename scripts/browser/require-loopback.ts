@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { NodePlatform } from '../platform.ts'
 
 // Installed only on the shared build host, where other jobs' containers change interfaces.
 const runner = '/work/heavy-runner/current/run.js'
@@ -14,7 +15,8 @@ export function interfaceNames(table: string): string[] {
 }
 
 function currentHost(): SuiteHost {
-  if (process.platform !== 'linux' || !existsSync(runner)) return { shared: false, interfaces: [] }
+  if (process.platform !== NodePlatform.linux || !existsSync(runner))
+    return { shared: false, interfaces: [] }
   return { shared: true, interfaces: interfaceNames(readFileSync('/proc/net/dev', 'utf8')) }
 }
 

@@ -8,6 +8,8 @@ import { chromium, type CDPSession, type Page } from 'playwright'
 import { displayedInk } from '../browser/displayed-ink'
 import { benchmarkBackends } from '../../bench/renderer-benchmark-types'
 import type { BenchmarkBackend, BenchmarkScenario } from '../../bench/renderer-benchmark-types'
+import { BrowserName, NodePlatform } from '../platform.ts'
+import { TerminalLibrary } from '../../bench/terminal-library.ts'
 
 const root = join(import.meta.dirname, '../..')
 const allowedScenarios: readonly BenchmarkScenario[] = [
@@ -183,9 +185,9 @@ const args = [
   '--disable-backgrounding-occluded-windows',
   '--disable-renderer-backgrounding',
 ]
-if (!headless && process.platform === 'linux' && process.env.WAYLAND_DISPLAY)
+if (!headless && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
   args.push('--ozone-platform=wayland')
-const browser = await chromium.launch({ channel: 'chromium', headless, args })
+const browser = await chromium.launch({ channel: BrowserName.chromium, headless, args })
 const browserSession = await browser.newBrowserCDPSession()
 const gpuInfo: unknown = await browserSession.send('SystemInfo.getInfo')
 const hardware = hardwareRenderer(gpuInfo)
@@ -283,7 +285,7 @@ async function measure(
     assert(!lateDrawFailure, `${backend} renderer draw failed: ${lateDrawFailure}`)
     await page.evaluate(() => window.__rendererBench.dispose())
     assert.deepEqual(errors, [])
-    if (backend !== 'ghostty-web' && scenario === 'settled-idle')
+    if (backend !== TerminalLibrary.ghosttyWeb && scenario === 'settled-idle')
       assert.equal(result.frameRequests, 0, 'Idle renderer scheduled frames')
     const { callbackMilliseconds, writeMilliseconds, ...counts } = result
     return {
