@@ -1094,7 +1094,7 @@ window.__compare = {
   },
   studyWrite: writeAll,
   studyResize: (columns: number, rows: number) => {
-    drivers.forEach((driver) => driver.resize?.(columns, rows))
+    for (const driver of drivers) driver.resize?.(columns, rows)
   },
   initialize,
   legacyEmptyWrite,
@@ -1125,7 +1125,7 @@ window.__compare = {
   },
   dispose: () => {
     socket?.close()
-    drivers.forEach((driver) => driver.dispose())
+    for (const driver of drivers) driver.dispose()
     drivers = []
     preparedBursts.clear()
     native?.dispose()

@@ -98,7 +98,7 @@ function cellStyle(
   const style = cell.style
   const foreground = colors.foreground(resolved)
   const blinkingHidden = !textVisible && style?.blink
-  const hidden = style?.invisible || blinkingHidden
+  const hidden = style?.invisible === true || blinkingHidden
   const decorations = [
     style?.underline ? 'underline' : '',
     style?.overline ? 'overline' : '',

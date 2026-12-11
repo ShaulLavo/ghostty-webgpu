@@ -1011,9 +1011,9 @@ console.log(`Artifact: ${artifactPath}`)
 if (
   artifact.runs.some(
     (run) =>
-      run.error ||
+      Boolean(run.error) ||
       diagnosticFailed(run) ||
-      run.parserErrors?.length ||
+      Boolean(run.parserErrors?.length) ||
       run.phases?.some((phase) => phase.error),
   )
 )

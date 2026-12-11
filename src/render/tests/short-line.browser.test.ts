@@ -13,9 +13,9 @@ import { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
 
-const cleanups: (() => void)[] = []
-afterEach(() => {
-  for (const cleanup of cleanups.reverse()) cleanup()
+const cleanups: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.toReversed()) await cleanup()
   cleanups.length = 0
 })
 

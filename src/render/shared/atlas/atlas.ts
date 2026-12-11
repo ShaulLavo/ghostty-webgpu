@@ -482,7 +482,8 @@ export class GlyphAtlas {
   }
 
   invalidateAll(): readonly number[] {
-    const rows = [...this.rowReferences.keys()].sort((left, right) => left - right)
+    const rows = Array.from(this.rowReferences.keys())
+    rows.sort((left, right) => left - right)
     this.cache.clear()
     this.rowReferences.clear()
     for (const page of this.pages) page.reset()
@@ -500,7 +501,8 @@ export class GlyphAtlas {
     for (const [row, references] of this.rowReferences) {
       if (!this.referencesAreCurrent(references)) stale.push(row)
     }
-    return stale.sort((left, right) => left - right)
+    stale.sort((left, right) => left - right)
+    return stale
   }
 
   private allocatePage(
@@ -586,7 +588,8 @@ export class GlyphAtlas {
   }
 
   private recyclePage(page: AtlasPage): readonly number[] {
-    const rows = [...page.rows].sort((left, right) => left - right)
+    const rows = Array.from(page.rows)
+    rows.sort((left, right) => left - right)
     for (const cacheKey of page.entries.keys()) this.cache.delete(cacheKey)
     for (const row of rows) this.removePageReference(row, page.id)
     page.reset()

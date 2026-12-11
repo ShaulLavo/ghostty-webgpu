@@ -193,7 +193,7 @@ class Controller implements ShaderAddonApi {
     this.#available.resolve(pass)
     this.synchronize()
     // A row refresh can submit no draw; rebuild once to capture an already-presented WebGL canvas.
-    terminal.clearTextureAtlas()
+    await terminal.clearTextureAtlas()
   }
 
   setShader(shader: CompiledShader): Promise<boolean> {
@@ -280,8 +280,9 @@ class Controller implements ShaderAddonApi {
     this.#resizeRaf = 0
     if (this.#disposed) return
     this.layout()
-    if (this.#terminal.lifecycle === 'open')
-      this.#terminal.refresh(0, this.#terminal.appearance.grid.rows - 1)
+    if (this.#terminal.lifecycle !== 'open') return
+    const refreshed = this.#terminal.refresh(0, this.#terminal.appearance.grid.rows - 1)
+    void Promise.resolve(refreshed).catch((cause: unknown) => this.fail(cause))
   }
 
   layout(): void {

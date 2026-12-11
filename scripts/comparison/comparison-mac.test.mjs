@@ -140,9 +140,9 @@ test('Mac idle gives up on sustained load and sampling failure', async () => {
   })
 })
 
-for (const [sample, message] of [
-  [reading({ acPower: false }), /AC power/],
-  [reading({ t3Code: true }), /Close T3 Code/],
+for (const { sample, message } of [
+  { sample: reading({ acPower: false }), message: /AC power/ },
+  { sample: reading({ t3Code: true }), message: /Close T3 Code/ },
 ]) {
   test(`Mac power and T3 gates fail before the operation ${message}`, async () => {
     const gate = createMacHostGate(settings, { ...clock(), sample: async () => sample })

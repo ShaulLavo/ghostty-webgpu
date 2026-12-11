@@ -2,9 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { captureSubmission, displayedRows } from '../../core/frame-observers.js'
 import { CellPin } from '../../bidi/pin.js'
 import { CanvasImageRelay } from '../canvas-image.js'
-import { attachCanvasImage } from '../../render/shared/displayed-frame.js'
+import { attachCanvasImage, observeDisplayedFrame } from '../../render/shared/displayed-frame.js'
 import type { RenderCell } from '../../core/types.js'
-import { observeDisplayedFrame } from '../../render/shared/displayed-frame.js'
 import { FrameObserver } from '../../render/shared/frame-observer.js'
 import { TerminalSession } from '../../term/session.js'
 import { LocalTerminalExecution } from '../execution-local.js'
@@ -14,7 +13,7 @@ import { createCommittedExecution } from './committed-execution.js'
 const cleanups: Array<() => void> = []
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
   vi.restoreAllMocks()
 })
 

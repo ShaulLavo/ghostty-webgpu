@@ -132,7 +132,7 @@ export async function discoverBrowserTestFiles(root: string): Promise<string[]> 
     if (!match) throw new Error(`Unsupported browser test include pattern: ${pattern}`)
     await walkMatchingSuffix(root, match[1]!, match[2]!, found)
   }
-  return Array.from(found).sort()
+  return Array.from(found).toSorted()
 }
 
 export function selectShardFiles(
@@ -519,7 +519,7 @@ async function runSingleTask(
       output,
     })
   } catch (error) {
-    if (!state.failed) state.failed = error
+    state.failed ??= error
     throw error
   } finally {
     state.activeSlices.delete(task.sliceIndex)
@@ -639,7 +639,8 @@ async function main(): Promise<void> {
     if (cancelledSignal) return
     reportResults(results, shardLabel)
     if (exitCode !== 0) process.exitCode = exitCode
-    if (!reportCheckoutWrites(checkoutWrites(before, checkoutStatus(root)))) process.exitCode ||= 1
+    const checkoutClean = reportCheckoutWrites(checkoutWrites(before, checkoutStatus(root)))
+    if (!checkoutClean && (process.exitCode ?? 0) === 0) process.exitCode = 1
   } finally {
     process.off('SIGINT', onSignal)
     process.off('SIGTERM', onSignal)

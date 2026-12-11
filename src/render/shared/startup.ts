@@ -227,9 +227,13 @@ export class StartupTerminalRenderer {
     this.unsubscribeRenderRequest = undefined
     this.settleStartupBackend(undefined)
     if (this.pendingFrame !== undefined) this.view.cancelAnimationFrame(this.pendingFrame)
-    if (state.kind === 'ready') state.gpu.dispose()
+    if (state.kind === 'ready') this.reportDisposal(state.gpu.dispose())
     if (state.kind === 'painting') state.previous.dispose()
-    state.renderer.dispose()
+    this.reportDisposal(state.renderer.dispose())
+  }
+
+  private reportDisposal(result: void | Promise<void>): void {
+    void Promise.resolve(result).catch(this.handleGpuError)
   }
 
   private resolveHiddenStartupBackend(): void {
@@ -295,8 +299,8 @@ export class StartupTerminalRenderer {
         return
       }
       if (this.state.kind !== 'canvas' || signal.aborted) {
-        gpu.dispose()
         this.settleStartupBackend(undefined)
+        await gpu.dispose()
         return
       }
       gpu.setDocumentVisible(false)
@@ -366,7 +370,7 @@ export class StartupTerminalRenderer {
     if (state.kind !== 'painting') return
     this.state = { kind: 'canvas', renderer: state.previous }
     this.settleStartupBackend('canvas2d')
-    state.renderer.dispose()
+    this.reportDisposal(state.renderer.dispose())
     state.previous.setDocumentVisible(this.documentVisible)
     state.previous[seedBlinkPhase](state.previous[captureBlinkPhase]())
     state.previous.refreshRows(0, this.options.rows - 1)

@@ -7,9 +7,14 @@ import {
   TerminalMode,
   TerminalBoundary,
   TerminalOption,
+} from './abi.js'
+import type {
+  AbiLayout,
+  AbiLayouts,
+  BridgeFunctions,
+  GhosttyWasmExports,
   TerminalScreen,
 } from './abi.js'
-import type { AbiLayout, AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
 import {
   assertGhosttyResult,

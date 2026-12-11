@@ -2,6 +2,11 @@ import { expect, test } from 'bun:test'
 import { serveShell } from '../src/examples/pty-server.js'
 
 const unavailable = process.platform === 'win32' || !Bun.which('bash')
+// Bun's WebSocket accepts request headers; the DOM constructor type in this project does not.
+const BunWebSocket = WebSocket as unknown as new (
+  url: string,
+  options: Bun.WebSocketOptions,
+) => WebSocket
 
 test.skipIf(unavailable)(
   'PTY tutorial round-trip requires Bun PTY and Bash',
@@ -14,7 +19,7 @@ test.skipIf(unavailable)(
         const response = await fetch(url, { headers: { origin } })
         expect(response.status).toBe(403)
       }
-      socket = new WebSocket(url.replace('http:', 'ws:'), {
+      socket = new BunWebSocket(url.replace('http:', 'ws:'), {
         headers: { Origin: 'http://localhost:5173' },
       })
       socket.binaryType = 'arraybuffer'

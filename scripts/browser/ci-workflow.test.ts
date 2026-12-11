@@ -49,7 +49,7 @@ test('CI runs every required check in one verify job with no error suppression',
   )
   const advisorySteps = new Set(['Code quality', 'Upload code quality report', 'Publish CI report'])
   for (const entry of steps(verify)) {
-    const name = String(entry.name ?? '')
+    const name = typeof entry.name === 'string' ? entry.name : ''
     if (advisorySteps.has(name)) {
       expect(entry['continue-on-error']).toBe(true)
       expect(entry['timeout-minutes']).toBe(5)
@@ -142,7 +142,7 @@ test('CI lint runs Oxlint and the structure gate', () => {
   expect(buildAndCheck).toContain('bun run lint:oxlint')
   expect(buildAndCheck).toContain('bun run lint:structure')
   expect(scripts.lint).toBe('bun run lint:oxlint && bun run lint:structure')
-  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config .')
+  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config --type-aware .')
   expect(scripts['lint:structure']).toBe('standards structure')
 })
 

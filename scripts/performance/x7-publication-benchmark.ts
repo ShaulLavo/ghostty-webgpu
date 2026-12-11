@@ -118,9 +118,13 @@ async function measure(
       Object.entries(cell).map(([key, value]) => [key, String(value)]),
     )
     await page.goto(`${origin}/?${query}`)
-    await page.waitForFunction(() => Boolean(window.__x7 || window.__x7Failure), null, {
-      timeout: 60_000,
-    })
+    await page.waitForFunction(
+      () => window.__x7 !== undefined || Boolean(window.__x7Failure),
+      null,
+      {
+        timeout: 60_000,
+      },
+    )
     const failure = await page.evaluate(() => window.__x7Failure)
     if (failure) throw new Error(failure)
     await page.bringToFront()

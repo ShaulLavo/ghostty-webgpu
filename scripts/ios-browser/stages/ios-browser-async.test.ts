@@ -110,12 +110,12 @@ test('the batch retains original clocks, cleanup loops, synthetic event and real
   assert(presentation.includes('requestAnimationFrame(resolve)'))
   assert(
     presentation.includes(
-      'for (const terminal of terminals.splice(0).reverse()) await terminal.dispose()',
+      'for (const terminal of terminals.splice(0).toReversed()) await terminal.dispose()',
     ),
   )
   const scroll = await readFile(nativeStage('scrollbar-async').file, 'utf8')
   assert(scroll.includes("new WheelEvent('wheel', { cancelable: true, deltaMode: 1, deltaY: -1 })"))
-  assert(scroll.includes('for (const cleanup of cleanups.splice(0).reverse()) cleanup()'))
+  assert(scroll.includes('for (const cleanup of cleanups.splice(0).toReversed()) cleanup()'))
   assert.equal(scroll.match(/await Promise\.resolve\(\)/g)?.length, 2)
   const provenance = new URL('../../../ghostty-vt.provenance.json', import.meta.url)
   const { artifacts } = JSON.parse(await readFile(provenance, 'utf8'))

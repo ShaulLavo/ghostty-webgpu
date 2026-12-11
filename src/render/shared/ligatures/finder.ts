@@ -104,7 +104,7 @@ const probeTokens = Array.from(
       '/= /> </ <> ~> <~ ~~ -< >- |= &= ^= ## #{ #[ #( %% <$ $> <* *> <+ +> =~ !~ ;; __'
     ).split(' '),
   ),
-).sort((left, right) => right.length - left.length)
+).toSorted((left, right) => right.length - left.length)
 
 type ProbeContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 

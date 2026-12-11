@@ -23,7 +23,7 @@ async function writeChangeset(id: string, source: string): Promise<void> {
 
 async function changesetFiles(): Promise<string[]> {
   const files = await readdir(join(root, '.changeset'))
-  return files.filter((file) => file.endsWith('.md')).sort()
+  return files.filter((file) => file.endsWith('.md')).toSorted()
 }
 
 function git(...args: string[]): string {

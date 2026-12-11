@@ -8,6 +8,7 @@
     },
     "lib": ["ES2023", "DOM"],
     "allowImportingTsExtensions": true,
+    "noEmit": true,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
     "moduleDetection": "force",
@@ -19,5 +20,5 @@
     "types": ["bun", "@webgpu/types"],
     "verbatimModuleSyntax": true
   },
-  "include": ["bench", "src", "scripts", "vitest*.ts"]
+  "include": ["bench", "src", "scripts", "types", "vitest*.ts"]
 }

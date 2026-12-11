@@ -41,7 +41,7 @@ class HookList<Handler> {
       previous: this.last,
     }
     if (this.last) this.last.next = node
-    if (!this.first) this.first = node
+    this.first ??= node
     this.last = node
     return () => this.remove(node)
   }

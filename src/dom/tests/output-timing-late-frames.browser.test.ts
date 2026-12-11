@@ -4,7 +4,7 @@ import type { TerminalOutputTiming } from '../types.js'
 
 const cleanups: (() => void | Promise<void>)[] = []
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
 // A loaded compositor delays frames while timers keep running; each frame here lands 150 ms late,

@@ -74,7 +74,7 @@ export class ReferenceTarget implements PixelTarget {
   }
 
   present(): void {
-    const rows = [...this.dirty].sort((left, right) => left - right)
+    const rows = [...this.dirty].toSorted((left, right) => left - right)
     if (rows.length === 0) return
     let first = rows[0]!
     let last = first

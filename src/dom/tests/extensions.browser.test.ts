@@ -2,8 +2,15 @@ import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.j
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { DomTerminalRenderer, Terminal } from '../../index.js'
-import type { GhosttyWebGpuTerminalOptions, LinkProvider, ProvidedLink } from '../../index.js'
-import type { Extension, ExtensionInput, ExtensionScope, TerminalInputEvent } from '../../index.js'
+import type {
+  GhosttyWebGpuTerminalOptions,
+  LinkProvider,
+  ProvidedLink,
+  Extension,
+  ExtensionInput,
+  ExtensionScope,
+  TerminalInputEvent,
+} from '../../index.js'
 import { Terminal as WorkerTerminal } from '../../worker/index.js'
 import { ExtensionManager } from '../../extensions/manager.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
@@ -639,6 +646,7 @@ describe('public extension activation', () => {
   it('rolls back disposal during synchronous setup', async () => {
     const order: string[] = []
     let scopeValue: ExtensionScope | undefined
+    let disposal: Promise<void> | void = undefined
     await expect(
       Terminal.create({
         extensions: [
@@ -647,13 +655,14 @@ describe('public extension activation', () => {
             setup: (scope) => {
               scopeValue = scope
               scope.own(() => order.push('cleanup'))
-              scope.terminal.dispose()
+              disposal = scope.terminal.dispose()
               return {}
             },
           },
         ],
       }),
     ).rejects.toThrow('disposed')
+    await disposal
     expect(order).toEqual(['cleanup'])
     expect(scopeValue?.signal.aborted).toBe(true)
     expect(scopeValue?.terminal.lifecycle).toBe('disposed')

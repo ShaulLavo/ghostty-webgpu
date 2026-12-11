@@ -13,7 +13,7 @@ import { fittedFont } from '../canvas/tests/font.js'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
   vi.restoreAllMocks()
 })
 
@@ -113,7 +113,7 @@ it('keeps default fillText free of compose downloads and explicit pixels on the 
   cleanups.push(() => plain.dispose())
   plainClock.flushFrame()
   expect(plain.canvasPaintMode).toBe('fill-text')
-  expect(fetches.mock.calls.some(([url]) => String(url).includes('canvas-compose'))).toBe(false)
+  expect(fetches.mock.calls.some(([url]) => requestUrl(url).includes('canvas-compose'))).toBe(false)
   const pixelClock = new TestClock()
   const pixels = await CanvasTerminalRenderer.create({
     ...options,
@@ -124,9 +124,9 @@ it('keeps default fillText free of compose downloads and explicit pixels on the 
   cleanups.push(() => pixels.dispose())
   pixelClock.flushFrame()
   expect(pixels.canvasPaintMode).toBe('pixels')
-  expect(fetches.mock.calls.filter(([url]) => String(url).includes('canvas-compose'))).toHaveLength(
-    1,
-  )
+  expect(
+    fetches.mock.calls.filter(([url]) => requestUrl(url).includes('canvas-compose')),
+  ).toHaveLength(1)
 })
 
 it('loads the compositor from the renderer asset override', async () => {
@@ -171,7 +171,7 @@ it('loads the scalar compositor in Chromium when SIMD validation fails', async (
   vi.spyOn(WebAssembly, 'validate').mockImplementationOnce(() => false)
   const fetches = vi.spyOn(globalThis, 'fetch')
   const kernel = await ComposeKernel.create()
-  const requests = fetches.mock.calls.map(([url]) => String(url))
+  const requests = fetches.mock.calls.map(([url]) => requestUrl(url))
   expect(requests).toHaveLength(2)
   expect(requests[0]).toContain('canvas-compose.wasm')
   expect(requests[1]).toContain('canvas-compose-scalar.wasm')
@@ -522,3 +522,8 @@ it('keeps packed glyph variants distinct and clears font-scoped stamps across me
   expect(target.cache.metrics.rasterCalls - cold.rasterCalls).toBe(variants.length)
   expect(target.cache.metrics.residentEntries).toBe(variants.length)
 })
+
+// A fetch spy sees a string, a URL or a Request, and String() on a Request is "[object Request]".
+function requestUrl(input: RequestInfo | URL): string {
+  return input instanceof Request ? input.url : String(input)
+}

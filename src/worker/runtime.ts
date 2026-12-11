@@ -1,4 +1,10 @@
-import type { TerminalFontMetrics, TerminalFontSettings } from '../term/types.js'
+import type {
+  TerminalFontMetrics,
+  TerminalFontSettings,
+  TerminalFittedFont,
+  TerminalSessionEventType,
+  TerminalSessionSubscription,
+} from '../term/types.js'
 import type { RuntimeOptions } from '../core/types.js'
 import { automaticGpuBackends, type GpuBackend } from '../render/shared/backend-order.js'
 import type { DeviceLease, DeviceOwner } from '../render/webgpu/device-owner.js'
@@ -17,11 +23,6 @@ import type { WebGpuTerminalRenderer } from '../render/webgpu/renderer.js'
 import { WebGpuUnavailableError } from '../render/webgpu/unavailable.js'
 import type { WebGlTerminalRenderer } from '../render/webgl/renderer.js'
 import { WebGlUnavailableError } from '../render/shared/webgl-unavailable.js'
-import type {
-  TerminalFittedFont,
-  TerminalSessionEventType,
-  TerminalSessionSubscription,
-} from '../term/types.js'
 import type {
   WorkerInitialize,
   WorkerLayout,

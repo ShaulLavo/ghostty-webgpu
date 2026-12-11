@@ -63,7 +63,9 @@ export function collectRowsToRebuild(
   })) {
     if (missingRows.has(row.y)) rows.set(row.y, row)
   }
-  return Array.from(rows.values()).sort((left, right) => left.y - right.y)
+  const sorted = Array.from(rows.values())
+  sorted.sort((left, right) => left.y - right.y)
+  return sorted
 }
 
 export function synchronizeCursorBlink(

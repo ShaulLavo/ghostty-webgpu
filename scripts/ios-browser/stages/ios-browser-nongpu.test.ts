@@ -38,7 +38,7 @@ const suites = [
   {
     stage: 'pointer-selection',
     file: 'src/dom/tests/pointer-selection.browser.test.ts',
-    hash: 'd1504dac38906a9dbe6d0326ed390350ed94aa4201a381ec20a5c8f464b65b6e',
+    hash: '342763e52d62f25a805ef6554f857ae70fbe1bc6af962249734b55fbd215979e',
     sites: [
       '296:0',
       '328:0',
@@ -66,13 +66,13 @@ const suites = [
       ],
       ['expect(harness.clock.timers.size).toBe(0)', 'expect(harness.clock.timers.size).toBe(1)'],
       ['pointer.dispose()', 'selection.clear()'],
-      ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
+      ['cleanups.splice(0).toReversed()', 'cleanups.splice(0)'],
     ],
   },
   {
     stage: 'hotkeys-focus',
     file: 'src/extensions/hotkeys/tests/focus.browser.test.ts',
-    hash: 'a6d84505b5d41c2fbe157db5f4c9f2ab46d878dd57b60677ea720566d5b56a4e',
+    hash: '933f9118e54fce59ced5b1d21fb3e8d372ae23dd77b334cbda3e7611ed17f35e',
     sites: [
       '136:0',
       '146:0',

@@ -44,7 +44,7 @@ test('pixel damage selects every DPR row and the inherited-filter case with orig
   assert.equal(source.match(/\bexpect\(/g)?.length, 19)
   assert.equal(source.match(/\bafterEach\(/g)?.length, 1)
   assert.equal(source.match(/new TestClock\(/g)?.length, 3)
-  assert(source.includes('for (const cleanup of cleanups.splice(0).reverse()) cleanup()'))
+  assert(source.includes('for (const cleanup of cleanups.splice(0).toReversed()) cleanup()'))
   assert.equal(source.match(/expect\.poll\(/g), null)
   assert.equal(source.match(/\b(?:setTimeout|setInterval|requestAnimationFrame)\(/g), null)
 })
@@ -64,7 +64,7 @@ test('pixel damage source gate rejects changed DPR rows, pixel oracles, loops, c
     ['toBeLessThan(canvas.width / 2)', 'toBeLessThan(canvas.width)'],
     ["toThrow('Injected output transport failure')", 'toBeDefined()'],
     ['copy.mockImplementationOnce', 'copy.mockImplementation'],
-    ['.splice(0).reverse()', '.splice(0)'],
+    ['.splice(0).toReversed()', '.splice(0)'],
     ['vi.restoreAllMocks()', 'vi.clearAllMocks()'],
     ["output.filter = 'opacity(50%)'", "output.filter = 'none'"],
     ['toBe(filter)', "toBe('none')"],

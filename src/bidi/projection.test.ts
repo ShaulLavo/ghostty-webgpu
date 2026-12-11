@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bidiProjection, writeBidiProjection } from './row.js'
+import { bidiProjection, writeBidiProjection, RowBidiMapper } from './row.js'
 import type { RenderRow } from '../core/types.js'
-import { RowBidiMapper } from './row.js'
 
 function row(y: number, text: string, selected = false): RenderRow {
   return {

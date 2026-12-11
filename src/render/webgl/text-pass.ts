@@ -229,7 +229,8 @@ export class WebGlTextPass {
     this.disposed = true
     this.context.useProgram(null)
     this.context.bindVertexArray(null)
-    for (const release of this.cleanup.reverse()) release()
+    this.cleanup.reverse()
+    for (const release of this.cleanup) release()
     this.cleanup.length = 0
   }
 

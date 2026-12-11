@@ -47,7 +47,7 @@ test('base resolves its complete program family at the supported host interface'
   const base = JSON.parse(await readFile(basePath, 'utf8'))
   const families = ['coreutils', 'findutils', 'grep', 'ripgrep', 'sed']
   assert.deepEqual(
-    Object.keys(base.dependencies).sort(),
+    Object.keys(base.dependencies).toSorted(),
     families.map((name) => `@waffle-os/${name}`),
   )
   const runtime = realpathSync(require.resolve(framework))

@@ -53,8 +53,9 @@ export function reportingFixturePlugin(
     enforce: 'pre',
     configureServer(server) {
       servers.add(server)
+      // The owner observes the close promise, which only ever resolves.
       if (server.httpServer && owner)
-        owner.ownFixture(
+        void owner.ownFixture(
           new Promise<void>((resolve) => server.httpServer?.once('close', resolve)),
           `vite-http-close:${server.config.server.port}`,
         )

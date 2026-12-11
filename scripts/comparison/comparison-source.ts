@@ -12,7 +12,7 @@ export async function comparisonSourceHash(root: string, runtimeRef?: string) {
     'scripts/comparison/build-comparison.ts',
   ])
   const hash = createHash('sha256')
-  for (const path of [...new Set(paths)].sort()) {
+  for (const path of [...new Set(paths)].toSorted()) {
     hash.update(path).update('\0')
     hash.update(await readFile(join(root, path))).update('\0')
   }

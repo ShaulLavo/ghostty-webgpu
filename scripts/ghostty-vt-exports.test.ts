@@ -30,19 +30,19 @@ it('keeps exactly the libghostty-vt exports the bindings and bridge call', async
   }
   expected.add('memory')
   expected.add('__indirect_function_table')
-  expect(GHOSTTY_VT_EXPORTS.toSorted()).toEqual(Array.from(expected).sort())
+  expect(GHOSTTY_VT_EXPORTS.toSorted()).toEqual(Array.from(expected).toSorted())
 })
 
 it('ships a libghostty-vt module with exactly the kept exports', async () => {
   const exports = WebAssembly.Module.exports(await wasmModule('ghostty-vt.wasm'))
-  expect(exports.map((item) => item.name).sort()).toEqual(GHOSTTY_VT_EXPORTS.toSorted())
+  expect(exports.map((item) => item.name).toSorted()).toEqual(GHOSTTY_VT_EXPORTS.toSorted())
 })
 
 it('drops unlisted exports and rejects a module missing a kept one', async () => {
   const bytes = new Uint8Array(await readFile(join(root, 'ghostty-vt.wasm')))
   const trimmed = trimWasmExports(bytes, new Set(['memory', 'ghostty_terminal_new']))
   const exports = WebAssembly.Module.exports(await WebAssembly.compile(trimmed))
-  expect(exports.map((item) => item.name).sort()).toEqual(['ghostty_terminal_new', 'memory'])
+  expect(exports.map((item) => item.name).toSorted()).toEqual(['ghostty_terminal_new', 'memory'])
   expect(() => trimWasmExports(bytes, new Set(['ghostty_not_exported']))).toThrow(
     /missing exports: ghostty_not_exported/,
   )

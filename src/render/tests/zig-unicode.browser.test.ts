@@ -1,5 +1,5 @@
 import { readSfntFontMetrics } from '../../term/font-metrics.js'
-import type { TerminalFontMetrics } from '../../term/types.js'
+import type { TerminalFontMetrics, TerminalFittedFont } from '../../term/types.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
@@ -12,7 +12,6 @@ import {
   zigUnicodeFixtures,
 } from '../../core/tests/zig-frame-fixtures.js'
 import type { RenderRow, RgbColor } from '../../core/types.js'
-import type { TerminalFittedFont } from '../../term/types.js'
 import { ZigFrameBuilder } from '../../core/zig-frame.js'
 import { CanvasGlyphRasterizer } from '../shared/atlas/canvas-rasterizer.js'
 import { glyphConstraint, isEmojiPresentationText } from '../shared/atlas/glyph-constraints.js'
@@ -26,7 +25,7 @@ import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { displayedPixels, fittedFont, TestClock } from '../webgl/tests/fixture.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
 
-const disposables: (() => void)[] = []
+const disposables: (() => void | Promise<void>)[] = []
 const devices: GPUDevice[] = []
 const devicePool: GPUDevice[] = []
 const resourceChecks: (() => void)[] = []
@@ -59,7 +58,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
-  for (const dispose of disposables.splice(0).reverse()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) await dispose()
   for (const check of resourceChecks.splice(0)) check()
   await Promise.all(devices.splice(0).map((device) => device.queue.onSubmittedWorkDone()))
   vi.restoreAllMocks()
@@ -157,8 +156,8 @@ async function nativeFixture(
       deviceFactory: createDevice,
       ...options,
     })
-    disposables.push(() => {
-      renderer.dispose()
+    disposables.push(async () => {
+      await renderer.dispose()
       expect(clock.frames.size).toBe(0)
       expect(clock.timers.size).toBe(0)
       if (unconfigure) expect(unconfigure).toHaveBeenCalledOnce()

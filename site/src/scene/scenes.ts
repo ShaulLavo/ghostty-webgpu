@@ -1,5 +1,4 @@
-import { load, names, type PieceName } from 'ascii.rest'
-import type { Piece } from 'ascii.rest'
+import { load, names, type PieceName, type Piece } from 'ascii.rest'
 import { sceneTheme, type SceneTheme } from './theme'
 
 // How much of a cell each of a scene's dots inks, as ascii.rest weighs them.
@@ -19,9 +18,9 @@ function inkShares(piece: Piece): number[] {
     .default(piece.meta.options)(piece.meta.still ?? 0, { paper: false, color })
     .split('\n')
   const shares = new Array<number>(palette.length).fill(0)
-  lines.forEach((line, y) => {
+  for (const [y, line] of lines.entries()) {
     for (let x = 0; x < line.length; x++) shares[color[y * cols + x]!]! += INK[line[x]!] ?? 0
-  })
+  }
   const total = shares.reduce((sum, share) => sum + share, 0) || 1
   return shares.map((share) => share / total)
 }

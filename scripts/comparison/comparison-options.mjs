@@ -103,7 +103,7 @@ export function measurementCases(variants, paths, counts, repetition) {
   const ordered = (values) => {
     const offset = Math.floor(repetition / 2) % values.length
     const rotated = values.slice(offset).concat(values.slice(0, offset))
-    return repetition % 2 ? rotated.reverse() : rotated
+    return repetition % 2 ? rotated.toReversed() : rotated
   }
   const treatments = ordered(variants).flatMap((variant) => {
     if (variant !== 'ghostty-webgpu' && variant !== 'ghostty-webgl') return [{ variant }]

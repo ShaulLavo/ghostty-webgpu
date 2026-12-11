@@ -44,7 +44,7 @@ function value(node: Expression, scope: Scope): Value {
       .map(
         (part, index) =>
           (part.value.cooked ?? '') +
-          (node.expressions[index] ? String(value(node.expressions[index], scope)) : ''),
+          (node.expressions[index] ? scalarText(value(node.expressions[index], scope)) : ''),
       )
       .join('')
   throw new Error(`Unsupported source value ${node.type}`)
@@ -56,15 +56,20 @@ function table(node: Expression, scope: Scope): Value[] {
   return rows
 }
 
+function scalarText(item: Value | undefined): string {
+  assert(typeof item !== 'object', 'Expected a scalar source value')
+  return String(item)
+}
+
 function title(pattern: string, item: Value): string {
   if (item && typeof item === 'object' && !Array.isArray(item))
     return pattern.replace(/\$(\w+)/g, (_match, key: string) => {
       assert(Object.hasOwn(item, key), `Missing title field ${key}`)
-      return String(item[key])
+      return scalarText(item[key])
     })
   const args = Array.isArray(item) ? item : [item]
   let index = 0
-  const result = pattern.replace(/%s/g, () => String(args[index++]))
+  const result = pattern.replace(/%s/g, () => scalarText(args[index++]))
   assert.equal(index, args.length, 'Unrecognized parameter title')
   return result
 }
@@ -110,14 +115,14 @@ function collectCall(call: CallExpression, state: Inventory): void {
   const [name, body, timeout] = call.arguments
   assert(name && name.type !== 'SpreadElement')
   const pattern = value(name, state.scope)
-  assert.equal(typeof pattern, 'string')
+  assert(typeof pattern === 'string')
   assert(body?.type === 'ArrowFunctionExpression' && body.body.type === 'BlockStatement')
   assert(call.arguments.length === 2 || call.arguments.length === 3)
   if (registration.name === 'describe') {
     assert.equal(call.arguments.length, 2)
     const names = registration.rows
-      ? table(registration.rows, state.scope).map((row) => title(String(pattern), row))
-      : [String(pattern)]
+      ? table(registration.rows, state.scope).map((row) => title(pattern, row))
+      : [pattern]
     collectDescriptions(body.body.body, names, state)
     return
   }
@@ -128,8 +133,8 @@ function collectCall(call: CallExpression, state: Inventory): void {
   }
   assert(Number.isFinite(timeoutMs) && timeoutMs > 0)
   const names = registration.rows
-    ? table(registration.rows, state.scope).map((row) => title(String(pattern), row))
-    : [String(pattern)]
+    ? table(registration.rows, state.scope).map((row) => title(pattern, row))
+    : [pattern]
   const line = state.source.slice(0, call.start).split('\n').length
   for (const fullName of names)
     state.cases.push({
@@ -179,10 +184,10 @@ function bind(
   }
   assert(binding.type === 'ArrayPattern' && Array.isArray(row))
   assert.equal(binding.elements.length, row.length)
-  binding.elements.forEach((item, index) => {
+  for (const [index, item] of binding.elements.entries()) {
     assert(item?.type === 'Identifier')
     scope.set(item.name, { kind: 'value', value: row[index] })
-  })
+  }
 }
 
 function collect(statements: readonly Statement[], state: Inventory): void {

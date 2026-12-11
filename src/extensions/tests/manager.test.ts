@@ -241,7 +241,7 @@ describe('extension attachment', () => {
     expect(manager.hasEvent('bell')).toBe(false)
     expect(manager.hasOsc(777)).toBe(false)
     expect(manager.command('run')).toBeUndefined()
-    manager.visitLinks((provider) => provider.provideLinks(createLinkLineSnapshot([]), 0))
+    manager.visitLinks(callback)
     manager.emit('bell', () => undefined)
     expect(callback).not.toHaveBeenCalled()
     unavailable = false
@@ -530,7 +530,7 @@ describe('extension attachment', () => {
 
   it.each(['OSC', 'command', 'OSC and command'])(
     'rejects a reentrant provider getter that acquires the outer %s ownership',
-    (conflict) => {
+    async (conflict) => {
       const cleanup = vi.fn()
       const observer = vi.fn()
       const command = vi.fn()
@@ -582,7 +582,7 @@ describe('extension attachment', () => {
       manager.observeOsc(7400, () => payload)
       expect(observer).toHaveBeenCalledExactlyOnceWith(payload)
       expect(manager.command('run')).toBe(command)
-      manager.command('run')!()
+      await manager.command('run')!()
       expect(command).toHaveBeenCalledOnce()
       expect(errors).toHaveLength(1)
       expect(errors[0]?.operation).toBe('extension.setup')
@@ -806,7 +806,7 @@ describe('interested-only hook indexes', () => {
       interested.dispose()
       manager.dispose()
       const iterationCounts = iterators.map((iterator) => iterator.mock.calls.length)
-      iterators.forEach((iterator) => iterator.mockRestore())
+      for (const iterator of iterators) iterator.mockRestore()
       expect(iterationCounts).toEqual([0, 0, 0])
       expect(input).toHaveBeenCalledTimes(3)
       expect(setup).toHaveBeenCalledTimes(count)
@@ -843,7 +843,7 @@ describe('interested-only hook indexes', () => {
       const identityMutations = mutations.map(
         (mutation) => mutation.mock.calls.filter(([key]) => key === target).length,
       )
-      mutations.forEach((mutation) => mutation.mockRestore())
+      for (const mutation of mutations) mutation.mockRestore()
       expect(identityMutations).toEqual([0, 0, 0, 0])
       expect(first.api).toBe(1)
       expect(apis).toEqual(Array.from({ length: 100 }, (_, index) => index + 2))

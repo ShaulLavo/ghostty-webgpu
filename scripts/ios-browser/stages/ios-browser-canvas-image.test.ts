@@ -127,7 +127,7 @@ test('canvas-image source identity preserves GPU paths, pixel oracles, clocks an
       'expect(f.terminal.submittedFrame!.nativeRevision).toBe(captured)',
       'expect(captured).toBeGreaterThan(0)',
     ],
-    ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
+    ['cleanups.splice(0).toReversed()', 'cleanups.splice(0)'],
     ['afterAll(() => runtime.dispose())', 'afterAll(() => {})'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))

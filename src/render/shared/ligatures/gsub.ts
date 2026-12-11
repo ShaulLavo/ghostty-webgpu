@@ -161,7 +161,9 @@ class GsubTable {
       const lookupCount = view.getUint16(feature + 2)
       for (const lookup of readUint16s(view, feature + 4, lookupCount)) lookups.add(lookup)
     }
-    return Array.from(lookups).sort((left, right) => left - right)
+    const sorted = Array.from(lookups)
+    sorted.sort((left, right) => left - right)
+    return sorted
   }
 
   private defaultLangSys(scripts: number): number | undefined {
@@ -712,7 +714,9 @@ function shapeSegment(
     if (cause === workExhausted) return []
     throw cause
   }
-  return ranges.filter(([start, end]) => end - start > 1).sort((left, right) => left[0] - right[0])
+  const ligatures = ranges.filter(([start, end]) => end - start > 1)
+  ligatures.sort((left, right) => left[0] - right[0])
+  return ligatures
 }
 
 function applyLookup(lookup: Lookup, glyphs: Glyph[], ranges: [number, number][]): void {

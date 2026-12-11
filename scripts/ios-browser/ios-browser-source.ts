@@ -19,47 +19,47 @@ import { nativeStage } from './ios-browser-stages.ts'
 // These source identities bind the independent manifests to the complete original files.
 export const nativeSourceHashes = {
   'legacy-text': '3335534124bd8eb476e9e66c6e93028d31a33532354c009c5a54dbec10cdcf70',
-  'pointer-selection': 'd1504dac38906a9dbe6d0326ed390350ed94aa4201a381ec20a5c8f464b65b6e',
-  'hotkeys-focus': 'a6d84505b5d41c2fbe157db5f4c9f2ab46d878dd57b60677ea720566d5b56a4e',
+  'pointer-selection': '342763e52d62f25a805ef6554f857ae70fbe1bc6af962249734b55fbd215979e',
+  'hotkeys-focus': '933f9118e54fce59ced5b1d21fb3e8d372ae23dd77b334cbda3e7611ed17f35e',
   'renderer-benchmark': 'd3e609f5a147b7dac46f2ca5531e1447626e196ddfc2361b5d994d4a79fb2b06',
   'text-pass': '2ab9b20b3237287b4055522c1121b27d88dd42638cb9f29399ed19feea8580e9',
-  selector: 'ca473b572daed73babe5638dc7eca83f0287567059ea79f834c1b3e27cb80e08',
+  selector: 'bee416ee3be661f154961139398153df7384661246ae49c0a4898acce1787c0b',
   'shared-atlas': '5ff91f4821cb7a38ef48c05c7af56ad03f47515598e23788d98a41b6f6c1080e',
   webgpu: 'cf5a892d5408e08a3eb2cf9e173eb4eef6bdd16033878136c7f027200983537d',
   'atlas-registry': 'a83e3be81d52bb63d1174963720a6aec96e4adcd937f3d80c7889372d7685e67',
   'gpu-textures': '36d97f545cd9c4df0da5173519905fa0202940e3b39bd220f71fa0c60bb2db40',
-  'displayed-frame-boundaries': 'a8da877053d6f286f9385df38988ea04c1905b19063bced8869dfa1ca5af4abb',
-  'canvas-image': '0f996263395c91f353bddb753170cf2f22744337444c1bfd74dff58953e904a4',
-  'selection-worker-ownership': '9fa9bd156d6f7c231b29e7a9a7bfb2ce77200d292f27b4c2151ba2c050c95a0c',
+  'displayed-frame-boundaries': 'd0074b0ff0bf7979b3d5a2bd1ab571565fa8e1195fd4b627cb6dffde03e6792f',
+  'canvas-image': '797ee6fe91acc9202eb883de42ad786373a76ec0b7df835a67f7a32daf0ce164',
+  'selection-worker-ownership': '0305246c2249ed1fc148ada53e6e8dd90c2ae9ab4b9af6a89eb6a6c736a4b635',
   'glyph-fidelity': '3ce593ef9b04763ab23567d82fd8f45affdacc7aee086d3ee87a7a7e25cf4226',
   'worker-write-queue': '2aa001b11660f19483d562436a19c3343a1efdc1d5f28e3dd4f1728d4ad812e2',
-  'managed-fallback': '9e60c1ddcaa14dd6d0cab493021e94ea76ecde8b130053fc263f65600bf68fea',
-  'ui-declarations': '584ceefab74d950490fb69b6573b8bd095dfa4486badf3b34f4d4c0a7de9dec4',
-  'output-timing': 'bf0c2d070b92cb9f069c23b0ae1f806ed3e8a3034a86ee292109ce29146b2e15',
+  'managed-fallback': 'd0a5cd2a23a05ecb2291731464b896ad6fc4428f8ac79dcac02a1716ea18404b',
+  'ui-declarations': '57db3d23f4eddedbb0918f0db91e05360d916cc98a5f8053b4c7dc5c2812c5e6',
+  'output-timing': 'd218321140e8cdc7793fcd12437201c59060f8545371c82d727505b2ba3fa74c',
   'mac-keybindings': '39e5e56d97a3ef3ca7e153dea5e07b02208ccb42c82f891717dc5b891a575464',
-  'ghostty-keymap': 'd724190310a07fbece20a0e6b30913f4c6810ede92755a70c735b85488b17bee',
-  'dom-appearance': 'e8a24dfb18a1ffb105254f7bb17557a5d528286567f1706f855c30bbe90b2286',
+  'ghostty-keymap': '6a3ddb878cd58cb882731fd3d9221b81db860e5d729ff03f79577adee18cc753',
+  'dom-appearance': 'bc8d780141532e4f2fbec0d78c27329d631c3e08d225b48a9376e28d51558bc2',
   'mounted-scroll': 'f35318fbe0a070112b37b635646a45c52373f25012daee717931d5e1fb657dc0',
   'canvas-theme-cache': 'e65383bd06d3b8d4c170be7f55e197edd5f10110c0c2fe11b4afa01db9a74a7a',
-  'canvas-zwj': '3d79a6f37c2c82dd2ecdab524110db44a8e12cb0adef9bc199546834681b3393',
-  pixels: 'bd9d33a50d360fe1f7e37e6d24fe7c6898c72354774d17f7ae44319c434f7be7',
-  'glyph-constraints': '69ff4afc4d2cd6ddace701f3ea78f0600567385c252814e1e99128e53a8d3688',
-  sprites: '0431a8b94e811335b4e379a7c46132eef0e17afe8bfa407dfea11b3310725d79',
+  'canvas-zwj': 'caa8cb07f1da9874a3e4a4e135b32016cd21c7b3914b436d60f7943f1da95111',
+  pixels: '5c2b5ad34941318542a17bbb6de0d8c8bd15a3ce72a0c890f828b411c32da25d',
+  'glyph-constraints': 'd363b92d75f2b4f2a9f5370ed4dbdba0a4219700fc5dd8f13605ce9f299283cd',
+  sprites: '1a314820a0ecf259e14e932635c23d97dfc466652dd93af799adebbf7a0921aa',
   'displayed-pixels-fixture': 'bf1a8296342bb21c73db9bb6b360ac212e91592cb9f1667425e6fbc28c924a68',
-  'canvas-scroll': '7446f0f82bd9162c5603fd39c3e5d9fcade17ee39a301e70ef1f962472d879d5',
-  'pixel-damage': 'fc2b0f2d8eb1996d8b2d701c0301cc97ab574b761ece37d724bd66a60e9c9c0d',
+  'canvas-scroll': 'b7deba1457dc993f73c0ba527ab890a1608f3e19652c475dba6201342cf64f33',
+  'pixel-damage': '93f640be26aee19c1065ea9ece4a812f617a06b04f11dd7eeeca75671e0c8ca1',
   'stamp-cache': '2cf8b38f0e3e96b61c49bb97e38228ae1354555362ba751e1808758b7fc3734f',
   'canvas-rasterizer': '8572318c4f8d21597e3f2bcc6839b9e4e995fdc232c861b9c7eec673712fea8a',
   'font-geometry': 'dcff759bd96b31d31502d8e4def1779cf8d2b3d205fc707bec22b2da2f867f5a',
   'font-fixture': '486c29aff0129d653623f7c2e648a3af9dff54633d5839c9cf2b8b9dc2a92086',
   'module-mock': '1c86b14a70f1e4fd5ddd9b34fb1d15e568658f7c6ad5d0af79acef4c510d1d0c',
   history: '79041b297947dd29b15db47c309c67824920e4fa4f6e4d188d0a190237b5073e',
-  'readline-layout': 'f77d6fb706f1ab763419bfbc9b79b24f6b95d04728da935ff03c80564bee5eaa',
+  'readline-layout': '82b959f19906832b2c71ab3c54992f064b050f28b951d71bc32acba948c3c6ae',
   'write-queue': 'd0276b105cc6414a1f221d8017f7c55ac20b5ea5f0870d567edcff3d02ed5af6',
-  presentation: '260ba662d05c79c94cf882b41d2fec08bed3729071d8b4a824333623a2f2e004',
-  'scrollbar-async': '91523a381d83ef2e6edc4c9e3f7c81413a16245bcdf1923de4e61eeb4862b778',
+  presentation: 'c298b38e2c193579eefcca66bc88d56d967321c3baec1170a50388d7813ae5b8',
+  'scrollbar-async': '63867dff72e6830ff35678be8748489cd57b49a9f41cec42e1d38e94802d4031',
   synthetic: '03a1e75067aa2b740cb42610398515b727410bd7f84cb3b5bb0d1f97c93cd9a3',
-  viewport: 'fd9b16ee545bce85c021f522e79d4d5d58b71e86f57d4da87c006857e162f2da',
+  viewport: 'bd48eda7aebd438be970d36a61d0683e750ec4a1e515c9c045ccb8a8950dc37b',
   'bulk-snapshot': '172d11118d4f39b977dd801d8c50c2b54449f803a0620e018bdfd1e8d8aaa7e2',
   measurement: '314c6aa438c4360fdcd1d82a703af17554d431bf7c9a826c4c36785dba68b6e3',
   'font-resources': '3797d793a8a78af81bc068d525c303f515b72f91ae962c3bca387b3cdfc20c1a',
@@ -85,7 +85,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'src/core/tests/per-cell-reader.ts':
     'ebd8d484aa2c88f45548f766ec46a61105b617fafb5bb2de1b35e9f4379cfbdd',
   'src/dom/tests/displayed-session.ts':
-    '836e13354f44dce53a7979d913881f7a836293c19d9305092bf96038a4ce927f',
+    'cbdef9978196a057cb7a1a679c9d9f8be0f3cd701a468ffa3e7ea6a04b798ccd',
   'src/dom/tests/fixtures/font-resource/README.md':
     'a3c555703d0f4d650e35d0e3b8fa1bab4e6d65e1c6df6cc12c5191067c3f7d11',
   'src/dom/tests/fixtures/font-resource/before.woff2':
@@ -101,7 +101,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'src/render/canvas/tests/reference-renderer.ts':
     '450bae25105f15a9caa06bbee98af1bf74becc2aa85657923eca69583392ee35',
   'src/render/canvas/tests/reference-target.ts':
-    'ecfcd809a1847529d3d2669d5c0f35f17fc066d5aaa2dfff54883ed333634f98',
+    'f2d4d6e17a5031b7a908cd80299588fc0dafdcb972a112acb21e5c6bd1de6f0f',
   'src/render/canvas/tests/zwj-emoji.ttf':
     '0351d72344b62795cfe1410e2166f396f3a69846d23c81de0c60b79d511cce56',
   'src/render/pixels/tests/reference-stamp-cache.ts':
@@ -209,11 +209,13 @@ export async function nativePinnedImports(
     // Setup files run before every stage wherever they live, so they are pinned by path.
     return Array.from(reached)
       .filter((file) => setup.includes(file) || isTestOwned(file))
-      .sort()
+      .toSorted()
   } finally {
-    await Promise.resolve(server?.close()).finally(() =>
-      rm(cacheDir, { force: true, recursive: true }),
-    )
+    try {
+      await server?.close()
+    } finally {
+      await rm(cacheDir, { force: true, recursive: true })
+    }
   }
 }
 

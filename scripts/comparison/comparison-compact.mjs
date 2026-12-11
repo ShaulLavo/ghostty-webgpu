@@ -74,7 +74,7 @@ function gpu(value) {
 async function timeline(run, directory) {
   const presentations = run.latency.presentations.filter((entry) => entry.operation === 'input')
   const p50 = quantile(run.latency.input, 0.5)
-  const selected = presentations.sort(
+  const selected = presentations.toSorted(
     (a, b) => Math.abs(a.milliseconds - p50) - Math.abs(b.milliseconds - p50),
   )[0]
   const trace = await readComparisonArtifact(join(directory, run.latency.trace), { gzip: true })

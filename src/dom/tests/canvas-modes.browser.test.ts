@@ -17,7 +17,7 @@ beforeAll(async () => {
   runtime = await GhosttyRuntime.create()
 })
 afterEach(async () => {
-  for (const terminal of terminals.splice(0).reverse()) await terminal.dispose()
+  for (const terminal of terminals.splice(0).toReversed()) await terminal.dispose()
   for (const host of hosts.splice(0)) host.remove()
   vi.restoreAllMocks()
 })

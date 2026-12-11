@@ -4,14 +4,14 @@ import { attachCanvasImage, observeDisplayedFrame } from '../../render/shared/di
 import { FrameObserver } from '../../render/shared/frame-observer.js'
 import { CanvasImageRelay } from '../canvas-image.js'
 import { CapturedSubmission } from '../submitted-frame.js'
-import { LocalTerminalExecution } from '../execution-local.js'
+import type { LocalTerminalExecution } from '../execution-local.js'
 import { calculateTerminalFittedFont } from '../fit.js'
 import { createCommittedExecution } from './committed-execution.js'
 
 const cleanups: Array<() => void> = []
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
 })
 
 type Snapshot = Parameters<LocalTerminalExecution['submit']>[0]
@@ -402,7 +402,7 @@ it('clones only the literal public worker text-frame schema', async () => {
   f.capture().notify('drawn')
   const clone = structuredClone(f.execution.textFrame()!)
   expect(Object.getOwnPropertySymbols(clone)).toEqual([])
-  expect(Object.keys(clone).sort()).toEqual(['cursor', 'paintedCursor', 'renderHeld', 'rows'])
+  expect(Object.keys(clone).toSorted()).toEqual(['cursor', 'paintedCursor', 'renderHeld', 'rows'])
 })
 
 it('keeps the effective grid-bump layout through resubmission', async () => {

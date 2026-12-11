@@ -653,12 +653,12 @@ for (const platform of ['linux', 'darwin']) {
     assert.deepEqual(result.browserVersion, version)
   })
 
-  for (const [name, version] of [
-    ['missing', { product }],
-    ['empty', { product, userAgent: '' }],
-    ['null', { product, userAgent: null }],
-    ['numeric', { product, userAgent: 42 }],
-    ['whitespace-only', { product, userAgent: ' \r\n\t' }],
+  for (const { name, version } of [
+    { name: 'missing', version: { product } },
+    { name: 'empty', version: { product, userAgent: '' } },
+    { name: 'null', version: { product, userAgent: null } },
+    { name: 'numeric', version: { product, userAgent: 42 } },
+    { name: 'whitespace-only', version: { product, userAgent: ' \r\n\t' } },
   ]) {
     test(`${platform} ${name} actual user agent rejects before process observation`, async () => {
       const external = boundary({ platform, version })

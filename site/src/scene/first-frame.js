@@ -16,13 +16,13 @@ const paintFrame = (text) => {
   const dots = new Uint8Array(sceneCols * sceneRows)
   const ink = new Uint8Array(sceneCols * sceneRows)
   let at = 0
-  lines.forEach((line, y) => {
+  for (const [y, line] of lines.entries()) {
     for (let x = 0; x < line.length; x++) {
       if (line[x] === ' ') continue
       dots[y * sceneCols + x] = LEVEL[line[x]] ?? 0
       ink[y * sceneCols + x] = colors.charCodeAt(at++) - 48
     }
-  })
+  }
   const ratio = devicePixelRatio || 1
   const grid = sceneGrid(host.clientWidth, ratio, sceneCols, sceneRows, innerHeight)
   host.style.height = `${grid.height}px`

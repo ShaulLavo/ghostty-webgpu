@@ -81,7 +81,8 @@ export async function createCompatibleTerminalRenderer(
   signal?.throwIfAborted()
   const renderer = await createRenderer(options, signal)
   if (signal?.aborted) {
-    renderer.dispose()
+    // The abort settles now; the GPU queue fence that disposal waits on may finish later.
+    void Promise.resolve(renderer.dispose()).catch((cause: unknown) => options.onError?.(cause))
     signal.throwIfAborted()
   }
   return renderer

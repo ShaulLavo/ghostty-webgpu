@@ -353,7 +353,7 @@ async function main() {
       target: 'browser',
       naming: 'browser.js',
     })
-    assert(build.success, build.logs.join('\n'))
+    assert(build.success, build.logs.map((log) => log.message).join('\n'))
     await cp(join(root, 'ghostty-vt.wasm'), join(scratch, 'native.wasm'))
     await cp(join(root, 'bridge.wasm'), join(scratch, 'bridge.wasm'))
     const legacyRoot = dirname(require.resolve('ghostty-web/package.json'))
@@ -445,7 +445,7 @@ async function main() {
     // Exit status covers runner integrity. Every conformance failure is in results.json.
   } finally {
     await browser?.close()
-    server?.stop(true)
+    await server?.stop(true)
     await rm(scratch, { recursive: true, force: true })
   }
 }

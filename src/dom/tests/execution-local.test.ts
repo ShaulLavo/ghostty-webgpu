@@ -8,7 +8,7 @@ const cleanups: Array<() => void> = []
 const decoder = new TextDecoder()
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
 })
 
 describe('local terminal execution owner', () => {

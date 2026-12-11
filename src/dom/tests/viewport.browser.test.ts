@@ -10,7 +10,7 @@ beforeAll(async () => {
   runtime = await GhosttyRuntime.create()
 })
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
 })
 afterAll(() => runtime.dispose())
 

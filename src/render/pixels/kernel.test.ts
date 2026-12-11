@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runtimeWasmAssets } from '../../core/assets.js'
 import { canvasWasmAssets, ComposeKernel, type ComposeExports } from './kernel.js'
+import { requestUrl } from '../../tests/request-url.js'
 
 const root = resolve(import.meta.dirname, '../../..')
 const compilerAvailable = spawnSync('zig', ['version']).status === 0
@@ -24,7 +25,7 @@ beforeAll(async () => {
       expect(
         WebAssembly.Module.exports(module)
           .map((entry) => `${entry.name}:${entry.kind}`)
-          .sort(),
+          .toSorted(),
       ).toEqual(
         [
           'memory:memory',
@@ -34,7 +35,7 @@ beforeAll(async () => {
           'compose_fill:function',
           'compose_stamp:function',
           'compose_move:function',
-        ].sort(),
+        ].toSorted(),
       )
       arms.push(new ComposeKernel(instance.exports as unknown as ComposeExports))
     }
@@ -213,13 +214,13 @@ describe('compositor asset loading', () => {
     const simd = readFileSync(resolve(root, 'canvas-compose.wasm'))
     const scalar = readFileSync(resolve(root, 'canvas-compose-scalar.wasm'))
     const fetchMock = vi.fn(async (input: URL | RequestInfo) =>
-      String(input).includes('scalar') ? new Response(scalar) : new Response(simd),
+      requestUrl(input).includes('scalar') ? new Response(scalar) : new Response(simd),
     )
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(WebAssembly, 'validate').mockImplementationOnce(() => false)
     const kernel = await ComposeKernel.create()
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(String(fetchMock.mock.calls[1]![0])).toContain('canvas-compose-scalar.wasm')
+    expect(requestUrl(fetchMock.mock.calls[1]![0])).toContain('canvas-compose-scalar.wasm')
     expect(kernel.memory.buffer.byteLength).toBe(131072)
   })
 })
@@ -320,14 +321,14 @@ describe.skipIf(!compilerAvailable)(
           const destination = [241, 5, 127, da]
           const source = [3, 253, 118, sa]
           const expected = reference(destination, source)
-          arms.forEach((arm, index) => {
+          for (const [index, arm] of arms.entries()) {
             view(arm, pointers[index]!, 4).set(destination)
             fill(arm, pointers[index]!, 1, 1, source)
             expect([...view(arm, pointers[index]!, 4)]).toEqual(expected)
-          })
+          }
         }
       }
-      arms.forEach((arm, index) => arm.release(pointers[index]!))
+      for (const [index, arm] of arms.entries()) arm.release(pointers[index]!)
     })
 
     it('covers effective opacity, A8 tint alpha and intrinsic RGBA without double application', () => {
@@ -410,25 +411,25 @@ describe.skipIf(!compilerAvailable)(
       }
       const pointers = arms.map((arm) => arm.allocate(7 * 9 * 4 + 1))
       const expected = new Uint8Array(7 * 9 * 4)
-      arms.forEach((arm, index) => view(arm, pointers[index]! + 1, expected.length).fill(0))
+      for (const [index, arm] of arms.entries())
+        view(arm, pointers[index]! + 1, expected.length).fill(0)
       for (let operation = 0; operation < 256; operation++) {
         const color = [random() & 255, random() & 255, random() & 255, random() & 255]
         const opacity = random() & 65535
         for (let p = 0; p < expected.length; p += 4)
           expected.set(reference(expected.slice(p, p + 4), color, opacity), p)
-        arms.forEach((arm, index) => {
+        for (const [index, arm] of arms.entries()) {
           fill(arm, pointers[index]! + 1, 7, 9, color, opacity)
           expect(view(arm, pointers[index]! + 1, expected.length)).toEqual(expected)
-        })
+        }
       }
-      arms.forEach((arm, index) => {
+      for (const [index, arm] of arms.entries())
         arm.check(arm.exports.compose_clear(pointers[index]! + 1, 7, 9, 1, 2, 5, 3))
-      })
       for (let index = 1; index < arms.length; index++)
         expect(view(arms[index]!, pointers[index]! + 1, expected.length)).toEqual(
           view(arms[0]!, pointers[0]! + 1, expected.length),
         )
-      arms.forEach((arm, index) => arm.release(pointers[index]!))
+      for (const [index, arm] of arms.entries()) arm.release(pointers[index]!)
     })
 
     it('clips negative origins, padded stride and restricted row rectangles', () => {

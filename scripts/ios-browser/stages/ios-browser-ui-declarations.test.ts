@@ -88,7 +88,7 @@ test('UI declaration identity preserves DOM events, metrics, mutation checks and
     ["'preeditAppearance'", "'preeditObserver'"],
     ['expect(styleReads).toHaveBeenCalledTimes(1)', 'expect(styleReads).toHaveBeenCalledTimes(2)'],
     ['Number.NaN', '0'],
-    ['cleanups.splice(0).reverse()', 'cleanups.splice(0)'],
+    ['cleanups.splice(0).toReversed()', 'cleanups.splice(0)'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))
 })

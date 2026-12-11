@@ -158,8 +158,8 @@ async function artifactIdentity(
 
 async function artifactIdentities(root: string, artifacts: string) {
   const entries = await releasePackages(root)
-  const filenames = (await readdir(artifacts)).filter((name) => name.endsWith('.tgz')).sort()
-  const expected = entries.map((entry) => entry.filename).sort()
+  const filenames = (await readdir(artifacts)).filter((name) => name.endsWith('.tgz')).toSorted()
+  const expected = entries.map((entry) => entry.filename).toSorted()
   if (JSON.stringify(filenames) !== JSON.stringify(expected)) {
     throw new ReleaseError('Release tarball set differs from the source package inventory')
   }
@@ -192,7 +192,7 @@ export async function validateReleaseArtifacts(options: {
   if (manifest.packages.length !== identities.length)
     throw new ReleaseError('Release manifest package count differs')
   const recordedPackages = manifest.packages
-  identities.forEach((identity, index) => {
+  for (const [index, identity] of identities.entries()) {
     const recorded: unknown = recordedPackages[index]
     if (
       !isObject(recorded) ||
@@ -202,7 +202,7 @@ export async function validateReleaseArtifacts(options: {
         `Release manifest identity or checksum differs for ${identity.filename}`,
       )
     }
-  })
+  }
   if (tag === undefined) return
   const terminal = identities.find((entry) => entry.name === 'ghostty-webgpu')
   if (!terminal) throw new ReleaseError('Terminal release identity is missing')

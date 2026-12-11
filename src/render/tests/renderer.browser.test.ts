@@ -49,7 +49,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
-  for (const renderer of renderers) renderer.dispose()
+  for (const renderer of renderers) await renderer.dispose()
   renderers.clear()
   const losses = Array.from(devices, (device) => device.lost)
   for (const device of devices) device.destroy()
@@ -111,7 +111,7 @@ it('shares the default device across canvases while disposal, failure and reopen
   second.refreshRows(0, 1)
   clocks[1]!.flushFrame()
   expect(await second.capturePixels()).toEqual(before)
-  first.dispose()
+  await first.dispose()
   expect(destroy).not.toHaveBeenCalled()
   const context = canvases[2]!.getContext('webgpu')!
   const configure = vi.spyOn(context, 'configure').mockImplementationOnce(() => {
@@ -127,9 +127,9 @@ it('shares the default device across canvases while disposal, failure and reopen
   clocks[2]!.flushFrame()
   expect(requests).toHaveBeenCalledOnce()
   expect(await reopened.capturePixels()).toEqual(before)
-  second.dispose()
+  await second.dispose()
   expect(destroy).not.toHaveBeenCalled()
-  reopened.dispose()
+  await reopened.dispose()
   await shared.lost
   expect(destroy).toHaveBeenCalledOnce()
   requests.mockRestore()
@@ -188,7 +188,7 @@ it('coalesces damage, uploads only dirty rows, and leaves clean idle empty', asy
   expect(renderer.metrics.rebuiltRows).toBe(2)
   expect(renderer.metrics.instanceUploadOperations).toBe(2)
   expect(source.acknowledgements).toBe(2)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -349,7 +349,7 @@ it('schedules bounded row refreshes and texture-atlas clears without a standing 
   expect(() => renderer.refreshRows(2, 1)).toThrow('startRow must not exceed endRow')
   expect(() => renderer.refreshRows(0, 3)).toThrow('renderer row count')
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -394,7 +394,7 @@ it('submits one frame per blink transition without a standing animation frame', 
   renderer.setDocumentVisible(false)
   expect(clock.frames.size).toBe(0)
   expect(clock.timers.size).toBe(0)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -431,7 +431,7 @@ it('renders cursor-only terminal mutations even when row damage is clean', async
     viewport: { x: 1, y: 1 },
   })
   expect(source.acknowledgements).toBe(1)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -473,7 +473,7 @@ it('keeps cursor and refresh paints free of styled-row reads', async () => {
   clock.flushFrame()
   expect(readRows).not.toHaveBeenCalled()
   expect(renderer.hasPendingFrame).toBe(false)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -510,7 +510,7 @@ it('separates CSS grid size from DPR backing resources and ignores semantic no-o
   clock.flushFrame()
   expect(renderer.metrics.rebuiltRows).toBe(rebuilt + 2)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -533,7 +533,7 @@ it('canonicalizes fractional CSS cell metrics to the integer native DPR grid', a
   expect(canvas.width).toBe(32)
   expect(canvas.height).toBe(62)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -564,7 +564,7 @@ it('repaints synchronously on resize so the wiped backbuffer is never presented'
   clock.flushFrame()
   expect(renderer.metrics.submittedFrames).toBe(submitted + 2)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -595,7 +595,7 @@ it('coalesces a runtime font change into one full repaint', async () => {
   expect(clock.frames.size).toBe(0)
   expect(renderer.metrics.atlasCacheMisses).toBe(misses + 1)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -632,7 +632,7 @@ it('publishes immutable copied frame state after accepted updates', async () => 
   clock.flushFrame()
   expect(frames).toHaveLength(2)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -686,7 +686,7 @@ it('recovers through a replacement device and submits a full repaint', async ({ 
   expect(renderer.metrics.atlasUploadedBytes).toBe(uploadedBeforeRestore + 4 * 512 * 512)
   expect(renderer.metrics.atlasUploadOperations).toBe(operationsBeforeRestore + 4)
   expect(await renderer.capturePixels()).toEqual(beforePixels)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -773,7 +773,7 @@ it('keeps device replacement retryable after acquisition fails', async ({ skip }
   expect(clock.frames.size).toBe(1)
   expect(errors).toHaveLength(1)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -816,7 +816,7 @@ it('unwinds a replacement when post-acquisition setup fails', async () => {
   clock.flushFrame()
   await expect.poll(() => renderer.metrics.deviceRestores).toBe(1)
 
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })
 
@@ -997,7 +997,7 @@ it('consumes the real libghostty-vt damage contract in a browser', async () => {
   clock.flushFrame()
   expect(renderer.metrics.submittedFrames).toBe(4)
   expect(frames.at(-1)?.cursor.visible).toBe(false)
-  renderer.dispose()
+  await renderer.dispose()
   state.dispose()
   terminal.dispose()
   runtime.dispose()
@@ -1066,8 +1066,8 @@ it('paints WASM ASCII and Unicode frames without JS row reads', async () => {
     expect(native.metrics.zigFrames).toBe(4)
     expect(readRows).not.toHaveBeenCalled()
   } finally {
-    native.dispose()
-    js.dispose()
+    await native.dispose()
+    await js.dispose()
     runtime.dispose()
   }
 })
@@ -1103,7 +1103,7 @@ it('keeps native frame callbacks current for DOM text and cursor consumers', asy
     expect(onFrame.mock.calls.at(-1)![0].cursor.viewport.x).toBe(6)
     expect(renderer.metrics.zigFrames).toBe(2)
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     runtime.dispose()
   }
 })
@@ -1139,7 +1139,7 @@ it('drops stale paint callbacks after a nested resize invalidates the image', as
     expect(renderer.metrics.zigFrames).toBe(2)
     expect(renderer.hasPendingFrame).toBe(false)
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     runtime.dispose()
   }
 })
@@ -1175,7 +1175,7 @@ it('drops queued Zig overlay rows when the grid shrinks before painting', async 
     renderer.resize({ columns: 8, rows: 2 })
     expect(renderer.metrics.zigFrames).toBe(2)
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     runtime.dispose()
   }
 })
@@ -1222,7 +1222,7 @@ it.each(['onFrame', 'onRowsPainted'] as const)(
       expect(renderer.metrics.zigFrames).toBe(5)
       expect(onPaint.mock.calls).toHaveLength(5)
     } finally {
-      renderer.dispose()
+      await renderer.dispose()
       runtime.dispose()
     }
   },
@@ -1266,7 +1266,7 @@ it('recovers after a Zig builder replacement allocation fails', async () => {
     renderer.resize({ columns: 9, rows: 2 })
     expect(renderer.metrics.zigFrames).toBe(3)
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     runtime.dispose()
   }
 })
@@ -1308,7 +1308,7 @@ it.each(['onFrame', 'onRowsPainted'] as const)(
       expect(textByRow.get(1)).toBe('second')
       expect(state.dirty).toBe(RenderStateDirty.False)
     } finally {
-      renderer.dispose()
+      await renderer.dispose()
       runtime.dispose()
     }
   },
@@ -1372,7 +1372,7 @@ it('copies no native listener rows for cursor and painted-row ID consumers, then
     expect(readRows).not.toHaveBeenCalled()
     expect(retained.rows.map((row) => row.text)).toEqual(text)
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     runtime.dispose()
   }
 })
@@ -1537,11 +1537,12 @@ it.each([
         throw failure
       })
     const destroy = vi.spyOn(device, 'destroy')
+    let disposals: Promise<void>[] = []
     try {
       expect(renderer.hasPendingFrame).toBe(true)
       expect(renderer.hasPendingTimer).toBe(paint)
-      renderer.dispose()
-      renderer.dispose()
+      // Both disposals stay pending until the held queue fence settles below.
+      disposals = [renderer.dispose(), renderer.dispose()]
       renderer.schedule()
       renderer.notifyWrite()
       expect(renderer.hasPendingFrame).toBe(false)
@@ -1554,11 +1555,13 @@ it.each([
       if (settlement !== 'throw') expect(destroy).not.toHaveBeenCalled()
       if (settlement === 'resolve') completion.resolve(undefined)
       if (settlement === 'reject') completion.reject(failure)
+      await Promise.all(disposals)
       await expect.poll(() => destroy.mock.calls.length).toBe(1)
       await device.lost
       expect(destroy).toHaveBeenCalledTimes(1)
     } finally {
       completion.resolve(undefined)
+      await Promise.allSettled(disposals)
       try {
         await submitted.catch(() => {})
         device.destroy()
@@ -1599,7 +1602,7 @@ async function withSteadyRows(
     clock.flushFrame()
     await check({ terminal, renderer, clock, canvas })
   } finally {
-    renderer.dispose()
+    await renderer.dispose()
     state.dispose()
     terminal.dispose()
     runtime.dispose()
@@ -1705,7 +1708,7 @@ it('submits both default surfaces before callbacks can reenter a peer terminal',
   armed = true
   sources[0]!.dirtyRow(0)
   sources[1]!.dirtyRow(0)
-  pair.forEach((renderer) => renderer.refreshRows(0, 0))
+  for (const renderer of pair) renderer.refreshRows(0, 0)
   pair[0]!.notifyWrite()
   pair[1]!.notifyWrite()
   await expect.poll(() => pair[1]!.metrics.submittedFrames).toBe(before[1]! + 2)
@@ -1713,7 +1716,7 @@ it('submits both default surfaces before callbacks can reenter a peer terminal',
   expect(acknowledgedAtCallback).toBe(acknowledgedBefore + 1)
   expect(submissions.mock.calls.map((call) => Array.from(call[0]).length)).toEqual([2, 1])
   submissions.mockRestore()
-  for (const renderer of pair) renderer.dispose()
+  for (const renderer of pair) await renderer.dispose()
   for (const canvas of canvases) canvas.remove()
 })
 
@@ -1749,7 +1752,7 @@ it('repaints default surfaces after one combined queue failure without acknowled
   })
   sources[0]!.dirtyRow(0)
   sources[1]!.dirtyRow(0)
-  pair.forEach((renderer) => renderer.refreshRows(0, 0))
+  for (const renderer of pair) renderer.refreshRows(0, 0)
   pair[0]!.notifyWrite()
   pair[1]!.notifyWrite()
   await expect
@@ -1766,7 +1769,7 @@ it('repaints default surfaces after one combined queue failure without acknowled
   )
   expect(submissions.mock.calls.map((call) => Array.from(call[0]).length)).toEqual([2, 2])
   submissions.mockRestore()
-  for (const renderer of pair) renderer.dispose()
+  for (const renderer of pair) await renderer.dispose()
   for (const canvas of canvases) canvas.remove()
 })
 
@@ -1884,7 +1887,7 @@ it('captures peer text snapshots before a callback updates that peers native sta
   const text: string[] = []
   let armed = false
   let peer: WebGpuTerminalRenderer | undefined
-  terminals.forEach((terminal) => terminal.write('\x1b[?25lstart'))
+  for (const terminal of terminals) terminal.write('\x1b[?25lstart')
   const pair = await Promise.all(
     states.map((state, index) =>
       createRenderer({
@@ -1922,15 +1925,15 @@ it('captures peer text snapshots before a callback updates that peers native sta
     armed = true
     terminals[0]!.write('\r\x1b[2Ktrigger')
     terminals[1]!.write('\r\x1b[2Kouter')
-    pair.forEach((renderer) => renderer.notifyWrite())
+    for (const renderer of pair) renderer.notifyWrite()
     await expect.poll(() => text.length).toBe(2)
     expect(text).toEqual(['outer', 'inner'])
   } finally {
-    pair.forEach((renderer) => renderer.dispose())
-    states.forEach((state) => state.dispose())
-    terminals.forEach((terminal) => terminal.dispose())
+    await Promise.all(pair.map((renderer) => renderer.dispose()))
+    for (const state of states) state.dispose()
+    for (const terminal of terminals) terminal.dispose()
     runtime.dispose()
-    canvases.forEach((canvas) => canvas.remove())
+    for (const canvas of canvases) canvas.remove()
   }
 })
 
@@ -1941,6 +1944,7 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
   const peerFrame = vi.fn()
   let armed = false
   let peer: WebGpuTerminalRenderer | undefined
+  let peerDisposal: Promise<void> | undefined
   const pair = await Promise.all(
     sources.map((source, index) =>
       createRenderer({
@@ -1955,7 +1959,7 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
             ? () => {
                 if (armed) {
                   armed = false
-                  peer?.dispose()
+                  peerDisposal = peer?.dispose()
                 }
               }
             : peerFrame,
@@ -1971,11 +1975,12 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
   const destroy = vi.spyOn(device, 'destroy')
   const acknowledgements = sources[1]!.acknowledgements
   peerFrame.mockClear()
-  sources.forEach((source) => source.dirtyRow(0))
-  pair.forEach((renderer) => renderer.refreshRows(0, 0))
+  for (const source of sources) source.dirtyRow(0)
+  for (const renderer of pair) renderer.refreshRows(0, 0)
   armed = true
-  pair.forEach((renderer) => renderer.notifyWrite())
+  for (const renderer of pair) renderer.notifyWrite()
   await expect.poll(() => sources[1]!.acknowledgements).toBe(acknowledgements + 1)
+  await peerDisposal
   expect(peerFrame).not.toHaveBeenCalled()
   expect(destroy).not.toHaveBeenCalled()
   const reopened = await createRenderer({
@@ -1989,13 +1994,13 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
   await expect.poll(() => reopened.metrics.submittedFrames).toBe(1)
   expect(requests).toHaveBeenCalledOnce()
   expect(destroy).not.toHaveBeenCalled()
-  pair[0]!.dispose()
+  await pair[0]!.dispose()
   expect(destroy).not.toHaveBeenCalled()
-  reopened.dispose()
+  await reopened.dispose()
   await device.lost
   expect(destroy).toHaveBeenCalledOnce()
   requests.mockRestore()
-  canvases.forEach((canvas) => canvas.remove())
+  for (const canvas of canvases) canvas.remove()
 })
 
 // Two 8x1 native renderers showing `start`; renderer 0 reports its text. Once armed, the
@@ -2020,7 +2025,7 @@ async function withTextPeers(
   const text: string[] = []
   let armed = false
   let painted: WebGpuTerminalRenderer | undefined
-  terminals.forEach((terminal) => terminal.write('\x1b[?25lstart'))
+  for (const terminal of terminals) terminal.write('\x1b[?25lstart')
   const mutateFirst = () => {
     if (!armed || !painted) return
     armed = false
@@ -2055,11 +2060,11 @@ async function withTextPeers(
     text.length = 0
     await check({ terminals, pair, canvases, text, arm: () => (armed = true) })
   } finally {
-    pair.forEach((renderer) => renderer.dispose())
-    states.forEach((state) => state.dispose())
-    terminals.forEach((terminal) => terminal.dispose())
+    await Promise.all(pair.map((renderer) => renderer.dispose()))
+    for (const state of states) state.dispose()
+    for (const terminal of terminals) terminal.dispose()
     runtime.dispose()
-    canvases.forEach((canvas) => canvas.remove())
+    for (const canvas of canvases) canvas.remove()
   }
 }
 
@@ -2092,7 +2097,7 @@ it('flushes accepted peer work before an error callback mutates its native state
       arm()
       terminals[0]!.write('\r\x1b[2Kouter')
       terminals[1]!.write('\r\x1b[2Kerror')
-      pair.forEach((renderer) => renderer.notifyWrite())
+      for (const renderer of pair) renderer.notifyWrite()
       await expect.poll(() => text.length).toBe(2)
       expect(text).toEqual(['outer', 'inner'])
       acquire.mockRestore()
@@ -2146,17 +2151,17 @@ it('submits an encoded surface before a reentrant font change resizes and config
       .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
       .toBe(true)
     events.length = 0
-    sources.forEach((source) => source.dirtyRow(0))
-    pair.forEach((renderer) => renderer.refreshRows(0, 0))
+    for (const source of sources) source.dirtyRow(0)
+    for (const renderer of pair) renderer.refreshRows(0, 0)
     armed = true
-    pair.forEach((renderer) => renderer.notifyWrite())
+    for (const renderer of pair) renderer.notifyWrite()
     await expect.poll(() => events.includes('resize')).toBe(true)
     expect(events.indexOf('submit')).toBeLessThan(events.indexOf('resize'))
   } finally {
     width.mockRestore()
     submissions.mockRestore()
-    pair.forEach((renderer) => renderer.dispose())
-    canvases.forEach((canvas) => canvas.remove())
+    await Promise.all(pair.map((renderer) => renderer.dispose()))
+    for (const canvas of canvases) canvas.remove()
   }
 })
 
@@ -2166,6 +2171,7 @@ it('stops an acquisition retry when flushing a peer callback disposes the failin
   let armed = false
   let disposedByPeer = false
   let failing: WebGpuTerminalRenderer | undefined
+  let failingDisposal: Promise<void> | undefined
   const errors = vi.fn()
   const pair = await Promise.all(
     sources.map((source, index) =>
@@ -2181,7 +2187,7 @@ it('stops an acquisition retry when flushing a peer callback disposes the failin
             ? () => {
                 if (!armed || !failing) return
                 armed = false
-                failing.dispose()
+                failingDisposal = failing.dispose()
                 disposedByPeer = true
               }
             : undefined,
@@ -2199,16 +2205,16 @@ it('stops an acquisition retry when flushing a peer callback disposes the failin
       throw new TypeError('injected disposal-triggering acquisition failure')
     })
     armed = true
-    sources.forEach((source) => source.dirtyRow(0))
-    pair.forEach((renderer) => renderer.refreshRows(0, 0))
-    pair.forEach((renderer) => renderer.notifyWrite())
+    for (const source of sources) source.dirtyRow(0)
+    for (const renderer of pair) renderer.refreshRows(0, 0)
+    for (const renderer of pair) renderer.notifyWrite()
     await expect.poll(() => disposedByPeer).toBe(true)
     expect(acquire).toHaveBeenCalledOnce()
     expect(errors).not.toHaveBeenCalled()
     acquire.mockRestore()
   } finally {
-    pair.forEach((renderer) => renderer.dispose())
-    canvases.forEach((canvas) => canvas.remove())
+    await Promise.all(pair.map((renderer) => renderer.dispose()).concat(failingDisposal ?? []))
+    for (const canvas of canvases) canvas.remove()
   }
 })
 
@@ -2245,6 +2251,6 @@ it('captures retained pixels after presentation without acquiring or publishing 
   expect(renderer.metrics.draws).toBe(draws)
   expect(source.acknowledgements).toBe(acknowledged)
   expect(frames).toHaveLength(notifications)
-  renderer.dispose()
+  await renderer.dispose()
   canvas.remove()
 })

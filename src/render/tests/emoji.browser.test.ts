@@ -194,7 +194,7 @@ it.each([
     const expected = await displayedPixels(reference)
     expect(mismatchedPixels(actual, expected)).toBeLessThan(40)
   } finally {
-    renderer?.dispose()
+    await renderer?.dispose()
     runtime.dispose()
     fixture.remove()
   }
@@ -361,7 +361,7 @@ it.each([
       expect.soft(differences, phase.name).toBe(0)
     }
   } finally {
-    renderer?.dispose()
+    await renderer?.dispose()
     selection.dispose()
     runtime.dispose()
     fixture.remove()

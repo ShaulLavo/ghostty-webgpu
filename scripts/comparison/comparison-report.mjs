@@ -18,7 +18,7 @@ export function quantile(values, percentile) {
 export function order(variants, repetition) {
   const offset = Math.floor(repetition / 2) % variants.length
   const rotated = variants.slice(offset).concat(variants.slice(0, offset))
-  return repetition % 2 ? rotated.reverse() : rotated
+  return repetition % 2 ? rotated.toReversed() : rotated
 }
 
 export function droppedFrames(intervals, period) {
@@ -339,7 +339,7 @@ function ratioMedian(pairs) {
       ({ ratio, ratioReason }) =>
         ratio ?? (ratioReason === 'counterpart baseline is zero' ? Infinity : NaN),
     )
-    .sort((a, b) => a - b)
+    .toSorted((a, b) => a - b)
   if (sorted.some(Number.isNaN)) return null
   const middle = Math.floor(sorted.length / 2)
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2

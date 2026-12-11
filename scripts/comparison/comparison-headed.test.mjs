@@ -518,12 +518,12 @@ test('observed 480 CSS inner / 500 outer floor qualifies exact DPR2 native conte
   assert.deepEqual(ready.nativeContentInsets, { width: 0, height: 286 })
 })
 
-for (const [name, overrides] of [
-  ['inner width', { page: { width: 481 } }],
-  ['inner height', { page: { height: 241 } }],
-  ['DPR', { page: { dpr: 1 } }],
-  ['native content width', { native: { width: 961 } }],
-  ['native content height', { native: { height: 767 } }],
+for (const { name, overrides } of [
+  { name: 'inner width', overrides: { page: { width: 481 } } },
+  { name: 'inner height', overrides: { page: { height: 241 } } },
+  { name: 'DPR', overrides: { page: { dpr: 1 } } },
+  { name: 'native content width', overrides: { native: { width: 961 } } },
+  { name: 'native content height', overrides: { native: { height: 767 } } },
 ]) {
   test(`outer metadata never admits a mismatched ${name}`, async () => {
     await assert.rejects(

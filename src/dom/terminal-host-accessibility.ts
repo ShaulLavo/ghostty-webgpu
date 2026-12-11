@@ -162,7 +162,7 @@ export class TerminalHostAccessibility {
   }
 
   private createAccessibility(elements: TerminalElements): TerminalAccessibilityController {
-    const options = this.options || undefined
+    const options = this.options === false ? undefined : this.options
     return createTerminalAccessibility({
       ...(options?.liveRegionMaxCharacters === undefined
         ? {}

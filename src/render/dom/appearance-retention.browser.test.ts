@@ -7,7 +7,7 @@ import { DomTerminalRenderer } from './renderer.js'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
-  for (const cleanup of cleanups.reverse()) cleanup()
+  for (const cleanup of cleanups.toReversed()) cleanup()
   cleanups.length = 0
 })
 async function settle(): Promise<void> {

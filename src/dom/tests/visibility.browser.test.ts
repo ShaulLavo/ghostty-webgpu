@@ -19,7 +19,7 @@ beforeAll(async () => {
 })
 afterAll(() => runtime.dispose())
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
 const backends = [
@@ -187,7 +187,7 @@ it('pauses immediate writes and cursor timers when clipped by a scrolling parent
   await intersection(terminal.element!, false)
   let painted = 0
   terminal.onFrame(() => painted++)
-  terminal.write(' clipped')
+  await terminal.write(' clipped')
   await frames()
   expect(terminal.hasPendingTimer).toBe(false)
   expect(terminal.hasPendingFrame).toBe(false)

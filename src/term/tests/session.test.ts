@@ -41,8 +41,8 @@ const sessions: TerminalSession<unknown>[] = []
 const runtimes: GhosttyRuntime[] = []
 
 afterEach(() => {
-  for (const session of sessions.splice(0).reverse()) session.dispose()
-  for (const runtime of runtimes.splice(0).reverse()) runtime.dispose()
+  for (const session of sessions.splice(0).toReversed()) session.dispose()
+  for (const runtime of runtimes.splice(0).toReversed()) runtime.dispose()
   vi.restoreAllMocks()
 })
 

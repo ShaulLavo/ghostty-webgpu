@@ -10,6 +10,7 @@ import {
 import { GhosttyRuntime } from '../runtime.js'
 import { GhosttyTerminal } from '../terminal.js'
 import type { ClipboardWrite, RenderRow } from '../types.js'
+import { requestUrl } from '../../tests/request-url.js'
 
 const decoder = new TextDecoder()
 let runtime: GhosttyRuntime | undefined
@@ -44,7 +45,7 @@ async function stubWasmUrls() {
     bridge: new URL('https://assets.test/bridge.wasm'),
   }
   const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
-    const bytes = String(input).includes('bridge') ? bridge : wasm
+    const bytes = requestUrl(input).includes('bridge') ? bridge : wasm
     return new Response(bytes, { headers: { 'Content-Type': 'application/wasm' } })
   })
   vi.stubGlobal('fetch', fetchMock)

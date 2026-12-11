@@ -1,13 +1,5 @@
-import {
-  FocusEvent,
-  GhosttyResult,
-  KeyAction,
-  MouseAction,
-  MouseButton,
-  MouseEncoderOption,
-  PhysicalKey,
-  TerminalMode,
-} from './abi.js'
+import type { KeyAction, MouseAction, MouseButton, PhysicalKey } from './abi.js'
+import { FocusEvent, GhosttyResult, MouseEncoderOption, TerminalMode } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { requireLayout } from './memory.js'
 import type { WasmAllocation } from './memory.js'

@@ -40,7 +40,10 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-async function create(mode: 'main' | 'worker', activateUri: (uri: string, event: Event) => void) {
+async function create(
+  mode: 'main' | 'worker',
+  activateUri: (uri: string, event: Event) => Promise<void> | void,
+) {
   if (mode === 'worker') await requireWorkerWebGl()
   const options = {
     appearance: { font: { family, size: 16 }, cursor: { blink: false } },
@@ -70,7 +73,7 @@ async function create(mode: 'main' | 'worker', activateUri: (uri: string, event:
 
 async function open(
   mode: 'main' | 'worker',
-  activateUri: (uri: string, event: Event) => void,
+  activateUri: (uri: string, event: Event) => Promise<void> | void,
   width = 480,
 ) {
   const terminal = await create(mode, activateUri)
@@ -107,7 +110,9 @@ function gatedRowZeroLink(terminal: TerminalApi) {
 describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
   it('delivers a native OSC8 URI absent from rendered text to the host', async () => {
     const activations: string[] = []
-    const { root, terminal } = await open(mode, (uri) => activations.push(uri))
+    const { root, terminal } = await open(mode, (uri) => {
+      activations.push(uri)
+    })
     const provideLinks = vi.fn(() => [])
     terminal.registerLinkProvider({ provideLinks })
     await terminal.write('\x1b]8;;https://native-only.test/owned\x07Native label\x1b]8;;\x07')
@@ -318,7 +323,9 @@ function linkRequests(calls: readonly (readonly unknown[])[]) {
 describe.each(['main', 'worker'] as const)('packaged links lifecycle %s', (mode) => {
   it('hovers and activates a built-in URL through the shared DOM host', async () => {
     const uris: string[] = []
-    const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+    const { root, terminal } = await open(mode, (uri) => {
+      uris.push(uri)
+    })
     await writeLabel(terminal, 'https://built-in.test/path')
     move(terminal, 2)
     await expect
@@ -566,7 +573,7 @@ describe('packaged worker link authority transport', () => {
     const payload = initialize.mock.calls
       .map(([message]) => message as WorkerInitialize)
       .find((message) => message.type === 'initialize')!
-    expect(Object.keys(payload).sort()).toEqual([
+    expect(Object.keys(payload).toSorted()).toEqual([
       'appearance',
       'assets',
       'backend',
@@ -633,7 +640,9 @@ describe('packaged worker link authority transport', () => {
 
   it('discovers native OSC8 metadata in direct producer output', async () => {
     const uris: string[] = []
-    const { root, terminal } = await open('worker', (uri) => uris.push(uri))
+    const { root, terminal } = await open('worker', (uri) => {
+      uris.push(uri)
+    })
     const channel = new MessageChannel()
     const ready = deferred<TerminalOutputReady>()
     channel.port1.onmessage = ({ data }: MessageEvent<TerminalOutputReady>) => {
@@ -856,7 +865,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     async (kind) => {
       const uris: string[] = []
       const errors: string[] = []
-      const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+      const { root, terminal } = await open(mode, (uri) => {
+        uris.push(uri)
+      })
       terminal.on('error', ({ operation }) => errors.push(operation))
       await preparePointerLink(root, terminal, osc8Label())
       await page.elementLocator(terminal.canvas!).hover({ position: linkPosition(terminal) })
@@ -915,7 +926,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
       const uris: string[] = []
       const errors: string[] = []
       const input: unknown[] = []
-      const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+      const { root, terminal } = await open(mode, (uri) => {
+        uris.push(uri)
+      })
       terminal.on('error', ({ operation }) => errors.push(operation))
       terminal.onData((event) => input.push(event))
       const uri = kind === 'url' ? 'https://plain-click.test/path' : 'https://native-click.test/one'
@@ -1041,7 +1054,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
 
   it('releases a claimed press whose click never arrives', async () => {
     const uris: string[] = []
-    const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+    const { root, terminal } = await open(mode, (uri) => {
+      uris.push(uri)
+    })
     await preparePointerLink(root, terminal, osc8Label())
     window.addEventListener('click', (event) => event.stopImmediatePropagation(), {
       capture: true,
@@ -1057,7 +1072,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
   it('passes a modified click on plain text to application mouse reporting', async () => {
     const uris: string[] = []
     const input: string[] = []
-    const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+    const { root, terminal } = await open(mode, (uri) => {
+      uris.push(uri)
+    })
     terminal.onData(({ bytes }) => input.push(new TextDecoder().decode(bytes)))
     await preparePointerLink(root, terminal, osc8Label())
     await terminal.write('\x1b[?1000h\x1b[?1006h')
@@ -1079,7 +1096,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
   it('preserves ordinary primary clicks in application mouse reporting', async () => {
     const uris: string[] = []
     const input: string[] = []
-    const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+    const { root, terminal } = await open(mode, (uri) => {
+      uris.push(uri)
+    })
     terminal.onData(({ bytes }) => input.push(new TextDecoder().decode(bytes)))
     await preparePointerLink(root, terminal, osc8Label())
     await terminal.write('\x1b[?1000h\x1b[?1006h')
@@ -1093,7 +1112,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     async () => {
       const uris: string[] = []
       const contextMenus: boolean[] = []
-      const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+      const { root, terminal } = await open(mode, (uri) => {
+        uris.push(uri)
+      })
       root.addEventListener(
         'contextmenu',
         (event) => {
@@ -1149,7 +1170,9 @@ describe.each(['main', 'worker'] as const)('packaged pointer links %s', (mode) =
     'cancels a held native link after %s changes',
     async (change) => {
       const uris: string[] = []
-      const { root, terminal } = await open(mode, (uri) => uris.push(uri))
+      const { root, terminal } = await open(mode, (uri) => {
+        uris.push(uri)
+      })
       await preparePointerLink(root, terminal, osc8Label())
       await heldLinkClick(root, terminal, async (event) => {
         if (change === 'uri') {

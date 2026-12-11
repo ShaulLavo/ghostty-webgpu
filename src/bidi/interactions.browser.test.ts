@@ -314,7 +314,7 @@ describe.each(['main', 'main-webgl', 'webgl', 'webgpu'])('BiDi %s interactions',
           (child) =>
             Number.parseFloat(overlay.style.left) +
             Number.parseFloat((child as HTMLElement).style.left),
-        ).sort((a, b) => a - b),
+        ).toSorted((a, b) => a - b),
       ).toEqual(
         [3, 4, 5, 6].map((x) => expect.closeTo(x * terminal.submittedFrame!.grid.cellWidth, 5)),
       )
