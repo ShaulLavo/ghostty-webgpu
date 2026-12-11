@@ -142,7 +142,7 @@ test('CI lint runs Oxlint and the structure gate', () => {
   expect(buildAndCheck).toContain('bun run lint:oxlint')
   expect(buildAndCheck).toContain('bun run lint:structure')
   expect(scripts.lint).toBe('bun run lint:oxlint && bun run lint:structure')
-  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config .')
+  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config --type-aware .')
   expect(scripts['lint:structure']).toBe('standards structure')
 })
 
