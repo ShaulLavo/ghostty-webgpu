@@ -1,7 +1,28 @@
 import { History } from './history.js'
 
-export type Motion = 'left' | 'right' | 'start' | 'end' | 'word-left' | 'word-right'
-export type Kill = 'word' | 'start' | 'end'
+/** Cursor motions. */
+export const Motion = {
+  left: 'left',
+  right: 'right',
+  start: 'start',
+  end: 'end',
+  wordLeft: 'word-left',
+  wordRight: 'word-right',
+} as const
+export type Motion = (typeof Motion)[keyof typeof Motion]
+/** What a kill removes, measured from the cursor. */
+export const Kill = {
+  word: 'word',
+  start: 'start',
+  end: 'end',
+} as const
+export type Kill = (typeof Kill)[keyof typeof Kill]
+/** History recall directions. */
+export const Recall = {
+  previous: 'previous',
+  next: 'next',
+} as const
+export type Recall = (typeof Recall)[keyof typeof Recall]
 export interface EditSnapshot {
   readonly text: string
   readonly cursor: number
@@ -116,23 +137,23 @@ export class EditModel {
       this.updateSearch()
       return
     }
-    const from = direction === 'backward' ? this.destination('left') : this.cursor
-    const to = direction === 'forward' ? this.destination('right') : this.cursor
+    const from = direction === 'backward' ? this.destination(Motion.left) : this.cursor
+    const to = direction === 'forward' ? this.destination(Motion.right) : this.cursor
     this.replace(from, to, '')
   }
 
   kill(kind: Kill): void {
     this.acceptSearch()
-    const before = kind === 'word' ? this.unixWordLeft() : this.destination('start')
-    const from = kind === 'end' ? this.cursor : before
-    const lineEnd = this.destination('end')
+    const before = kind === Kill.word ? this.unixWordLeft() : this.destination(Motion.start)
+    const from = kind === Kill.end ? this.cursor : before
+    const lineEnd = this.destination(Motion.end)
     const end = lineEnd === this.cursor ? Math.min(this.text.length, lineEnd + 1) : lineEnd
-    const to = kind === 'end' ? end : this.cursor
+    const to = kind === Kill.end ? end : this.cursor
     const killed = this.text.slice(from, to)
     if (!killed) return
     if (!this.lastKill) this.killed = killed
-    if (this.lastKill && kind === 'end') this.killed += killed
-    if (this.lastKill && kind !== 'end') this.killed = killed + this.killed
+    if (this.lastKill && kind === Kill.end) this.killed += killed
+    if (this.lastKill && kind !== Kill.end) this.killed = killed + this.killed
     this.replace(from, to, '')
     this.lastKill = true
   }
@@ -141,16 +162,16 @@ export class EditModel {
     this.insert(this.killed)
   }
 
-  recall(direction: 'previous' | 'next'): void {
+  recall(direction: Recall): void {
     this.acceptSearch()
-    if (!this.navigation && direction === 'next') return
+    if (!this.navigation && direction === Recall.next) return
     if (!this.navigation) {
       const entries = this.history.entries
       this.navigation = { entries, index: entries.length, draft: this.text }
     }
     const navigation = this.navigation
-    if (direction === 'previous') navigation.index = Math.max(0, navigation.index - 1)
-    if (direction === 'next')
+    if (direction === Recall.previous) navigation.index = Math.max(0, navigation.index - 1)
+    if (direction === Recall.next)
       navigation.index = Math.min(navigation.entries.length, navigation.index + 1)
     const text = navigation.entries[navigation.index] ?? navigation.draft
     if (navigation.index === navigation.entries.length) this.navigation = undefined
@@ -207,20 +228,20 @@ export class EditModel {
   }
 
   private destination(motion: Motion): number {
-    if (motion === 'start') return this.text.slice(0, this.cursor).lastIndexOf('\n') + 1
-    if (motion === 'end') {
+    if (motion === Motion.start) return this.text.slice(0, this.cursor).lastIndexOf('\n') + 1
+    if (motion === Motion.end) {
       const end = this.text.indexOf('\n', this.cursor)
       return end < 0 ? this.text.length : end
     }
     const points = this.graphemes()
-    if (motion === 'left')
+    if (motion === Motion.left)
       return points?.findLast((point) => point < this.cursor) ?? Math.max(0, this.cursor - 1)
-    if (motion === 'right')
+    if (motion === Motion.right)
       return (
         points?.find((point) => point > this.cursor) ?? Math.min(this.text.length, this.cursor + 1)
       )
     const index = points?.indexOf(this.cursor) ?? this.cursor
-    if (motion === 'word-left') return this.wordLeft(points, index)
+    if (motion === Motion.wordLeft) return this.wordLeft(points, index)
     return this.wordRight(points, index)
   }
 

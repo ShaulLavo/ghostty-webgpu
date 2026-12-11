@@ -17,7 +17,6 @@ import type {
 import type {
   WorkerInitialize,
   WorkerCommands,
-  WorkerCommand,
   WorkerRequest,
   WorkerMessage,
   WorkerFrameDelta,
@@ -32,7 +31,12 @@ import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
 import { freezeWorkerValue } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
-import { WorkerBackend, workerOpenTimeout, workerOperationTimeout } from './protocol.js'
+import {
+  WorkerBackend,
+  WorkerCommand,
+  workerOpenTimeout,
+  workerOperationTimeout,
+} from './protocol.js'
 import {
   dedicatedWorkerLease,
   leasePooledWorker,
@@ -41,7 +45,11 @@ import {
   type WorkerLeaseListeners,
 } from './pool.js'
 
-const writeOperations: ReadonlySet<string> = new Set(['write', 'writeln', 'writeAndReadGeometry'])
+const writeOperations: ReadonlySet<string> = new Set([
+  WorkerCommand.write,
+  WorkerCommand.writeln,
+  WorkerCommand.writeAndReadGeometry,
+])
 
 interface Pending {
   readonly operation: string
@@ -126,8 +134,9 @@ export class WorkerTerminalExecution {
         )
       },
       getProjection: () => this.linkProjection,
-      resolveLinkSnapshot: (request) => this.request('resolveLinkSnapshot', [request]),
-      resolveLinkDiscovery: (request) => this.request('resolveLinkDiscovery', [request]),
+      resolveLinkSnapshot: (request) => this.request(WorkerCommand.resolveLinkSnapshot, [request]),
+      resolveLinkDiscovery: (request) =>
+        this.request(WorkerCommand.resolveLinkDiscovery, [request]),
     })
     this.terminal = crypto.randomUUID()
     this.pooled = options.pool !== undefined
@@ -274,7 +283,7 @@ export class WorkerTerminalExecution {
   }
 
   private wait(id: number, operation: string): Promise<unknown> {
-    if (operation === 'open') this.openStarted(id)
+    if (operation === WorkerCommand.open) this.openStarted(id)
     // A worker that owes any terminal an `open` reply may be blocked creating that renderer, so
     // every request sent to it meanwhile, from any terminal it serves, gets the open hang guard.
     const timeout = openingTerminals.get(this.worker.worker)?.size
@@ -298,7 +307,7 @@ export class WorkerTerminalExecution {
     transfer: Transferable[] = [],
   ): Promise<ReturnType<WorkerCommands[K]>> {
     if (this.failure) return Promise.reject(this.failure)
-    if (this.disposed && command !== 'dispose')
+    if (this.disposed && command !== WorkerCommand.dispose)
       return Promise.reject(workerError('disposed', command, { control: this.control }))
     const id = ++this.nextId
     const reply = this.wait(id, command)
@@ -312,8 +321,7 @@ export class WorkerTerminalExecution {
       command,
       args,
     } as WorkerRequest
-    if (command === 'write' || command === 'writeln' || command === 'writeAndReadGeometry')
-      this.outputControls.add(request.control)
+    if (writeOperations.has(command)) this.outputControls.add(request.control)
     try {
       this.port.postMessage(request, transfer)
     } catch {
@@ -381,12 +389,12 @@ export class WorkerTerminalExecution {
     if (message.failure) {
       const failure = new TerminalWorkerError(message.failure)
       pending.reject(failure)
-      if (pending.operation === 'open') this.fail(failure)
+      if (pending.operation === WorkerCommand.open) this.fail(failure)
       return
     }
     // Discovery owns the cloned rows as it visits them and freezes logical lines before providers see them.
     const result =
-      pending.operation === 'resolveLinkDiscovery'
+      pending.operation === WorkerCommand.resolveLinkDiscovery
         ? message.result
         : freezeWorkerValue(message.result)
     pending.resolve(result)
@@ -476,7 +484,7 @@ export class WorkerTerminalExecution {
   open(elements: TerminalElements, layout: WorkerLayout): Promise<TerminalFittedFont> {
     this.elements = elements
     const canvas = elements.canvas.transferControlToOffscreen()
-    return this.request('open', [canvas, layout], [canvas]).then(readOpeningFont)
+    return this.request(WorkerCommand.open, [canvas, layout], [canvas]).then(readOpeningFont)
   }
   private replaceCanvas(): void {
     if (this.disposed) return
@@ -506,10 +514,10 @@ export class WorkerTerminalExecution {
   }
 
   layout(layout: WorkerLayout): Promise<void> {
-    return this.request('layout', [layout])
+    return this.request(WorkerCommand.layout, [layout])
   }
   attachOutputPort(port: MessagePort): Promise<void> {
-    return this.request('attachOutput', [port], [port])
+    return this.request(WorkerCommand.attachOutput, [port], [port])
   }
   fenceOutput(sequence: number): Promise<void> {
     if (!Number.isSafeInteger(sequence) || sequence < this.output)
@@ -517,126 +525,127 @@ export class WorkerTerminalExecution {
         workerError('protocol', 'fence', { expected: sequence, output: this.output }),
       )
     this.output = sequence
-    return this.request('fence', [])
+    return this.request(WorkerCommand.fence, [])
   }
 
   geometry() {
-    return this.request('geometry', [])
+    return this.request(WorkerCommand.geometry, [])
   }
   measure(...args: Parameters<WorkerCommands['measure']>) {
-    return this.request('measure', args)
+    return this.request(WorkerCommand.measure, args)
   }
   measureTexts(...args: Parameters<WorkerCommands['measureTexts']>) {
-    return this.request('measureTexts', args)
+    return this.request(WorkerCommand.measureTexts, args)
   }
   writeAndReadGeometry(...args: Parameters<WorkerCommands['writeAndReadGeometry']>) {
-    return this.request('writeAndReadGeometry', args)
+    return this.request(WorkerCommand.writeAndReadGeometry, args)
   }
   write(data: Parameters<WorkerCommands['write']>[0]) {
-    if (!(data instanceof Uint8Array)) return this.request('write', [data])
+    if (!(data instanceof Uint8Array)) return this.request(WorkerCommand.write, [data])
     // Cloning a view copies its whole backing buffer twice; copy the bytes once and transfer.
     // A subclass's slice() may return a view of the caller's buffer, so construct the copy.
     return this.writeOwned(new Uint8Array(data))
   }
   writeOwned(data: Uint8Array) {
-    return this.request('write', [data], [data.buffer as ArrayBuffer])
+    return this.request(WorkerCommand.write, [data], [data.buffer as ArrayBuffer])
   }
   writeln(...args: Parameters<WorkerCommands['writeln']>) {
-    return this.request('writeln', args)
+    return this.request(WorkerCommand.writeln, args)
   }
   sendInput(...args: Parameters<WorkerCommands['sendInput']>) {
-    return this.request('sendInput', args)
+    return this.request(WorkerCommand.sendInput, args)
   }
   paste(...args: Parameters<WorkerCommands['paste']>) {
-    return this.request('paste', args)
+    return this.request(WorkerCommand.paste, args)
   }
   key(...args: Parameters<WorkerCommands['key']>) {
-    return this.request('key', args)
+    return this.request(WorkerCommand.key, args)
   }
   clear() {
-    return this.request('clear', [])
+    return this.request(WorkerCommand.clear, [])
   }
   reset() {
-    return this.request('reset', [])
+    return this.request(WorkerCommand.reset, [])
   }
   lineCount() {
-    return this.request('lineCount', [])
+    return this.request(WorkerCommand.lineCount, [])
   }
   readLines(...args: Parameters<WorkerCommands['readLines']>) {
-    return this.request('readLines', args)
+    return this.request(WorkerCommand.readLines, args)
   }
   readLogicalLine(...args: Parameters<WorkerCommands['readLogicalLine']>) {
-    return this.request('readLogicalLine', args)
+    return this.request(WorkerCommand.readLogicalLine, args)
   }
   getWorkingDirectory() {
-    return this.request('getWorkingDirectory', [])
+    return this.request(WorkerCommand.getWorkingDirectory, [])
   }
   scrollToTop() {
-    return this.request('scrollToTop', [])
+    return this.request(WorkerCommand.scrollToTop, [])
   }
   scrollToBottom() {
-    return this.request('scrollToBottom', [])
+    return this.request(WorkerCommand.scrollToBottom, [])
   }
   scrollBy(...args: Parameters<WorkerCommands['scrollBy']>) {
-    return this.request('scrollBy', args)
+    return this.request(WorkerCommand.scrollBy, args)
   }
   scrollToRow(...args: Parameters<WorkerCommands['scrollToRow']>) {
-    return this.request('scrollToRow', args)
+    return this.request(WorkerCommand.scrollToRow, args)
   }
   getSelection(...args: Parameters<WorkerCommands['getSelection']>) {
-    return this.request('getSelection', args)
+    return this.request(WorkerCommand.getSelection, args)
   }
   selectionCoordinates() {
-    return this.request('selectionCoordinates', [])
+    return this.request(WorkerCommand.selectionCoordinates, [])
   }
   clearSelection() {
-    return this.request('clearSelection', [])
+    return this.request(WorkerCommand.clearSelection, [])
   }
   selectAll() {
-    return this.request('selectAll', [])
+    return this.request(WorkerCommand.selectAll, [])
   }
   selectRange(...args: Parameters<WorkerCommands['selectRange']>) {
-    return this.request('selectRange', args)
+    return this.request(WorkerCommand.selectRange, args)
   }
   selectLines(...args: Parameters<WorkerCommands['selectLines']>) {
-    return this.request('selectLines', args)
+    return this.request(WorkerCommand.selectLines, args)
   }
   setAppearance(...args: Parameters<WorkerCommands['setAppearance']>) {
-    return this.request('setAppearance', args)
+    return this.request(WorkerCommand.setAppearance, args)
   }
   frameSnapshot() {
-    return this.request('frameSnapshot', [])
+    return this.request(WorkerCommand.frameSnapshot, [])
   }
   captureViewport(...args: Parameters<WorkerCommands['captureViewport']>) {
-    return this.request('captureViewport', args)
+    return this.request(WorkerCommand.captureViewport, args)
   }
 
   selectionSnapshot(...args: Parameters<WorkerCommands['selectionSnapshot']>) {
-    return this.request('selectionSnapshot', args)
+    return this.request(WorkerCommand.selectionSnapshot, args)
   }
 
   readonly selectionGesture = {
-    resetSelectionGesture: () => this.request('resetSelectionGesture', []),
+    resetSelectionGesture: () => this.request(WorkerCommand.resetSelectionGesture, []),
     selectionPress: (...args: Parameters<WorkerCommands['selectionPress']>) =>
-      this.request('selectionPress', args),
+      this.request(WorkerCommand.selectionPress, args),
     selectionDrag: (...args: Parameters<WorkerCommands['selectionDrag']>) =>
-      this.request('selectionDrag', args),
+      this.request(WorkerCommand.selectionDrag, args),
     selectionAutoscrollTick: (...args: Parameters<WorkerCommands['selectionAutoscrollTick']>) =>
-      this.request('selectionAutoscrollTick', args),
+      this.request(WorkerCommand.selectionAutoscrollTick, args),
     selectionRelease: (...args: Parameters<WorkerCommands['selectionRelease']>) =>
-      this.request('selectionRelease', args),
+      this.request(WorkerCommand.selectionRelease, args),
   }
   readonly pointer = {
     mouse: (input: Parameters<WorkerCommands['mouse']>[0]) =>
-      this.request('mouse', [input, this.selectionIdentity]),
+      this.request(WorkerCommand.mouse, [input, this.selectionIdentity]),
     mouseTracking: () => this.confirmed().mouseTracking,
-    resetMouseTracking: () => this.request('resetMouseTracking', []),
+    resetMouseTracking: () => this.request(WorkerCommand.resetMouseTracking, []),
     scrollWheel: (delta: number, horizontal: boolean) =>
-      this.request('scrollWheel', [delta, horizontal]),
+      this.request(WorkerCommand.scrollWheel, [delta, horizontal]),
   }
 
   readonly focus = {
-    setFocused: (focused: boolean) => this.observe(this.request('focused', [focused]), 'focus'),
+    setFocused: (focused: boolean) =>
+      this.observe(this.request(WorkerCommand.focused, [focused]), 'focus'),
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.observe(this.scrollBy(delta), 'scroll'),
@@ -655,7 +664,7 @@ export class WorkerTerminalExecution {
     this.rejectPending(workerError('disposed', 'dispose', { control: this.control }))
     this.disposePromise = this.failure
       ? Promise.resolve()
-      : this.request('dispose', []).finally(() => this.stop())
+      : this.request(WorkerCommand.dispose, []).finally(() => this.stop())
     return this.disposePromise
   }
   private settleDispose(failure?: TerminalWorkerError): void {

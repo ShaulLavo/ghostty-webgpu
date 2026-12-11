@@ -1,12 +1,19 @@
 import { History, type HistoryOptions } from './history.js'
-import type { EditCommand } from './keymap.js'
-import { EditModel, type EditSnapshot } from './model.js'
+import { Action, type EditCommand } from './keymap.js'
+import { EditModel, Kill, type EditSnapshot } from './model.js'
 import { createLineEditorError } from './structured-errors.js'
 
+/** How a read finished. */
+export const ReadResultKind = {
+  submit: 'submit',
+  interrupt: 'interrupt',
+  end: 'end',
+} as const
+export type ReadResultKind = (typeof ReadResultKind)[keyof typeof ReadResultKind]
 export type ReadResult =
-  | { readonly kind: 'submit'; readonly text: string }
-  | { readonly kind: 'interrupt' }
-  | { readonly kind: 'end' }
+  | { readonly kind: typeof ReadResultKind.submit; readonly text: string }
+  | { readonly kind: typeof ReadResultKind.interrupt }
+  | { readonly kind: typeof ReadResultKind.end }
 export interface ReadOptions {
   readonly prompt: string
   readonly secondaryPrompt?: string
@@ -21,10 +28,24 @@ export interface SessionOptions {
   ) => readonly string[] | Promise<readonly string[]>
   readonly isComplete?: (text: string, signal: AbortSignal) => boolean | Promise<boolean>
 }
+/** Events a read session emits to its renderer. */
+export const SessionEventKind = {
+  change: 'change',
+  clear: 'clear',
+  finish: 'finish',
+  output: 'output',
+  candidates: 'candidates',
+} as const
+export type SessionEventKind = (typeof SessionEventKind)[keyof typeof SessionEventKind]
 export type SessionEvent =
-  | { readonly kind: 'change' | 'clear' | 'finish' }
-  | { readonly kind: 'output'; readonly text: string }
-  | { readonly kind: 'candidates'; readonly values: readonly string[] }
+  | {
+      readonly kind:
+        | typeof SessionEventKind.change
+        | typeof SessionEventKind.clear
+        | typeof SessionEventKind.finish
+    }
+  | { readonly kind: typeof SessionEventKind.output; readonly text: string }
+  | { readonly kind: typeof SessionEventKind.candidates; readonly values: readonly string[] }
 
 interface Reading {
   readonly options: ReadOptions
@@ -95,7 +116,7 @@ export class ReadSession {
       this.state = { kind: 'reading', read }
       options.signal?.addEventListener('abort', abort, { once: true })
       try {
-        this.emit({ kind: 'change' })
+        this.emit({ kind: SessionEventKind.change })
       } catch (cause) {
         detach()
         reject(cause)
@@ -109,30 +130,30 @@ export class ReadSession {
   async dispatch(command: EditCommand): Promise<void> {
     if (this.state.kind !== 'reading') return
     const read = this.state.read
-    if (command.kind === 'clear') {
-      this.emit({ kind: 'clear' })
+    if (command.kind === Action.clear) {
+      this.emit({ kind: SessionEventKind.clear })
       return
     }
     const action = ++this.action
-    if (command.kind === 'complete') return this.complete(read, action)
+    if (command.kind === Action.complete) return this.complete(read, action)
     this.cancelWork()
     if (!this.currentAction(read, action)) return
-    if (command.kind === 'submit') return this.submit(read, action)
-    if (command.kind === 'interrupt') {
+    if (command.kind === Action.submit) return this.submit(read, action)
+    if (command.kind === Action.interrupt) {
       this.model.reset()
       try {
-        this.emit({ kind: 'output', text: '^C\r\n' })
+        this.emit({ kind: SessionEventKind.output, text: '^C\r\n' })
       } finally {
-        this.finish(read, { kind: 'interrupt' })
+        this.finish(read, { kind: ReadResultKind.interrupt })
       }
       return
     }
-    if (command.kind === 'eof' && this.model.snapshot.text === '') {
-      this.finish(read, { kind: 'end' })
+    if (command.kind === Action.eof && this.model.snapshot.text === '') {
+      this.finish(read, { kind: ReadResultKind.end })
       return
     }
     this.edit(command)
-    this.emit({ kind: 'change' })
+    this.emit({ kind: SessionEventKind.change })
   }
 
   dispose(): void {
@@ -143,7 +164,7 @@ export class ReadSession {
     read?.detach()
     read?.reject(createLineEditorError('DISPOSED', { state: 'reading' }))
     this.cancelWork()
-    if (read) this.emit({ kind: 'finish' })
+    if (read) this.emit({ kind: SessionEventKind.finish })
   }
 
   private edit(command: EditCommand): void {
@@ -151,50 +172,50 @@ export class ReadSession {
       case 'insert':
         this.model.insert(command.text)
         return
-      case 'newline':
+      case Action.newline:
         this.model.insert('\n')
         return
-      case 'left':
-      case 'right':
-      case 'start':
-      case 'end':
-      case 'word-left':
-      case 'word-right':
+      case Action.left:
+      case Action.right:
+      case Action.start:
+      case Action.end:
+      case Action.wordLeft:
+      case Action.wordRight:
         this.model.move(command.kind)
         return
-      case 'backspace':
+      case Action.backspace:
         this.model.delete('backward')
         return
-      case 'delete':
-      case 'eof':
+      case Action.delete:
+      case Action.eof:
         this.model.delete('forward')
         return
-      case 'kill-word':
-        this.model.kill('word')
+      case Action.killWord:
+        this.model.kill(Kill.word)
         return
-      case 'kill-start':
-        this.model.kill('start')
+      case Action.killStart:
+        this.model.kill(Kill.start)
         return
-      case 'kill-end':
-        this.model.kill('end')
+      case Action.killEnd:
+        this.model.kill(Kill.end)
         return
-      case 'yank':
+      case Action.yank:
         this.model.yank()
         return
-      case 'previous':
-      case 'next':
+      case Action.previous:
+      case Action.next:
         this.model.recall(command.kind)
         return
-      case 'search':
+      case Action.search:
         this.model.search()
         return
-      case 'cancel-search':
+      case Action.cancelSearch:
         this.model.cancelSearch()
         return
-      case 'clear':
-      case 'complete':
-      case 'interrupt':
-      case 'submit':
+      case Action.clear:
+      case Action.complete:
+      case Action.interrupt:
+      case Action.submit:
         // dispatch() handles these before the buffer is edited.
         return
     }
@@ -202,7 +223,7 @@ export class ReadSession {
 
   private async complete(read: Reading, action: number): Promise<void> {
     if (this.candidates?.revision === this.model.snapshot.revision) {
-      this.emit({ kind: 'candidates', values: this.candidates.values })
+      this.emit({ kind: SessionEventKind.candidates, values: this.candidates.values })
       return
     }
     this.cancelWork()
@@ -236,7 +257,7 @@ export class ReadSession {
         revision: this.model.snapshot.revision,
         values: Object.freeze(candidates),
       }
-    if (replace) this.emit({ kind: 'change' })
+    if (replace) this.emit({ kind: SessionEventKind.change })
   }
 
   private async submit(read: Reading, action: number): Promise<void> {
@@ -256,18 +277,18 @@ export class ReadSession {
     this.work = undefined
     if (!complete) {
       this.model.replace(snapshot.text.length, snapshot.text.length, '\n')
-      this.emit({ kind: 'change' })
+      this.emit({ kind: SessionEventKind.change })
       return
     }
     this.model.history.add(snapshot.text)
-    this.finish(read, { kind: 'submit', text: snapshot.text })
+    this.finish(read, { kind: ReadResultKind.submit, text: snapshot.text })
   }
 
   private acceptSearch(read: Reading, action: number): EditSnapshot | undefined {
     const searching = this.model.snapshot.search !== undefined
     this.model.acceptSearch()
     const snapshot = this.model.snapshot
-    if (searching) this.emit({ kind: 'change' })
+    if (searching) this.emit({ kind: SessionEventKind.change })
     if (!this.currentAction(read, action) || this.model.snapshot.revision !== snapshot.revision)
       return undefined
     return snapshot
@@ -297,7 +318,8 @@ export class ReadSession {
     read.detach()
     read.resolve(result)
     this.cancelWork()
-    if (this.state.kind === 'idle' && this.action === action) this.emit({ kind: 'finish' })
+    if (this.state.kind === 'idle' && this.action === action)
+      this.emit({ kind: SessionEventKind.finish })
   }
 
   private abort(read: Reading): void {
@@ -308,7 +330,8 @@ export class ReadSession {
     read.detach()
     read.reject(createLineEditorError('READ_ABORTED', { state: 'reading' }))
     this.cancelWork()
-    if (this.state.kind === 'idle' && this.action === action) this.emit({ kind: 'finish' })
+    if (this.state.kind === 'idle' && this.action === action)
+      this.emit({ kind: SessionEventKind.finish })
   }
 
   private cancelWork(): void {
