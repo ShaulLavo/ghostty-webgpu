@@ -1,4 +1,4 @@
-import { PrimaryFixture } from './comparison-fixtures.js'
+import { PrimaryFixture } from './comparison-fixtures.ts'
 
 export type InputChunk = string | Uint8Array
 

@@ -85,6 +85,7 @@ try {
   }
   for (const name of [
     'comparison-runner.mjs',
+    'comparison-constants.mjs',
     'comparison-browser-temp.mjs',
     'comparison-artifact.mjs',
     'comparison-report.mjs',

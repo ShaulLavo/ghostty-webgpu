@@ -18,7 +18,7 @@ import {
   ReportingGate,
   ReportingMode,
 } from './ios-browser-reporting-controller.ts'
-import { FrameworkStatus } from '../ios-browser-framework.ts'
+import { FrameworkStatus, HostExit } from '../ios-browser-framework.ts'
 
 type Mode = ReportingMode
 function modeFromArguments(): Mode {
@@ -415,7 +415,7 @@ await runFrameworkNode(async () => {
     })
     trace.push({ result })
     if (errorsMode) {
-      assert.equal(result.exit, 2)
+      assert.equal(result.exit, HostExit.infrastructure)
       assert.equal(result.fileComplete, false)
       const actual = await state()
       trace.push({ errorPathState: actual })
@@ -441,7 +441,7 @@ await runFrameworkNode(async () => {
       return
     }
     if (routeFailure) throw routeFailure.reason
-    assert.equal(result.exit, 4)
+    assert.equal(result.exit, HostExit.selectedFileComplete)
     assert.deepEqual(result.failures, [])
     assert.equal(
       result.framework?.status,

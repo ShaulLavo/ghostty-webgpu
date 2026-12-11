@@ -15,13 +15,12 @@ import {
   ReportingFixtureController,
   parseReportingState,
   realmAsset,
-  ReportingGate,
   ReportingMode,
 } from './ios-browser-reporting-controller.ts'
 import { reportingSyntheticNames, reportingFullName } from '../../ios-browser-reporting-manifest.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { checkNativeRuntime } from '../ios-browser-options.ts'
-import { ConfirmationStatus, FrameworkStatus } from '../ios-browser-framework.ts'
+import { ConfirmationStatus, FrameworkStatus, HostExit } from '../ios-browser-framework.ts'
 
 const errorNames = [
   'reporting refusal remains infrastructure only',
@@ -93,7 +92,7 @@ export function assertReportingResult(mode: ReportingMode, result: FrameworkResu
   if (result.trace.status !== ConfirmationStatus.confirmed) throw new Error('Missing final trace')
   const final = parseReportingState(result.trace.artifact.text)
   if (mode !== ReportingMode.matrix && mode !== ReportingMode.flush) {
-    assert.equal(result.exit, 2)
+    assert.equal(result.exit, HostExit.infrastructure)
     assert.equal(result.fileComplete, false)
     assert.equal(result.cases.length, 3)
     assert(
@@ -111,7 +110,7 @@ export function assertReportingResult(mode: ReportingMode, result: FrameworkResu
     assert(final.errorTrace.some((item) => item.kind === 'update-after-refusal'))
     return
   }
-  assert.equal(result.exit, 4)
+  assert.equal(result.exit, HostExit.selectedFileComplete)
   assert.equal(result.fileComplete, true)
   assert.equal(result.rootBrowserSuiteComplete, false)
   assert.deepEqual(result.failures, [])
@@ -211,7 +210,7 @@ export async function executeReportingNative(options: {
   )
   if (qualification.status === FrameworkStatus.failed) {
     console.error(qualification.detail)
-    return 2
+    return HostExit.infrastructure
   }
   return ownership.exit
 }
@@ -272,7 +271,7 @@ export async function reportingNativeMain(args: readonly string[]): Promise<numb
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   process.exitCode = await reportingNativeMain(process.argv.slice(2)).catch((error) => {
     console.error(error)
-    return 2
+    return HostExit.infrastructure
   })
 
 type Execution = {

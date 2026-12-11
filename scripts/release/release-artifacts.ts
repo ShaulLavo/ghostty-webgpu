@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path'
-import { TerminalLibrary } from '../../bench/terminal-library.ts'
+
+/** The terminal package whose version names the release tag. */
+const TERMINAL_PACKAGE = 'ghostty-webgpu'
 
 const packages = [
-  { directory: '.', name: 'ghostty-webgpu' },
+  { directory: '.', name: TERMINAL_PACKAGE },
   { directory: 'packages/line-editor', name: '@ghostty-webgpu/line-editor' },
   { directory: 'packages/shader-abi', name: '@ghostty-webgpu/shader-abi' },
   { directory: 'packages/shaders', name: '@ghostty-webgpu/shaders' },
@@ -205,7 +207,7 @@ export async function validateReleaseArtifacts(options: {
     }
   }
   if (tag === undefined) return
-  const terminal = identities.find((entry) => entry.name === TerminalLibrary.ghosttyWebgpu)
+  const terminal = identities.find((entry) => entry.name === TERMINAL_PACKAGE)
   if (!terminal) throw new ReleaseError('Terminal release identity is missing')
   const prefix = `v${terminal.version}-`
   const suffix = tag.slice(prefix.length)

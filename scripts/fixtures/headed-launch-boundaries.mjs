@@ -6,7 +6,7 @@ import { join, posix } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { promisify } from 'node:util'
-import { NodeErrorCode, NodePlatform } from '../platform.ts'
+import { NodeErrorCode, NodePlatform } from '../comparison/comparison-constants.mjs'
 
 const scenario = process.argv[2]
 const scenarios = [
