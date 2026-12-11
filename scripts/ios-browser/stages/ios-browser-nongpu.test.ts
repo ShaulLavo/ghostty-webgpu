@@ -72,7 +72,7 @@ const suites = [
   {
     stage: 'hotkeys-focus',
     file: 'src/extensions/hotkeys/tests/focus.browser.test.ts',
-    hash: '933f9118e54fce59ced5b1d21fb3e8d372ae23dd77b334cbda3e7611ed17f35e',
+    hash: '2621b4a472f1e7e17261b7ed8215b304bf62a14aa8578e90d12cd2fe690f7f27',
     sites: [
       '136:0',
       '146:0',

@@ -98,7 +98,6 @@ export class StartupTerminalRenderer {
     const view = config.canvas.ownerDocument.defaultView
     if (!view) return
     const { options, signal } = config
-    let startup: StartupTerminalRenderer | undefined
     let renderer: CanvasTerminalRenderer
     try {
       const { CanvasTerminalRenderer } = await import('../canvas/renderer.js')
@@ -116,7 +115,11 @@ export class StartupTerminalRenderer {
       if (options.replaceCanvas) options.canvas = options.replaceCanvas()
       return
     }
-    startup = new StartupTerminalRenderer(renderer, config, view)
+    const startup: StartupTerminalRenderer | undefined = new StartupTerminalRenderer(
+      renderer,
+      config,
+      view,
+    )
     if (!signal.aborted) return startup
     startup.dispose()
     signal.throwIfAborted()

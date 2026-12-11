@@ -142,8 +142,8 @@ test('CI lint runs Oxlint and the structure gate', () => {
   expect(buildAndCheck).toContain('bun run lint:oxlint')
   expect(buildAndCheck).toContain('bun run lint:structure')
   expect(scripts.lint).toBe('bun run lint:oxlint && bun run lint:structure')
-  expect(scripts['lint:oxlint']).toBe('oxlint --disable-nested-config --type-aware .')
-  expect(scripts['lint:structure']).toBe('standards structure')
+  expect(scripts['lint:oxlint']).toBe('standards oxlint .')
+  expect(scripts['lint:structure']).toBe('standards structure .')
 })
 
 test('all browser engines use the pinned Playwright image with init and 2g /dev/shm', () => {

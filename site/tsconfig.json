@@ -1,6 +1,8 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    // Plain JS scripts join the project so type-aware lint resolves their imports; checkJs stays off.
+    "allowJs": true,
     "noEmit": true,
     "resolveJsonModule": true,
     "rootDir": "..",
@@ -12,5 +14,5 @@
       "@ghostty-webgpu/line-editor": ["../packages/line-editor/dist/index.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "astro.config.ts", "scripts/**/*.ts", "worker/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.js", "astro.config.ts", "scripts/**/*.ts", "worker/**/*.ts"]
 }

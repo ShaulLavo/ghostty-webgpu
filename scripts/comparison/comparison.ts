@@ -17,7 +17,7 @@ const build = Bun.spawn(
 assert.equal(await build.exited, 0, 'Comparison bundle failed')
 if (!args.includes('--build-only')) {
   const forwarded = args.filter(
-    (argument, index) => bundleIndex < 0 || (index !== bundleIndex && index !== bundleIndex + 1),
+    (_argument, index) => bundleIndex < 0 || (index !== bundleIndex && index !== bundleIndex + 1),
   )
   const run = Bun.spawn(['node', join(bundle, 'comparison-runner.mjs')].concat(forwarded), {
     stdout: 'inherit',

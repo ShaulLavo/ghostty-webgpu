@@ -556,7 +556,7 @@ test('owned lookup waits for delayed title and mapping without inspecting foreig
   const foreign = {
     pid: 999,
     get title() {
-      assert.fail('Foreign title was inspected')
+      return assert.fail('Foreign title was inspected')
     },
   }
   const result = await waitForOwnedNonceWindow({
@@ -700,8 +700,9 @@ test('lookup bounds an external reader that never responds', async () => {
 test('static launch scope check finds unbound names', { timeout: 90_000 }, async (t) => {
   let binary
   try {
-    const require = createRequire(import.meta.url)
-    binary = join(require.resolve('oxlint/package.json'), '..', 'bin', 'oxlint')
+    // Oxlint arrives through @shaulavo/standards, so resolve it from there.
+    const standards = createRequire(import.meta.url).resolve('@shaulavo/standards/package.json')
+    binary = join(createRequire(standards).resolve('oxlint/package.json'), '..', 'bin', 'oxlint')
   } catch (error) {
     if (error.code !== 'MODULE_NOT_FOUND') throw error
     t.skip('Optional Oxlint scope checker is absent; install repository dev dependencies to run it')

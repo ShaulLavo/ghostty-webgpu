@@ -239,7 +239,7 @@ describe('public extension links', () => {
     terminal.writeAndReadGeometry('link')
     await vi.waitFor(() => expect(terminal.visibleLines()[0]).toMatch(/^link/))
     await expect(terminal.focusNextLink()).resolves.toBe(true)
-    const overlay = terminal.element?.querySelector('[role="link"]')!
+    const overlay = terminal.element!.querySelector('[role="link"]')!
     expect(document.activeElement).toBe(overlay)
     expect(provideLinks).toHaveBeenCalledTimes(1)
     expect(classic).not.toHaveBeenCalled()
@@ -943,7 +943,6 @@ describe('public extension activation', () => {
     const terminal = await openTerminal()
     const calls: string[] = []
     let attached = false
-    let second: { dispose(): void }
     const late: Extension = {
       name: 'late',
       setup: () => ({
@@ -967,7 +966,7 @@ describe('public extension activation', () => {
         },
       }),
     })
-    second = terminal.use({
+    const second: { dispose(): void } = terminal.use({
       name: 'second',
       setup: () => ({
         input: () => {

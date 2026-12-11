@@ -104,9 +104,8 @@ describe('RenderScheduler', () => {
 
   it('coalesces write storms and clears pending state before the callback', () => {
     const clock = new FakeClock()
-    let scheduler: RenderScheduler
     let pendingInsideFrame = true
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         pendingInsideFrame = scheduler.hasPendingFrame
@@ -228,7 +227,6 @@ describe('RenderScheduler', () => {
       const cancellations: number[] = []
       const callbacks: (() => void)[] = []
       const frames: RenderFrameState[] = []
-      let scheduler: RenderScheduler
       const clock = new (class extends FakeClock {
         override requestFrame(callback: () => void): number {
           if (disposal === 'reentrant') scheduler.dispose()
@@ -241,7 +239,7 @@ describe('RenderScheduler', () => {
           super.cancelFrame(handle)
         }
       })()
-      scheduler = createScheduler(clock, frames)
+      const scheduler: RenderScheduler = createScheduler(clock, frames)
 
       scheduler.schedule()
       if (disposal === 'ordinary') {
@@ -267,8 +265,7 @@ describe('RenderScheduler', () => {
     const clock = new FakeClock()
     const events: string[] = []
     let frames = 0
-    let scheduler: RenderScheduler
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         const frame = ++frames
@@ -294,8 +291,7 @@ describe('RenderScheduler', () => {
     const clock = new FakeClock()
     const failure = new Error('callback failed')
     let frames = 0
-    let scheduler: RenderScheduler
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         frames += 1
@@ -320,8 +316,7 @@ describe('RenderScheduler', () => {
     (action) => {
       const clock = new FakeClock()
       let frames = 0
-      let scheduler: RenderScheduler
-      scheduler = new RenderScheduler({
+      const scheduler: RenderScheduler = new RenderScheduler({
         clock,
         onFrame: () => {
           frames += 1

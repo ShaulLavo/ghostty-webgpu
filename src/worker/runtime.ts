@@ -521,13 +521,11 @@ export class TerminalWorkerRuntime {
           cause instanceof TerminalWorkerError &&
           cause.code === 'capability' &&
           (cause.operation === 'renderer.webgpu' || cause.operation === 'renderer.webgl')
-        if (
-          !(
-            cause instanceof WebGpuUnavailableError ||
-            cause instanceof WebGlUnavailableError ||
-            capabilityFailure
-          )
-        )
+        if (!(
+          cause instanceof WebGpuUnavailableError ||
+          cause instanceof WebGlUnavailableError ||
+          capabilityFailure
+        ))
           throw cause
         unavailable = cause
         if (

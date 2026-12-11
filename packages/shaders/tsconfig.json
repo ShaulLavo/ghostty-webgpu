@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // Plain JS scripts join the project so type-aware lint resolves their imports; checkJs stays off.
+    "allowJs": true,
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -15,5 +17,5 @@
     "types": ["bun", "@webgpu/types", "@vitest/browser-playwright"],
     "resolveJsonModule": true
   },
-  "include": ["src", "vitest.config.ts"]
+  "include": ["src", "scripts/*.mjs", "vitest.config.ts"]
 }

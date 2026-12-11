@@ -275,7 +275,7 @@ export class ZigFrameBuilder {
       const offset = this.rowOffset
       if (offset === 0) this.physicalToLogicalRows = undefined
       if (offset !== 0) {
-        this.physicalToLogicalRows ??= new Array<number>(this.rows)
+        this.physicalToLogicalRows ??= Array.from<number>({ length: this.rows })
         for (let row = 0; row < this.rows; row += 1)
           this.physicalToLogicalRows[row] = (row + this.rows - offset) % this.rows
       }

@@ -318,8 +318,6 @@ for (const [name, create] of [
     await page.viewport(800, 600)
     const host = document.createElement('div')
     document.body.append(host)
-    let face: FontFace | undefined
-    let actor: HoldActor | undefined
     let disposed = false
     // Vitest runs this after a timeout too, which a finally block would not.
     onTestFinished(async () => {
@@ -330,9 +328,9 @@ for (const [name, create] of [
         if (face) document.fonts.delete(face)
       }
     })
-    face = await new FontFace(font.family, `url(${fontUrl})`).load()
+    const face: FontFace | undefined = await new FontFace(font.family, `url(${fontUrl})`).load()
     document.fonts.add(face)
-    actor = await create(host)
+    const actor: HoldActor | undefined = await create(host)
     await actor.write(oldColor)
     await expect.poll(async () => (await actor!.read()).color).toEqual(oldColor)
     const normal = await actor.read()

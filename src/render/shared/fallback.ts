@@ -76,7 +76,6 @@ export class FallbackTerminalRenderer {
       font: copyFittedFont(options.font),
       theme: mergeRendererTheme(options.theme),
     }
-    let fallback: FallbackTerminalRenderer | undefined
     let contextLost = false
     const { WebGlTerminalRenderer } = await import('../webgl/renderer.js')
     signal?.throwIfAborted()
@@ -87,7 +86,7 @@ export class FallbackTerminalRenderer {
         fallback?.switchRenderer()
       },
     })
-    fallback = new FallbackTerminalRenderer(
+    const fallback: FallbackTerminalRenderer | undefined = new FallbackTerminalRenderer(
       renderer,
       prepared,
       replaceCanvas,

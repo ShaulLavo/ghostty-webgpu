@@ -68,7 +68,7 @@ function externalBoundaries({
         },
       }
       if (typeof frame === 'function') frame(session, event, challenge)
-      if (frame === true) session.emit('Page.screencastFrame', event)
+      else if (frame) session.emit('Page.screencastFrame', event)
       return {
         smokeId,
         sequence: challenge.sequence,

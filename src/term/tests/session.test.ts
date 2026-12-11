@@ -25,6 +25,7 @@ import type {
   TerminalClipboardWrite,
   TerminalGrid,
   TerminalMouseEvent,
+  TerminalModifiers,
   TerminalMouseState,
   TerminalScrollEvent,
   TerminalSelectionEvent,
@@ -231,6 +232,16 @@ describe('terminal input normalization', () => {
       x: 4,
       y: 5,
     })
+  })
+
+  it('rejects lock modifiers that are not booleans', () => {
+    const modifiers = { capsLock: 'yes' } as unknown as TerminalModifiers
+    expect(() => normalizeTerminalKeyInput({ ...keyA(), modifiers })).toThrow(
+      new TypeError('capsLock modifier must be a boolean'),
+    )
+    expect(normalizeTerminalKeyInput({ ...keyA(), modifiers: { capsLock: false } }).modifiers).toBe(
+      0,
+    )
   })
 })
 
@@ -1670,8 +1681,7 @@ describe('TerminalSession', () => {
   })
 
   it('rejects session reentry from a synchronous clipboard policy', async () => {
-    let session!: TerminalSession
-    session = await createSession({
+    const session: TerminalSession = await createSession({
       clipboardWrite: () => {
         session.write('\u001b[18t')
         return 'success'

@@ -1,0 +1,215 @@
+{
+  "$schema": "./node_modules/@shaulavo/standards/config/standards.schema.json",
+  "minVersion": "0.2.17",
+  "exclude": [
+    // A private package outside CI with its own lint and format configs.
+    "packages/config-resolver/**",
+    "**/coverage/**",
+    "**/.astro/**",
+    "**/.wrangler/**",
+    "**/.artifacts/**",
+    // Each has a sibling .d.mts that TypeScript reads in its place, so the JS body is in no project.
+    {
+      "paths": [
+        "bench/study-nm.mjs",
+        "bench/study-wraith.mjs",
+        "bench/study-xterm.mjs",
+        "scripts/browser/swiftshader-launch.mjs"
+      ],
+      "tools": ["oxlint"]
+    },
+    // Recorded benchmark output, kept as published.
+    { "paths": ["docs/benchmarks/**"], "tools": ["oxlint", "codequality"] },
+    { "paths": ["**/bun.lock", "**/*.tsbuildinfo"], "tools": ["oxfmt"] },
+    // Bundled output and the comparison, fixture, performance and research harnesses are not
+    // shared library code, so they stay out of the duplicate and complexity scans.
+    {
+      "paths": [
+        "**/*.min.js",
+        "**/*.min.mjs",
+        "**/*.bundle.*",
+        "scripts/comparison/**",
+        "scripts/fixtures/**",
+        "scripts/performance/**",
+        "scripts/research/**"
+      ],
+      "tools": ["dupes", "codequality"]
+    },
+    {
+      "paths": [
+        "**/build/**",
+        "**/target/**",
+        "**/.build/**",
+        "**/vendor/**",
+        "**/third-party/**",
+        "**/generated/**",
+        "bench/**"
+      ],
+      "tools": ["codequality"]
+    }
+  ],
+  "oxlint": {
+    "rules": {
+      // Three levels, the never-nester limit this codebase already meets; the preset allows two.
+      "max-depth": ["error", 3],
+      // The preset's rule plus this repository's underscore and rest-sibling escapes.
+      "no-unused-vars": [
+        "error",
+        {
+          "args": "all",
+          "argsIgnorePattern": "^_",
+          "caughtErrors": "all",
+          "caughtErrorsIgnorePattern": "^_",
+          "destructuredArrayIgnorePattern": "^_",
+          "ignoreRestSiblings": true,
+          "varsIgnorePattern": "^_"
+        }
+      ]
+    },
+    "overrides": [
+      {
+        // The package build inlines these ABI const enums; runtime enum objects made
+        // dist/core/abi.js 32.9 KB instead of 114 bytes.
+        "files": ["src/core/abi.ts"],
+        "rules": { "oxc/no-const-enum": "off" }
+      },
+      {
+        // Terminal input and output carry C0 and C1 controls, so these patterns match them on purpose.
+        "files": [
+          "packages/line-editor/src/model.ts",
+          "packages/line-editor/src/readline.ts",
+          "src/bidi/selection.test.ts",
+          "src/dom/tests/links-packaged.browser.test.ts"
+        ],
+        "rules": { "no-control-regex": "off" }
+      },
+      {
+        // Event relays adopt foreign thenables, and these tests build thenables to pin how often
+        // `then` is read and which receiver it is called with.
+        "files": [
+          "src/term/events.ts",
+          "src/term/tests/events.test.ts",
+          "src/render/shared/frame-observer.test.ts",
+          "scripts/comparison/comparison-failures.test.mjs"
+        ],
+        "rules": { "unicorn/no-thenable": "off", "typescript/no-this-alias": "off" }
+      },
+      {
+        // Run and sample records leave these lists out until the first entry, so the
+        // published artifact shape only gains the field when there is something to report.
+        "files": [
+          "scripts/comparison/comparison-gpu.mjs",
+          "scripts/comparison/comparison-runner.mjs"
+        ],
+        "rules": { "eslint-js/no-restricted-syntax": "off" }
+      },
+      {
+        // Attachments allocate cleanup lists only when an extension registers one, so inert
+        // attachments stay allocation-free; src/extensions/tests/work-cost.test.ts pins the count.
+        "files": ["src/extensions/manager.ts"],
+        "rules": { "eslint-js/no-restricted-syntax": "off" }
+      },
+      {
+        // Vite's `?raw` suffix gives a default string export that the import plugin cannot see.
+        "files": ["site/src/pages/index.astro"],
+        "rules": { "import/default": "off" }
+      }
+    ]
+  },
+  "oxfmt": {
+    "sortPackageJson": true,
+    "sortTailwindcss": true
+  },
+  "knip": {
+    "ignoreBinaries": ["zig", "strip", "nvidia-smi"],
+    "workspaces": {
+      ".": {
+        "entry": [
+          "src/index.ts",
+          "src/core-entry.ts",
+          "src/worker/index.ts",
+          "src/extensions/hotkeys/index.ts",
+          "vitest.browser.config.ts",
+          "src/tests/browser-setup.ts",
+          "bench/*-entry.ts",
+          "bench/study-worker.ts",
+          "bench/write-queue-probe-worker.ts",
+          "scripts/browser/browser-shard.ts",
+          "scripts/comparison/build-comparison.ts",
+          "scripts/comparison/headed-presentation-smoke.mjs",
+          "scripts/correctness/correctness.ts",
+          "scripts/correctness/correctness-browser.ts",
+          "scripts/fonts/generate-glyph-constraints.ts",
+          "scripts/ios-browser/ios-browser-launch.ts",
+          "scripts/ios-browser/ios-browser-main.ts",
+          "scripts/ios-browser/reporting/ios-browser-reporting-installed.ts",
+          "scripts/ios-browser/reporting/ios-browser-reporting-native.ts",
+          "scripts/performance/benchmark-report-2026-11.ts",
+          "scripts/performance/extension-cost-benchmark.ts",
+          "scripts/performance/link-map-benchmark.ts",
+          "scripts/performance/queue-lifecycle.ts",
+          "scripts/performance/queue-lifecycle-entry.ts",
+          "scripts/performance/selection-copy-probe.ts",
+          "scripts/performance/terminal-state-benchmark.ts",
+          "scripts/performance/upload-gap-benchmark.ts",
+          "scripts/performance/x7-publication-benchmark.ts",
+          "scripts/wasm-provenance.ts"
+        ],
+        "project": [
+          "src/**/*.{ts,tsx,js,mjs}",
+          "bench/**/*.{ts,mjs,d.mts}",
+          "scripts/**/*.{ts,mjs}"
+        ],
+        "ignoreDependencies": ["binaryen", "@waffle-os/base", "@waffle-os/relay"],
+        "ignoreUnresolved": [
+          "/nm-sdk.js",
+          "/wraith-sdk.js",
+          "scripts/browser/browser-tests.ts",
+          "scripts/performance/link-map-benchmark.ts"
+        ]
+      },
+      "packages/config-resolver": {
+        "entry": ["src/index.ts"],
+        "project": ["src/**/*.ts", "scripts/**/*.{ts,mjs,d.mts}"]
+      },
+      "packages/line-editor": {
+        "entry": ["src/index.ts"],
+        "project": ["src/**/*.ts", "scripts/**/*.mjs"],
+        "ignoreDependencies": ["ghostty-webgpu"]
+      },
+      "packages/shader-abi": {
+        "entry": ["src/index.ts"],
+        "project": ["src/**/*.ts", "scripts/**/*.mjs"]
+      },
+      "packages/shaders": {
+        "entry": ["src/index.ts"],
+        "project": ["src/**/*.ts", "scripts/**/*.mjs"]
+      },
+      "demo": {
+        "entry": ["src/client.ts"],
+        "project": ["src/**/*.{ts,tsx,js,mjs}", "tests/**/*.{ts,tsx,js,mjs}"]
+      },
+      "site": {
+        "entry": ["scripts/verify-docs.ts", "src/landing.ts", "src/examples/*.ts"],
+        "project": ["src/**/*.{ts,tsx,js,astro,mdx}", "scripts/**/*.ts", "worker/**/*.ts"]
+      }
+    }
+  },
+  "dupes": {
+    "path": ["src", "packages", "demo", "site", "scripts"],
+    "format": ["typescript", "tsx", "javascript"],
+    "minLines": 10,
+    "minTokens": 100,
+    "mode": "mild"
+  },
+  "structure": {
+    "projects": [
+      "src/tsconfig.unknot.json",
+      "demo/tsconfig.json",
+      "packages/line-editor/tsconfig.json",
+      "packages/shader-abi/tsconfig.json",
+      "packages/shaders/tsconfig.json",
+      "site/tsconfig.json"
+    ]
+  }
+}

@@ -124,7 +124,6 @@ export class GhosttyRuntime {
       compileSource(options.wasm ?? terminalWasmAssets.native),
       compileSource(options.bridge ?? terminalWasmAssets.bridge),
     ])
-    let wasmExports: GhosttyWasmExports | undefined
     const wasmInstance = await WebAssembly.instantiate(wasmModule, {
       env: {
         log: (pointer: number, length: number) => {
@@ -134,7 +133,7 @@ export class GhosttyRuntime {
         },
       },
     })
-    wasmExports = validateExports(wasmInstance.exports)
+    const wasmExports: GhosttyWasmExports | undefined = validateExports(wasmInstance.exports)
     const memory = new WasmMemory(wasmExports)
     const layouts = parseAbiLayouts(memory)
     const bridge = await CallbackBridge.link(bridgeModule, memory, layouts)

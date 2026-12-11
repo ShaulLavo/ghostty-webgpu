@@ -33,7 +33,7 @@ async function settle(terminal: TerminalApi): Promise<void> {
   await terminal.lineCount()
   await Promise.resolve()
 }
-async function fixture(entry: 'main', platform: Platform = 'linux', observe = true) {
+async function fixture(platform: Platform = 'linux', observe = true) {
   const platforms: Record<Platform, typeof navigator.platform> = {
     mac: 'MacIntel',
     linux: 'Linux x86_64',
@@ -134,7 +134,7 @@ async function fixture(entry: 'main', platform: Platform = 'linux', observe = tr
 
 describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it('rejects a JavaScript nonfunction before taking finite input ownership', async () => {
-    const f = await fixture(entry, 'linux', false)
+    const f = await fixture('linux', false)
     expect(() => Reflect.apply(f.terminal.connectInput, f.terminal, [null])).toThrow(
       'Input owner must be a function',
     )
@@ -146,7 +146,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it.each(['invalid', 'resolved', 'rejected'] as const)(
     'reports a %s decision and continues synchronously without retroactive claims',
     async (kind) => {
-      const f = await fixture(entry, 'linux', false)
+      const f = await fixture('linux', false)
       await f.terminal.open(f.host)
       const failure = Symbol('finite owner rejected result')
       Reflect.apply(f.terminal.connectInput, f.terminal, [
@@ -184,7 +184,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it.each(['before', 'after'] as const)(
     'releases failed %s-open attachment and its subscription',
     async (when) => {
-      const f = await fixture(entry, 'linux', false)
+      const f = await fixture('linux', false)
       if (when === 'after') await f.terminal.open(f.host)
       const failure = Symbol('clipboard setup failure')
       let reads = 0
@@ -218,7 +218,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it.each(['standalone', 'hosted'] as const)(
     'owns %s hotkeys without constructing the general manager',
     async (mode) => {
-      const f = await fixture(entry, 'linux', false)
+      const f = await fixture('linux', false)
       expect(Reflect.get(f.terminal, 'extensions')).toBeUndefined()
       const connection = mode === 'standalone' ? await f.standalone() : (await f.hosted()).handle
       expect(connection.registration).toBeDefined()
@@ -247,7 +247,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   )
 
   it('attaches before open and passes unbound input once while a shallower binding owns Ctrl+B', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     let calls = 0
     const h = await f.hosted([{ keys: 'Ctrl+B', command: 'sidebar', context: 'Workspace' }], {
       sidebar: () => {
@@ -266,7 +266,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   })
 
   it('sends deeper shell pack press, repeat and release once with no original-input re-entry', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     let calls = 0
     const bindings: readonly KeymapEntry[] = [
       { keys: 'Ctrl+B', command: 'sidebar', context: 'Workspace' },
@@ -311,7 +311,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   })
 
   it('encodes a physical remap for press, repeat and release without native text', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     await f.hosted([
       {
         keys: 'Control+A',
@@ -346,7 +346,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   })
 
   it('reads confirmed alternate-screen and mouse context before matching each event', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     await f.hosted([
       {
         keys: 'Ctrl+B',
@@ -374,7 +374,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   })
 
   it('commits composing text once and lets native protocol replies bypass claims', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     await f.hosted([
       {
         keys: 'Ctrl+B',
@@ -419,7 +419,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   })
 
   it('keeps a mapped press owner across focus movement and forwards its release once', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     const h = await f.hosted([
       {
         keys: 'Ctrl+B',
@@ -442,7 +442,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it.each(['blur', 'hidden', 'releaseAll', 'dispose'] as const)(
     '%s clears native ownership before a later release',
     async (reason) => {
-      const f = await fixture(entry)
+      const f = await fixture()
       const h = await f.hosted(terminalShellKeysPack)
       await f.terminal.write('\x1b[>11u')
       f.key('keydown', { key: 'b', code: 'KeyB', ctrlKey: true })
@@ -471,7 +471,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   it.each(['linux', 'windows', 'mac'] as const)(
     '%s standalone defaults and a user override work through the public factory',
     async (platform) => {
-      const f = await fixture(entry, platform)
+      const f = await fixture(platform)
       const handle = await f.standalone([
         {
           keys: 'Ctrl+Q',
@@ -558,7 +558,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
   )
 
   it('attaches after open, removes its node/commands, cancels clipboard completion and leaves native authority live', async () => {
-    const f = await fixture(entry)
+    const f = await fixture()
     await f.terminal.open(f.host)
     let resolveClipboard: ((value: string) => void) | undefined
     const pending = new Promise<string>((resolve) => {

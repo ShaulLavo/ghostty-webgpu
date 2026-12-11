@@ -47,7 +47,7 @@ export class RowTerminalRenderer {
   private cursorBlinkPreference: boolean
   private cursorPhaseVisible = true
   private textPhaseVisible = true
-  private blinkingRows?: Set<number>
+  private readonly blinkingRows = new Set<number>()
   private disposed = false
   private focused = false
   private font: TerminalFittedFont
@@ -241,7 +241,7 @@ export class RowTerminalRenderer {
     if (this.cursorPhaseVisible !== phaseVisible) this.addCursorRow(cursor)
     this.cursorPhaseVisible = phaseVisible
     if (this.scheduler.textBlink) this.updateTextBlinkPhase(this.scheduler.textBlink.visible)
-    if (this.needsFullRebuild) this.blinkingRows?.clear()
+    if (this.needsFullRebuild) this.blinkingRows.clear()
     const rows = this.rowsToPaint(damage)
     if (rows.length === 0) {
       if (damage === RenderStateDirty.False && !this.needsFullRebuild)
@@ -261,7 +261,7 @@ export class RowTerminalRenderer {
     )
     this.surface.beginFrame?.()
     for (const row of rows) this.paintRow(row, cursorState, joinCursor)
-    this.scheduler.textBlink?.setNeeded((this.blinkingRows?.size ?? 0) > 0)
+    this.scheduler.textBlink?.setNeeded(this.blinkingRows.size > 0)
     if (damage !== RenderStateDirty.False) this.renderState.acknowledge()
     this.metrics.paintedRows += rows.length
     this.metrics.submittedFrames += 1
@@ -319,8 +319,8 @@ export class RowTerminalRenderer {
     let blinking = false
     if (this.scheduler.textBlink) {
       blinking = rowNeedsTextBlink(row)
-      if (blinking) (this.blinkingRows ??= new Set()).add(row.y)
-      else this.blinkingRows?.delete(row.y)
+      if (blinking) this.blinkingRows.add(row.y)
+      else this.blinkingRows.delete(row.y)
     }
     const painted = this.bidi ? this.bidi.paint(row) : row
     this.surface.paint(painted, cursor, this.textPhaseVisible, blinking, joinCursor)
@@ -329,9 +329,7 @@ export class RowTerminalRenderer {
 
   private updateTextBlinkPhase(visible: boolean): void {
     if (this.textPhaseVisible === visible) return
-    if (this.blinkingRows) {
-      for (const row of this.blinkingRows) this.overlayRows.add(row)
-    }
+    for (const row of this.blinkingRows) this.overlayRows.add(row)
     this.textPhaseVisible = visible
   }
 

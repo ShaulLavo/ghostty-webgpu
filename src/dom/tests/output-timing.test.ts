@@ -501,7 +501,6 @@ describe('OutputTimingTracker', () => {
 
   it('keeps a write made by a listener of the finished burst ordered inside the next burst', () => {
     const clock = new FakeClock()
-    let timing: OutputTimingTracker | undefined
     let rewrite = true
     const setup = tracker(clock, {
       pending: () => true,
@@ -511,7 +510,7 @@ describe('OutputTimingTracker', () => {
         write(clock, timing, 105)
       },
     })
-    timing = setup.timing
+    const timing: OutputTimingTracker | undefined = setup.timing
 
     write(clock, timing, 0)
     clock.advance(50)

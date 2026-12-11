@@ -73,7 +73,7 @@ export function parseGpuSample(gpuOutput, computeOutput, allowedComputePids = []
 function isTimeout(error) {
   return (
     error.code === 'ETIMEDOUT' ||
-    (error.code == null && error.killed && ['SIGTERM', 'SIGKILL'].includes(error.signal))
+    ((error.code ?? null) === null && error.killed && ['SIGTERM', 'SIGKILL'].includes(error.signal))
   )
 }
 

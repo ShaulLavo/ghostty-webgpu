@@ -533,9 +533,8 @@ export function createTerminalScrollbar(
   element.append(thumb)
   options.root.append(element)
 
-  let controller: OwnedTerminalScrollbar
   const abortListener = () => controller.dispose()
-  controller = new OwnedTerminalScrollbar(
+  const controller: OwnedTerminalScrollbar = new OwnedTerminalScrollbar(
     element,
     thumb,
     snapshot,

@@ -141,7 +141,7 @@ export function summaries(artifact) {
     }
     for (const [state, snapshot] of Object.entries(states)) {
       add(run, `memory/${state}/wasm`, snapshot.wasmBytes / 1048576, 'MiB total')
-      if (snapshot.rssBytes != null && memory.empty.rssBytes != null)
+      if (typeof snapshot.rssBytes === 'number' && typeof memory.empty.rssBytes === 'number')
         add(
           run,
           `memory/${state}/rss-delta`,

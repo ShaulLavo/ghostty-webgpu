@@ -20,7 +20,7 @@ import { nativeStage } from './ios-browser-stages.ts'
 export const nativeSourceHashes = {
   'legacy-text': '3335534124bd8eb476e9e66c6e93028d31a33532354c009c5a54dbec10cdcf70',
   'pointer-selection': '342763e52d62f25a805ef6554f857ae70fbe1bc6af962249734b55fbd215979e',
-  'hotkeys-focus': '933f9118e54fce59ced5b1d21fb3e8d372ae23dd77b334cbda3e7611ed17f35e',
+  'hotkeys-focus': '2621b4a472f1e7e17261b7ed8215b304bf62a14aa8578e90d12cd2fe690f7f27',
   'renderer-benchmark': 'd3e609f5a147b7dac46f2ca5531e1447626e196ddfc2361b5d994d4a79fb2b06',
   'text-pass': '2ab9b20b3237287b4055522c1121b27d88dd42638cb9f29399ed19feea8580e9',
   selector: 'bee416ee3be661f154961139398153df7384661246ae49c0a4898acce1787c0b',

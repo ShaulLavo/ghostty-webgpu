@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // Plain JS scripts join the project so type-aware lint resolves their imports; checkJs stays off.
+    "allowJs": true,
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -13,5 +15,5 @@
       "ghostty-webgpu": ["../../dist/index.d.ts"]
     }
   },
-  "include": ["src", "vitest.config.ts"]
+  "include": ["src", "vitest.config.ts", "scripts/*.mjs"]
 }

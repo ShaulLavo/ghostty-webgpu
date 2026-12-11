@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '../../index.js'
-import { createLinkLineSnapshot } from '../../term/links.js'
 import type { LinkProvider } from '../../term/links.js'
 import { createExtensionDispatch, ExtensionManager } from '../manager.js'
 import type { ExtensionDispatch } from '../manager.js'
@@ -170,13 +169,12 @@ describe('extension attachment', () => {
     const dispose = vi.fn()
     const cleanup = vi.fn()
     const hostErrors = vi.fn()
-    let local!: ExtensionManager
     const registerLinkProvider = vi.fn((actual: LinkProvider<Event>) => {
       expect(actual).toBe(provider)
       local.dispose()
       return { token: Symbol('host-link'), dispose }
     })
-    local = new ExtensionManager({ terminal, registerLinkProvider, onError: hostErrors })
+    const local = new ExtensionManager({ terminal, registerLinkProvider, onError: hostErrors })
     let signal!: AbortSignal
     expect(() =>
       local.use({
@@ -874,7 +872,6 @@ describe('interested-only hook indexes', () => {
 describe('reentrant indexed dispatch', () => {
   it('skips a detached successor without losing the rest of the list', () => {
     const calls: string[] = []
-    let second: ExtensionHandle
     manager.use({
       name: 'first',
       setup: () => ({
@@ -886,7 +883,7 @@ describe('reentrant indexed dispatch', () => {
         },
       }),
     })
-    second = manager.use({
+    const second: ExtensionHandle = manager.use({
       name: 'second',
       setup: () => ({ events: { bell: () => calls.push('second') } }),
     })
@@ -897,7 +894,6 @@ describe('reentrant indexed dispatch', () => {
 
   it('excludes new subscribers even when the original tail is detached', () => {
     const calls: string[] = []
-    let tail: ExtensionHandle
     const newcomer: Extension = {
       name: 'new',
       setup: () => ({ events: { bell: () => calls.push('new') } }),
@@ -918,7 +914,7 @@ describe('reentrant indexed dispatch', () => {
       }),
     })
     manager.use({ name: 'middle', setup: () => ({ events: { bell: () => calls.push('middle') } }) })
-    tail = manager.use({
+    const tail: ExtensionHandle = manager.use({
       name: 'tail',
       setup: () => ({ events: { bell: () => calls.push('tail') } }),
     })

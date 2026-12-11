@@ -1673,7 +1673,6 @@ it('submits both default surfaces before callbacks can reenter a peer terminal',
   const sources = [new FakeRenderState(2, 2), new FakeRenderState(2, 2)]
   const canvases = [createCanvas(), createCanvas()]
   let armed = false
-  let peer: WebGpuTerminalRenderer | undefined
   let acknowledgedAtCallback = 0
   const pair = await Promise.all(
     sources.map((source, index) =>
@@ -1698,7 +1697,7 @@ it('submits both default surfaces before callbacks can reenter a peer terminal',
       }),
     ),
   )
-  peer = pair[1]!
+  const peer: WebGpuTerminalRenderer | undefined = pair[1]!
   await expect
     .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
     .toBe(true)
@@ -1832,7 +1831,6 @@ it('submits an immediate write from a peer frame callback before notifyWrite ret
   const canvases = [createCanvas(), createCanvas()]
   let armed = false
   let submittedDuringCall = -1
-  let immediate: WebGpuTerminalRenderer | undefined
   const [first, second] = await Promise.all(
     sources.map((source, index) =>
       createRenderer({
@@ -1861,7 +1859,7 @@ it('submits an immediate write from a peer frame callback before notifyWrite ret
       }),
     ),
   )
-  immediate = first
+  const immediate: WebGpuTerminalRenderer | undefined = first
   await expect
     .poll(() => first!.metrics.submittedFrames >= 1 && second!.metrics.submittedFrames >= 1)
     .toBe(true)
@@ -1877,64 +1875,17 @@ it('submits an immediate write from a peer frame callback before notifyWrite ret
 })
 
 it('captures peer text snapshots before a callback updates that peers native state', async () => {
-  const runtime = await GhosttyRuntime.create()
-  const terminals = [
-    runtime.createTerminal({ columns: 8, rows: 1 }),
-    runtime.createTerminal({ columns: 8, rows: 1 }),
-  ]
-  const states = terminals.map((terminal) => runtime.createRenderState(terminal))
-  const canvases = [createCanvas(), createCanvas()]
-  const text: string[] = []
-  let armed = false
-  let peer: WebGpuTerminalRenderer | undefined
-  for (const terminal of terminals) terminal.write('\x1b[?25lstart')
-  const pair = await Promise.all(
-    states.map((state, index) =>
-      createRenderer({
-        canvas: canvases[index]!,
-        columns: 8,
-        rows: 1,
-        font: fittedFont(),
-        renderState: state,
-        deviceFactory: undefined,
-        onFrame:
-          index === 0
-            ? () => {
-                if (!armed || !peer) return
-                armed = false
-                terminals[1]!.write('\r\x1b[2Kinner')
-                states[1]!.update()
-                peer.notifyWrite()
-              }
-            : undefined,
-        onTextFrame:
-          index === 1
-            ? (snapshot) => {
-                text.push(snapshot.rows[0]!.text.trimEnd())
-              }
-            : undefined,
-      }),
-    ),
+  await withTextPeers(
+    (mutateFirst) => ({ onFrame: mutateFirst }),
+    async ({ terminals, pair, text, arm }) => {
+      arm()
+      terminals[1]!.write('\r\x1b[2Ktrigger')
+      terminals[0]!.write('\r\x1b[2Kouter')
+      for (const renderer of pair) renderer.notifyWrite()
+      await expect.poll(() => text.length).toBe(2)
+      expect(text).toEqual(['outer', 'inner'])
+    },
   )
-  peer = pair[1]!
-  try {
-    await expect
-      .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
-      .toBe(true)
-    text.length = 0
-    armed = true
-    terminals[0]!.write('\r\x1b[2Ktrigger')
-    terminals[1]!.write('\r\x1b[2Kouter')
-    for (const renderer of pair) renderer.notifyWrite()
-    await expect.poll(() => text.length).toBe(2)
-    expect(text).toEqual(['outer', 'inner'])
-  } finally {
-    await Promise.all(pair.map((renderer) => renderer.dispose()))
-    for (const state of states) state.dispose()
-    for (const terminal of terminals) terminal.dispose()
-    runtime.dispose()
-    for (const canvas of canvases) canvas.remove()
-  }
 })
 
 it('a submitted callback can dispose its peer without notifying that peer or retiring the shared device', async () => {
@@ -1943,7 +1894,6 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
   const canvases = [createCanvas(), createCanvas(), createCanvas()]
   const peerFrame = vi.fn()
   let armed = false
-  let peer: WebGpuTerminalRenderer | undefined
   let peerDisposal: Promise<void> | undefined
   const pair = await Promise.all(
     sources.map((source, index) =>
@@ -1966,7 +1916,7 @@ it('a submitted callback can dispose its peer without notifying that peer or ret
       }),
     ),
   )
-  peer = pair[1]!
+  const peer: WebGpuTerminalRenderer | undefined = pair[1]!
   await expect
     .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
     .toBe(true)
@@ -2024,7 +1974,6 @@ async function withTextPeers(
   const canvases = [createCanvas(), createCanvas()]
   const text: string[] = []
   let armed = false
-  let painted: WebGpuTerminalRenderer | undefined
   for (const terminal of terminals) terminal.write('\x1b[?25lstart')
   const mutateFirst = () => {
     if (!armed || !painted) return
@@ -2052,7 +2001,7 @@ async function withTextPeers(
       }),
     ),
   )
-  painted = pair[0]!
+  const painted: WebGpuTerminalRenderer | undefined = pair[0]!
   try {
     await expect
       .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
@@ -2109,7 +2058,6 @@ it('submits an encoded surface before a reentrant font change resizes and config
   const sources = [new FakeRenderState(2, 2), new FakeRenderState(2, 2)]
   const canvases = [createCanvas(), createCanvas()]
   let armed = false
-  let target: WebGpuTerminalRenderer | undefined
   const readCursor = sources[1]!.readCursor.bind(sources[1]!)
   sources[1]!.readCursor = () => {
     if (armed && target) {
@@ -2130,7 +2078,7 @@ it('submits an encoded surface before a reentrant font change resizes and config
       }),
     ),
   )
-  target = pair[0]!
+  const target: WebGpuTerminalRenderer | undefined = pair[0]!
   const events: string[] = []
   const widthSetter = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width')?.set
   if (!widthSetter) throw new TypeError('Canvas width setter unavailable')
@@ -2170,7 +2118,6 @@ it('stops an acquisition retry when flushing a peer callback disposes the failin
   const canvases = [createCanvas(), createCanvas()]
   let armed = false
   let disposedByPeer = false
-  let failing: WebGpuTerminalRenderer | undefined
   let failingDisposal: Promise<void> | undefined
   const errors = vi.fn()
   const pair = await Promise.all(
@@ -2195,7 +2142,7 @@ it('stops an acquisition retry when flushing a peer callback disposes the failin
       }),
     ),
   )
-  failing = pair[1]!
+  const failing: WebGpuTerminalRenderer | undefined = pair[1]!
   const context = canvases[1]!.getContext('webgpu')!
   try {
     await expect

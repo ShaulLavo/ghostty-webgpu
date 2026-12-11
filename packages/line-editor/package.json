@@ -30,14 +30,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:package": "node scripts/package-smoke.mjs",
-    "lint": "oxlint src scripts",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
+    "lint": "standards oxlint .",
+    "format": "standards oxfmt .",
+    "format:check": "standards oxfmt --check .",
     "verify": "bun run build && bun run typecheck && bun run lint && bun run format:check && bun run test && bun run test:package"
   },
   "devDependencies": {
-    "oxfmt": "0.70.0",
-    "oxlint": "1.85.0",
     "typescript": "7.0.2",
     "vitest": "5.0.2"
   },

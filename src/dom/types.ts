@@ -227,8 +227,10 @@ export interface GhosttyWebGpuTerminalInputHooks {
 }
 
 export interface GhosttyWebGpuTerminalPointerHooks {
-  allowPointerEvent?(event: PointerEvent | WheelEvent): boolean
-  customWheelEvent?(event: WheelEvent): boolean
+  /** Return `false` to keep the event from the terminal; any other result lets it through. */
+  allowPointerEvent?(event: PointerEvent | WheelEvent): boolean | void
+  /** Return `false` once the hook has handled the wheel event itself; any other result lets it through. */
+  customWheelEvent?(event: WheelEvent): boolean | void
 }
 
 export interface GhosttyWebGpuTerminalFromSessionOptions extends GhosttyWebGpuTerminalOptions {
