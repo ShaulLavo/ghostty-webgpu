@@ -233,7 +233,7 @@ export class StartupTerminalRenderer {
   }
 
   private reportDisposal(result: void | Promise<void>): void {
-    void Promise.resolve(result).catch((cause: unknown) => this.options.onError?.(cause))
+    void Promise.resolve(result).catch(this.handleGpuError)
   }
 
   private resolveHiddenStartupBackend(): void {

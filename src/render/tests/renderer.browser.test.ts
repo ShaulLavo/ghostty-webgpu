@@ -1537,11 +1537,12 @@ it.each([
         throw failure
       })
     const destroy = vi.spyOn(device, 'destroy')
+    let disposals: Promise<void>[] = []
     try {
       expect(renderer.hasPendingFrame).toBe(true)
       expect(renderer.hasPendingTimer).toBe(paint)
-      await renderer.dispose()
-      await renderer.dispose()
+      // Both disposals stay pending until the held queue fence settles below.
+      disposals = [renderer.dispose(), renderer.dispose()]
       renderer.schedule()
       renderer.notifyWrite()
       expect(renderer.hasPendingFrame).toBe(false)
@@ -1554,11 +1555,13 @@ it.each([
       if (settlement !== 'throw') expect(destroy).not.toHaveBeenCalled()
       if (settlement === 'resolve') completion.resolve(undefined)
       if (settlement === 'reject') completion.reject(failure)
+      await Promise.all(disposals)
       await expect.poll(() => destroy.mock.calls.length).toBe(1)
       await device.lost
       expect(destroy).toHaveBeenCalledTimes(1)
     } finally {
       completion.resolve(undefined)
+      await Promise.allSettled(disposals)
       try {
         await submitted.catch(() => {})
         device.destroy()

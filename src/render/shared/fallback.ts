@@ -206,6 +206,10 @@ export class FallbackTerminalRenderer {
     return undefined
   }
 
+  private reportDisposal(result: void | Promise<void>): void {
+    void Promise.resolve(result).catch((cause: unknown) => this.options.onError?.(cause))
+  }
+
   private readonly handleAbort = (): void => {
     void this.dispose()
   }
@@ -214,9 +218,7 @@ export class FallbackTerminalRenderer {
     if (this.state.kind !== 'webgl2') return
     const renderer = this.state.renderer
     this.state = { kind: 'switching', renderer }
-    void Promise.resolve(renderer.dispose()).catch((cause: unknown) =>
-      this.options.onError?.(cause),
-    )
+    this.reportDisposal(renderer.dispose())
     void this.createReplacement().catch((cause: unknown) => {
       if (this.state.kind === 'disposed') return
       this.state = { kind: 'failed', renderer }
@@ -238,7 +240,7 @@ export class FallbackTerminalRenderer {
     try {
       this.applySettings(renderer)
     } catch (cause) {
-      await Promise.allSettled([renderer.dispose()])
+      this.reportDisposal(renderer.dispose())
       throw cause
     }
     this.state = { kind: renderer.backend, renderer }
