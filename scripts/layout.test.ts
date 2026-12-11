@@ -41,16 +41,17 @@ it('includes the optional line editor in the standalone workspace', () => {
   expect(editor.peerDependencies['ghostty-webgpu']).toBe('^0.3.30')
 })
 
-function parseStructureLintProjects(toml: string): readonly string[] {
-  const match = /^\s*projects\s*=\s*(\[[\s\S]*?\])\s*$/m.exec(toml)
-  if (!match?.[1]) throw new Error('Expected projects array in structure-lint.toml')
-  return JSON.parse(match[1].replace(/,(\s*\])/g, '$1')) as readonly string[]
+function readStructureProjects(): readonly string[] {
+  // standards.json is JSONC; every comment in it sits on its own line.
+  const text = readFileSync(resolve(root, 'standards.json'), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+  const config = JSON.parse(text) as { readonly structure?: { readonly projects?: string[] } }
+  const projects = config.structure?.projects
+  if (!projects) throw new Error('Expected structure.projects in standards.json')
+  return projects
 }
 
 it('keeps root structure-lint projects synchronized and decoupled from config-resolver', () => {
-  const projects = parseStructureLintProjects(
-    readFileSync(resolve(root, 'structure-lint.toml'), 'utf8'),
-  )
+  const projects = readStructureProjects()
   const srcProxy = JSON.parse(readFileSync(resolve(root, 'src/tsconfig.unknot.json'), 'utf8')) as {
     readonly extends?: string
   }

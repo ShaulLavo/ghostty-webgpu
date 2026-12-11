@@ -17,7 +17,7 @@ function inkShares(piece: Piece): number[] {
   const lines = piece
     .default(piece.meta.options)(piece.meta.still ?? 0, { paper: false, color })
     .split('\n')
-  const shares = new Array<number>(palette.length).fill(0)
+  const shares = Array.from({ length: palette.length }, () => 0)
   for (const [y, line] of lines.entries()) {
     for (let x = 0; x < line.length; x++) shares[color[y * cols + x]!]! += INK[line[x]!] ?? 0
   }

@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '../../index.js'
-import { createLinkLineSnapshot } from '../../term/links.js'
 import type { LinkProvider } from '../../term/links.js'
 import { createExtensionDispatch, ExtensionManager } from '../manager.js'
 import type { ExtensionDispatch } from '../manager.js'

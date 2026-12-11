@@ -524,7 +524,6 @@ function connect(token: string): void {
 
 const createInstrumentedRenderer: GhosttyWebGpuRendererFactory = async (options, signal) => {
   const originalOnFrame = options.onTextFrame
-  let created: CompatibleTerminalRenderer | undefined
   let observedSubmissions = 0
   const onFrame = (snapshot: RendererTextFrameSnapshot): void => {
     observedSubmissions += 1
@@ -534,7 +533,7 @@ const createInstrumentedRenderer: GhosttyWebGpuRendererFactory = async (options,
     })
     originalOnFrame?.(snapshot)
   }
-  created = await createCompatibleTerminalRenderer(
+  const created: CompatibleTerminalRenderer | undefined = await createCompatibleTerminalRenderer(
     {
       ...options,
       deviceFactory: createRendererDevice,

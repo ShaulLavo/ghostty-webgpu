@@ -142,7 +142,7 @@ export async function mountScene(
         foreground: rgb(theme.text),
         minimumContrast: 1,
         // The scene writes exact colours, so the indexed palette is never read.
-        palette: new Array(256).fill(ground),
+        palette: Array.from({ length: 256 }, () => ground),
         selectionBackground: rgb(theme.accent),
         selectionForeground: ground,
       },

@@ -185,7 +185,7 @@ async function main(): Promise<void> {
         (sum, entry) => sum + (entry.terminal.submittedFrame?.frame ?? 0),
         0,
       )
-      for (let end = step + steps; step < end; step += 1) {
+      for (const end = step + steps; step < end; step += 1) {
         parsedWrites += writeStep(terminals, step)
         await nextFrame()
         frames += 1

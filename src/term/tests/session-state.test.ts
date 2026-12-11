@@ -98,8 +98,7 @@ describe('TerminalSession state', () => {
 
   it('defers a snapshot from a synchronous clipboard policy as reentrant', async () => {
     const reasons: unknown[] = []
-    let session!: TerminalSession
-    session = await createSession({
+    const session: TerminalSession = await createSession({
       clipboardWrite: () => {
         try {
           session.serializeState()

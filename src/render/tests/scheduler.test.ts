@@ -104,9 +104,8 @@ describe('RenderScheduler', () => {
 
   it('coalesces write storms and clears pending state before the callback', () => {
     const clock = new FakeClock()
-    let scheduler: RenderScheduler
     let pendingInsideFrame = true
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         pendingInsideFrame = scheduler.hasPendingFrame
@@ -267,8 +266,7 @@ describe('RenderScheduler', () => {
     const clock = new FakeClock()
     const events: string[] = []
     let frames = 0
-    let scheduler: RenderScheduler
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         const frame = ++frames
@@ -294,8 +292,7 @@ describe('RenderScheduler', () => {
     const clock = new FakeClock()
     const failure = new Error('callback failed')
     let frames = 0
-    let scheduler: RenderScheduler
-    scheduler = new RenderScheduler({
+    const scheduler: RenderScheduler = new RenderScheduler({
       clock,
       onFrame: () => {
         frames += 1
@@ -320,8 +317,7 @@ describe('RenderScheduler', () => {
     (action) => {
       const clock = new FakeClock()
       let frames = 0
-      let scheduler: RenderScheduler
-      scheduler = new RenderScheduler({
+      const scheduler: RenderScheduler = new RenderScheduler({
         clock,
         onFrame: () => {
           frames += 1

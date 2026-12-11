@@ -1877,64 +1877,19 @@ it('submits an immediate write from a peer frame callback before notifyWrite ret
 })
 
 it('captures peer text snapshots before a callback updates that peers native state', async () => {
-  const runtime = await GhosttyRuntime.create()
-  const terminals = [
-    runtime.createTerminal({ columns: 8, rows: 1 }),
-    runtime.createTerminal({ columns: 8, rows: 1 }),
-  ]
-  const states = terminals.map((terminal) => runtime.createRenderState(terminal))
-  const canvases = [createCanvas(), createCanvas()]
-  const text: string[] = []
-  let armed = false
-  let peer: WebGpuTerminalRenderer | undefined
-  for (const terminal of terminals) terminal.write('\x1b[?25lstart')
-  const pair = await Promise.all(
-    states.map((state, index) =>
-      createRenderer({
-        canvas: canvases[index]!,
-        columns: 8,
-        rows: 1,
-        font: fittedFont(),
-        renderState: state,
-        deviceFactory: undefined,
-        onFrame:
-          index === 0
-            ? () => {
-                if (!armed || !peer) return
-                armed = false
-                terminals[1]!.write('\r\x1b[2Kinner')
-                states[1]!.update()
-                peer.notifyWrite()
-              }
-            : undefined,
-        onTextFrame:
-          index === 1
-            ? (snapshot) => {
-                text.push(snapshot.rows[0]!.text.trimEnd())
-              }
-            : undefined,
-      }),
-    ),
+  await withTextPeers(
+    (mutateFirst) => ({ onFrame: mutateFirst }),
+    async ({ terminals, pair, text, arm }) => {
+      arm()
+      terminals[1]!.write('\r\x1b[2Ktrigger')
+      terminals[0]!.write('\r\x1b[2Kouter')
+      // Notify the mutating peer first, so its frame callback runs before the reporter submits.
+      pair[1]!.notifyWrite()
+      pair[0]!.notifyWrite()
+      await expect.poll(() => text.length).toBe(2)
+      expect(text).toEqual(['outer', 'inner'])
+    },
   )
-  peer = pair[1]!
-  try {
-    await expect
-      .poll(() => pair.every((renderer) => renderer.metrics.submittedFrames >= 1))
-      .toBe(true)
-    text.length = 0
-    armed = true
-    terminals[0]!.write('\r\x1b[2Ktrigger')
-    terminals[1]!.write('\r\x1b[2Kouter')
-    for (const renderer of pair) renderer.notifyWrite()
-    await expect.poll(() => text.length).toBe(2)
-    expect(text).toEqual(['outer', 'inner'])
-  } finally {
-    await Promise.all(pair.map((renderer) => renderer.dispose()))
-    for (const state of states) state.dispose()
-    for (const terminal of terminals) terminal.dispose()
-    runtime.dispose()
-    for (const canvas of canvases) canvas.remove()
-  }
 })
 
 it('a submitted callback can dispose its peer without notifying that peer or retiring the shared device', async () => {

@@ -169,10 +169,10 @@ test('text extraction counters preserve lazy arrays while older runtimes remain 
     y: 0,
     text: 'owned text',
     get cells() {
-      assert.fail('Tracing must preserve lazy cell strings')
+      return assert.fail('Tracing must preserve lazy cell strings')
     },
     get continuations() {
-      assert.fail('Tracing must preserve lazy continuation flags')
+      return assert.fail('Tracing must preserve lazy continuation flags')
     },
   }
   const counters = recordedCounters(

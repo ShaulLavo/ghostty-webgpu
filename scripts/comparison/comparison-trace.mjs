@@ -46,7 +46,7 @@ export function assertDisplay(probe, { idle = true, expectedPeriod = 16.67 } = {
   return probe.median
 }
 
-async function windowInfo(page, browserSession, session) {
+async function windowInfo(browserSession, session) {
   const { targetInfo } = await session.send('Target.getTargetInfo')
   return browserSession.send('Browser.getWindowForTarget', { targetId: targetInfo.targetId })
 }
@@ -58,7 +58,7 @@ export async function fitWindow(page, browserSession, session) {
     width: window.screen.availWidth,
     height: window.screen.availHeight,
   }))
-  const { windowId, bounds: before } = await windowInfo(page, browserSession, session)
+  const { windowId, bounds: before } = await windowInfo(browserSession, session)
   const bounds = {
     left: screen.left + 16,
     top: screen.top + 16,
@@ -71,7 +71,7 @@ export async function fitWindow(page, browserSession, session) {
   })
   await browserSession.send('Browser.setWindowBounds', { windowId, bounds })
   await page.bringToFront()
-  return { screen, before, after: (await windowInfo(page, browserSession, session)).bounds }
+  return { screen, before, after: (await windowInfo(browserSession, session)).bounds }
 }
 
 export async function fitGrid(page) {
@@ -147,7 +147,7 @@ export async function displayProbe({ page, session, browserSession, metadata }) 
       canvases: window.__compare.info().canvases,
     }))
     .catch(() => ({}))
-  const window = await windowInfo(page, browserSession, session).catch(() => ({}))
+  const window = await windowInfo(browserSession, session).catch(() => ({}))
   return displaySummary(periods, {
     ...metadata,
     ...state,

@@ -1,5 +1,7 @@
 {
   "compilerOptions": {
+    // Plain JS scripts join the project so type-aware lint resolves their imports; checkJs stays off.
+    "allowJs": true,
     "allowImportingTsExtensions": false,
     "forceConsistentCasingInFileNames": true,
     "isolatedModules": true,
@@ -17,5 +19,5 @@
     "types": ["bun", "@webgpu/types"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.mjs", "tests/**/*.ts"]
 }

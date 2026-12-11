@@ -2066,7 +2066,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review atomic host', (mo
     const operation = terminal.writeAndReadGeometry('atomic prompt')
     expect(operation instanceof Promise).toBe(mode !== 'main')
     expect((await operation).cursor).toMatchObject({ x: 22, y: 0 })
-    await eventually(() => mirror.textContent?.includes('ordinary atomic prompt') === true)
+    await eventually(() => mirror.textContent?.includes('ordinary atomic prompt'))
     expect(live.children).toHaveLength(2)
     expect(live.children[1]?.textContent).toBe(' atomic prompt')
     await saveScreenshot(`review-atomic-host-${mode}.png`, {

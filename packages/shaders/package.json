@@ -29,9 +29,9 @@
   "scripts": {
     "build": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist', { force: true, recursive: true })\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint src scripts",
-    "format": "oxfmt --write .",
-    "format:check": "oxfmt --check .",
+    "lint": "standards oxlint .",
+    "format": "standards oxfmt .",
+    "format:check": "standards oxfmt --check .",
     "test": "vitest run",
     "test:browser": "bun run --cwd ../.. test:browser packages/shaders/src/tests/",
     "test:package": "node scripts/package-smoke.mjs",
@@ -42,8 +42,6 @@
   },
   "devDependencies": {
     "@webgpu/types": "0.1.74",
-    "oxfmt": "0.70.0",
-    "oxlint": "1.85.0",
     "typescript": "7.0.2",
     "vitest": "5.0.2"
   },

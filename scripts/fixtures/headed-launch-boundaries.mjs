@@ -215,7 +215,7 @@ function createServer(callback) {
     },
   })
 }
-function execFile(command, args, options, callback) {
+function execFile(command, args, _options, callback) {
   assert.equal(command, executable)
   assert.deepEqual(Array.from(args), ['--version'])
   callback(null, 'Chromium 123.0.0.0\n', '')

@@ -348,7 +348,7 @@ if (import.meta.main) {
   const generated = renderCompactConstraintsModule(stage1, stage2, records)
   await Bun.write(output, generated)
   const formatted = Bun.spawnSync({
-    cmd: ['bunx', 'oxfmt', '--write', output],
+    cmd: ['bunx', 'standards', 'oxfmt', output],
     stderr: 'inherit',
     stdout: 'inherit',
   })

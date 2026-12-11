@@ -232,9 +232,9 @@ function nativeModifier(
 }
 
 function nativeLock(name: string, active: boolean | undefined, modifier: KeyModifier): number {
-  if (active === undefined || active === false) return 0
-  if (active === true) return modifier
-  throw new TypeError(`${name} modifier must be a boolean`)
+  if (active === undefined) return 0
+  if (typeof active !== 'boolean') throw new TypeError(`${name} modifier must be a boolean`)
+  return active ? modifier : 0
 }
 
 function nativeModifiers(modifiers: TerminalModifiers | undefined): number {

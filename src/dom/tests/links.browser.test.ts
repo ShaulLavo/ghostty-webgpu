@@ -146,7 +146,9 @@ function observeCursorWrites(canvas: HTMLCanvasElement) {
   Object.defineProperty(style, 'cursor', {
     configurable: true,
     get: () => style.getPropertyValue('cursor'),
-    set: (value: string) => writes(value, ''),
+    set: (value: string) => {
+      writes(value, '')
+    },
   })
   cleanups.push(() => {
     properties.mockRestore()

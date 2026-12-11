@@ -290,6 +290,6 @@ test "native sprite fixtures" {
     )
 
 subprocess.run(
-    ["bun", "x", "oxfmt", str(output / "manifest.json"), str(generate_box_table())],
+    ["bun", "x", "standards", "oxfmt", str(output / "manifest.json"), str(generate_box_table())],
     check=True,
 )
