@@ -1,5 +1,14 @@
 # ghostty-webgpu
 
+## 0.3.39
+
+### Patch Changes
+
+- Calling `clear()` or `tryClear()` from a terminal's own write callback now throws a `GhosttyError` with operation `terminal.reentry`.
+- Worker terminals in Firefox no longer fail with a timeout when Firefox's compositor stalls. Firefox can block a worker's WebGL context creation for 10–20 s on a loaded machine. While a worker is opening a terminal, every request sent to it, including from other terminals in the same pool, now waits up to 60 s before the worker is treated as hung. Other requests keep the 15 s limit. Disposing a terminal while its open fails now completes right away instead of waiting out that limit. If the worker's cleanup after that failed open fails too, `dispose()` rejects with the cleanup failure.
+- `outputTiming` keeps the real `drawnAt` and `presentedAt` of a frame that arrives several quiet periods after the output stops. A drawn frame now waits for its presentation. A pending frame is given up 2 s after the output went quiet, whatever `quietMs` is, instead of after two more quiet periods. The 2 s start again when the terminal is shown after being hidden and when a render hold releases the output. A write made by an `outputTiming` listener now keeps the next burst's `firstOutputAt` at or before its `lastOutputAt`, and disposing the terminal or removing the last listener cancels the tracker's pending animation frame.
+- `GhosttyTerminal.serializeState()` and `TerminalSession.serializeState()` return the complete terminal state as Ghostty snapshot bytes. Pass them as `state` to `createTerminal()` or `TerminalSession.create()` to restore both screens, scrollback, cursor, modes and saved modes, per-screen Kitty keyboard stacks, colors and cursor defaults, and unfinished input: a split UTF-8 character or short CSI on any terminal, or up to 4 KiB for one created with `serializable: true`. Restoring sends no replies. When the stream can't be cut yet, `serializeState()` throws `SerializeStateDeferredError` with a `reason`; retry after the next write. The wasm now includes upstream's `snapshot` feature. A terminal callback that writes into its own terminal during that terminal's write now throws a `GhosttyError` with operation `terminal.reentry`; queue such writes until the write returns.
+
 ## 0.3.34
 
 ### Patch Changes
