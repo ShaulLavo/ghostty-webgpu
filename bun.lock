@@ -13,7 +13,7 @@
         "@discoveryjs/json-ext": "1.1.0",
         "@fontsource/jetbrains-mono": "5.3.0",
         "@shaulavo/hotkeys": "^0.1.0",
-        "@shaulavo/standards": "0.2.17",
+        "@shaulavo/standards": "0.2.18",
         "@types/bun": "1.4.2",
         "@types/node": "26.6.3",
         "@vitest/browser": "5.0.2",
@@ -668,7 +668,7 @@
 
     "@shaulavo/hotkeys": ["@shaulavo/hotkeys@0.1.0", "", { "peerDependencies": { "react": ">=19.2.0", "react-dom": ">=19.2.0" }, "optionalPeers": ["react", "react-dom"] }, "sha512-sBIjy/8bSsz+bIloaYr6bMHBzynt3hf3MKdyf9qObEmCEHOu8bftccBJfi2yEq9i9PC4UHdutYVgaYCe0R9NAw=="],
 
-    "@shaulavo/standards": ["@shaulavo/standards@0.2.17", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "oxlint-plugin-eslint": "1.96.0", "oxlint-tsgolint": "7.0.2008", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-pTafL0hpHMjaloLz+aDg+EdaxcTXikXo3/3ph1+0Ji2GkiieJF2WkEk/mey1+XZDuAe0J/TRWOZASzBK8w66fA=="],
+    "@shaulavo/standards": ["@shaulavo/standards@0.2.18", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "oxlint-plugin-eslint": "1.96.0", "oxlint-tsgolint": "7.0.2008", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-PncipH2fiC6R2nu6UFvqHczRNfeh6Th3iO7l954r01/tQKlPew3k/eifCuMyjAvYnmqvN/5aZFLdsbk2rkWGjQ=="],
 
     "@shikijs/core": ["@shikijs/core@4.5.0", "", { "dependencies": { "@shikijs/primitive": "4.5.0", "@shikijs/types": "4.5.0", "@shikijs/vscode-textmate": "^10.0.2", "@types/hast": "^3.0.5", "hast-util-to-html": "^9.0.5" } }, "sha512-6CIgwq+bt2JZ3OSjb/nBkkwEf/CfpHcbam+Mg5Pllco7HAGRQ2/EFhZrrJtbyNTgKwknfVS+llsXGygiDGwJWw=="],
 
