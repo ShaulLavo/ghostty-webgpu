@@ -8,7 +8,9 @@ import type {
 import type { History } from './history.js'
 import { keyCommand, type EditCommand, type KeyStroke } from './keymap.js'
 import {
+  ReadResultKind,
   ReadSession,
+  SessionEventKind,
   type ReadOptions,
   type ReadResult,
   type SessionEvent,
@@ -210,19 +212,19 @@ export class ReadlineRenderer {
 
   handle(event: SessionEvent): void {
     if (this.disposed) return
-    if (event.kind === 'change') {
+    if (event.kind === SessionEventKind.change) {
       this.enqueue(() => this.render())
       return
     }
-    if (event.kind === 'clear') {
+    if (event.kind === SessionEventKind.clear) {
       this.enqueue(() => this.clearScreen())
       return
     }
-    if (event.kind === 'output') {
+    if (event.kind === SessionEventKind.output) {
       this.enqueue(() => this.printNow(event.text))
       return
     }
-    if (event.kind === 'candidates') {
+    if (event.kind === SessionEventKind.candidates) {
       this.enqueue(() => this.printNow(`${event.values.join('\r\n')}\r\n`))
     }
   }
@@ -230,10 +232,10 @@ export class ReadlineRenderer {
   finish(result: ReadResult): void {
     if (this.disposed) return
     this.enqueue(async () => {
-      if (result.kind === 'submit' && this.prompt) {
+      if (result.kind === ReadResultKind.submit && this.prompt) {
         const display = displayText(this.prompt, result.text, result.text.length)
         await this.write(`${this.clearPrefix()}${display.content}\r\n`)
-      } else if (result.kind === 'end') {
+      } else if (result.kind === ReadResultKind.end) {
         await this.write(`${this.clearPrefix()}\r\n`)
       } else {
         await this.write(this.clearPrefix())
@@ -339,7 +341,7 @@ export function readline(options: ReadlineOptions = {}): Extension<ReadlineApi> 
           void pending.then(
             (result) => renderer?.finish(result),
             () => {
-              if (!session.active) renderer?.finish({ kind: 'interrupt' })
+              if (!session.active) renderer?.finish({ kind: ReadResultKind.interrupt })
             },
           )
           return pending

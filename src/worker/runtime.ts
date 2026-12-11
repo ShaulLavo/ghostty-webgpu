@@ -35,7 +35,12 @@ import type {
   WorkerState,
   TerminalOutputMessage,
 } from './protocol.js'
-import { WorkerBackend, workerCommandNames, workerOperationTimeout } from './protocol.js'
+import {
+  WorkerBackend,
+  WorkerCommand,
+  workerCommandNames,
+  workerOperationTimeout,
+} from './protocol.js'
 import { RowDeltaEncoder } from './frame-codec.js'
 import {
   serializeWorkerFailure,
@@ -675,7 +680,7 @@ export class TerminalWorkerRuntime {
     try {
       await this.awaitOutput(request.output)
       this.control = request.control
-      const beforeDispose = request.command === 'dispose' ? this.state() : undefined
+      const beforeDispose = request.command === WorkerCommand.dispose ? this.state() : undefined
       const result = await this.dispatch(request)
       this.post({
         ...this.watermarks(),
@@ -684,12 +689,15 @@ export class TerminalWorkerRuntime {
         result,
         state: beforeDispose ?? this.state(),
       })
-      if (request.command === 'dispose') this.stop()
+      if (request.command === WorkerCommand.dispose) this.stop()
     } catch (cause) {
       const state = this.state()
       const failure =
-        request.command === 'open'
-          ? await this.cleanup().then(() => serializeWorkerFailure(cause, 'open'), cleanupFailure)
+        request.command === WorkerCommand.open
+          ? await this.cleanup().then(
+              () => serializeWorkerFailure(cause, WorkerCommand.open),
+              cleanupFailure,
+            )
           : serializeWorkerFailure(cause, request.command)
       this.post({
         ...this.watermarks(),
@@ -698,18 +706,19 @@ export class TerminalWorkerRuntime {
         failure,
         state,
       })
-      if (request.command === 'open' || request.command === 'dispose') this.stop()
+      if (request.command === WorkerCommand.open || request.command === WorkerCommand.dispose)
+        this.stop()
     }
   }
 
   private dispatch(request: WorkerRequest): unknown {
     const native = this.native()
     switch (request.command) {
-      case 'open':
+      case WorkerCommand.open:
         return this.open(...request.args)
-      case 'layout':
+      case WorkerCommand.layout:
         return this.applyLayout(...request.args)
-      case 'setAppearance': {
+      case WorkerCommand.setAppearance: {
         const family = request.args[0].font?.family
         if (family && !this.initialize.faces.some((face) => face.family === family))
           throw workerError('capability', 'font.family', { faceCount: this.faces.length })
@@ -719,117 +728,117 @@ export class TerminalWorkerRuntime {
         this.renderer?.setCursorBlinkEnabled(native.appearance.cursor.blink)
         return result
       }
-      case 'geometry':
+      case WorkerCommand.geometry:
         return native.commands.geometry()
-      case 'measure':
+      case WorkerCommand.measure:
         return native.commands.measure(...request.args)
-      case 'measureTexts':
+      case WorkerCommand.measureTexts:
         return native.commands.measureTexts(...request.args)
-      case 'writeAndReadGeometry': {
+      case WorkerCommand.writeAndReadGeometry: {
         const geometry = native.commands.writeAndReadGeometry(...request.args)
         this.noteWrite()
         return geometry
       }
-      case 'write': {
+      case WorkerCommand.write: {
         const result = native.commands.write(...request.args)
         this.noteWrite()
         return result
       }
-      case 'writeln': {
+      case WorkerCommand.writeln: {
         const result = native.commands.writeln(...request.args)
         this.noteWrite()
         return result
       }
-      case 'sendInput':
+      case WorkerCommand.sendInput:
         return native.commands.sendInput(request.args[0])
-      case 'paste':
+      case WorkerCommand.paste:
         return native.commands.paste(request.args[0])
-      case 'key':
+      case WorkerCommand.key:
         return native.commands.key(request.args[0])
-      case 'clear':
+      case WorkerCommand.clear:
         return native.commands.clear()
-      case 'reset':
+      case WorkerCommand.reset:
         return native.commands.reset()
-      case 'lineCount':
+      case WorkerCommand.lineCount:
         return native.commands.lineCount()
-      case 'readLines':
+      case WorkerCommand.readLines:
         return native.commands.readLines(...request.args)
-      case 'readLogicalLine':
+      case WorkerCommand.readLogicalLine:
         return native.commands.readLogicalLine(...request.args)
-      case 'getWorkingDirectory':
+      case WorkerCommand.getWorkingDirectory:
         return native.commands.getWorkingDirectory()
-      case 'scrollToTop':
+      case WorkerCommand.scrollToTop:
         return native.commands.scrollToTop()
-      case 'scrollToBottom':
+      case WorkerCommand.scrollToBottom:
         return native.commands.scrollToBottom()
-      case 'scrollBy':
+      case WorkerCommand.scrollBy:
         return native.commands.scrollBy(...request.args)
-      case 'scrollWheel':
+      case WorkerCommand.scrollWheel:
         return native.pointer.scrollWheel(...request.args)
-      case 'scrollToRow':
+      case WorkerCommand.scrollToRow:
         return native.commands.scrollToRow(...request.args)
-      case 'getSelection':
+      case WorkerCommand.getSelection:
         return native.commands.getSelection(...request.args)
-      case 'selectionSnapshot':
+      case WorkerCommand.selectionSnapshot:
         return native.selectionSnapshot(...request.args)
-      case 'selectionPress':
+      case WorkerCommand.selectionPress:
         return native.selectionGesture.selectionPress(...request.args)
-      case 'selectionDrag':
+      case WorkerCommand.selectionDrag:
         return native.selectionGesture.selectionDrag(...request.args)
-      case 'selectionAutoscrollTick':
+      case WorkerCommand.selectionAutoscrollTick:
         return native.selectionGesture.selectionAutoscrollTick(...request.args)
-      case 'selectionRelease':
+      case WorkerCommand.selectionRelease:
         return native.selectionGesture.selectionRelease(...request.args)
-      case 'resetSelectionGesture':
+      case WorkerCommand.resetSelectionGesture:
         return native.selectionGesture.resetSelectionGesture(...request.args)
-      case 'mouse':
+      case WorkerCommand.mouse:
         return native.mouse(...request.args)
-      case 'resetMouseTracking':
+      case WorkerCommand.resetMouseTracking:
         return native.pointer.resetMouseTracking()
-      case 'selectionCoordinates':
+      case WorkerCommand.selectionCoordinates:
         return native.commands.selectionCoordinates()
-      case 'clearSelection':
+      case WorkerCommand.clearSelection:
         return native.commands.clearSelection()
-      case 'selectAll':
+      case WorkerCommand.selectAll:
         return native.commands.selectAll()
-      case 'selectRange':
+      case WorkerCommand.selectRange:
         return native.commands.selectRange(...request.args)
-      case 'selectLines':
+      case WorkerCommand.selectLines:
         return native.commands.selectLines(...request.args)
-      case 'resolveLinkSnapshot':
+      case WorkerCommand.resolveLinkSnapshot:
         return native.resolveLinkSnapshot(...request.args)
-      case 'resolveLinkDiscovery':
+      case WorkerCommand.resolveLinkDiscovery:
         return native.resolveLinkDiscovery(...request.args)
-      case 'frameSnapshot':
+      case WorkerCommand.frameSnapshot:
         return native.frameSnapshot()
-      case 'captureViewport':
+      case WorkerCommand.captureViewport:
         return native.captureViewport(...request.args)
-      case 'focused':
+      case WorkerCommand.focused:
         native.focus.setFocused(...request.args)
         return this.renderer?.setFocused(...request.args)
-      case 'reducedMotion':
+      case WorkerCommand.reducedMotion:
         return this.renderer?.setReducedMotion?.(...request.args)
-      case 'visible':
+      case WorkerCommand.visible:
         this.pageVisible = request.args[0]
         // A deferred layout restores the page's visibility when it applies.
         if (this.deferredLayout) return undefined
         return this.renderer?.setDocumentVisible(...request.args)
-      case 'inactiveCursor': {
+      case WorkerCommand.inactiveCursor: {
         const [style] = request.args
         if (this.inactiveCursorStyle === style) return false
         this.inactiveCursorStyle = style
         this.renderer?.setInactiveCursorStyle?.(style)
         return true
       }
-      case 'refresh':
+      case WorkerCommand.refresh:
         return this.renderer?.refreshRows?.(...request.args)
-      case 'clearTextureAtlas':
+      case WorkerCommand.clearTextureAtlas:
         return this.renderer?.clearTextureAtlas?.()
-      case 'attachOutput':
+      case WorkerCommand.attachOutput:
         return this.attachOutput(...request.args)
-      case 'fence':
+      case WorkerCommand.fence:
         return undefined
-      case 'dispose':
+      case WorkerCommand.dispose:
         return this.cleanup()
     }
   }

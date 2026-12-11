@@ -745,15 +745,14 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void> {
     this.ensureOpen()
     if (this.execution.kind === 'async')
-      return this.result(this.execution.request('refresh', [startRow, endRow]))
+      return this.result(this.execution.refresh(startRow, endRow))
     this.renderer?.refreshRows?.(startRow, endRow)
     return this.result(undefined)
   }
 
   clearTextureAtlas(): TerminalResult<Mode, void> {
     this.ensureOpen()
-    if (this.execution.kind === 'async')
-      return this.result(this.execution.request('clearTextureAtlas', []))
+    if (this.execution.kind === 'async') return this.result(this.execution.clearTextureAtlas())
     this.renderer?.clearTextureAtlas?.()
     return this.result(undefined)
   }
@@ -854,8 +853,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   setCursorInactiveStyle(style: InactiveCursorStyle | undefined): TerminalResult<Mode, boolean> {
     this.ensureActive()
-    if (this.execution.kind === 'async')
-      return this.result(this.execution.request('inactiveCursor', [style]))
+    if (this.execution.kind === 'async') return this.result(this.execution.inactiveCursor(style))
     if (this.inactiveCursorStyle === style) return this.result(false)
     this.inactiveCursorStyle = style
     this.renderer?.setInactiveCursorStyle?.(style)
@@ -1414,7 +1412,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.outputTimingTracker?.visibilityChanged(visible)
     if (this.execution.kind === 'async') {
       void this.execution
-        .request('visible', [visible])
+        .visible(visible)
         .catch((cause: unknown) => this.reportError(cause, 'visibility'))
       return
     }
