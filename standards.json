@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@shaulavo/standards/config/standards.schema.json",
-  "minVersion": "0.2.17",
+  "minVersion": "0.2.18",
   "exclude": [
     // A private package outside CI with its own lint and format configs.
     "packages/config-resolver/**",
@@ -52,9 +52,6 @@
     "rules": {
       // Three levels, the never-nester limit this codebase already meets; the preset allows two.
       "max-depth": ["error", 3],
-      // A binding that a callback can read before its one assignment must stay a `let`: as a `const`
-      // that early read throws in the temporal dead zone instead of seeing `undefined`.
-      "prefer-const": ["error", { "ignoreReadBeforeAssign": true }],
       // The preset's rule plus this repository's underscore and rest-sibling escapes.
       "no-unused-vars": [
         "error",
