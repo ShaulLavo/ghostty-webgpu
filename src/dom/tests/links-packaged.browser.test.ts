@@ -154,6 +154,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
           .toEqual(Array.from({ length: rows }, () => ''))
       }
       const seen: LinkLineSnapshot[] = []
+      let winningRow: number | undefined
       const provideLinks = vi.fn((line: LinkLineSnapshot, row: number) => {
         seen.push(line)
         if (row !== winningRow) return []
@@ -167,7 +168,7 @@ describe.each(['main', 'worker'] as const)('packaged links %s', (mode) => {
         Array.from({ length: rows }, (_, row) => row),
       )
 
-      const winningRow: number | undefined = 1
+      winningRow = 1
       provideLinks.mockClear()
       await expect(terminal.focusNextLink()).resolves.toBe(true)
       expect(root.querySelector('[role="link"]')?.getAttribute('aria-label')).toBe('fresh')

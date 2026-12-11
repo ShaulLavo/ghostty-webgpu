@@ -455,8 +455,9 @@ export function createTerminalAccessibility(
   )
   options.root.append(mirror, cursorStatus, liveRegion)
 
+  let controller: OwnedTerminalAccessibility
   const abortListener = () => controller.dispose()
-  const controller: OwnedTerminalAccessibility = new OwnedTerminalAccessibility(
+  controller = new OwnedTerminalAccessibility(
     mirror,
     cursorStatus,
     liveRegion,

@@ -307,7 +307,7 @@ pub fn main(init: std.process.Init) !void {
         "cases": cases,
     }
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    subprocess.run(["bun", "x", "oxfmt", "--write", str(output / "manifest.json")], check=True)
+    subprocess.run(["bun", "x", "standards", "oxfmt", str(output / "manifest.json")], check=True)
 
 if expected:
     names = ["manifest.json"] + [f"case-{index}.png" for index in range(len(cases))]

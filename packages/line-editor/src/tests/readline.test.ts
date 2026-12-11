@@ -47,8 +47,9 @@ function fixture() {
   const write = vi.spyOn(terminal, 'write')
   const measure = vi.spyOn(terminal, 'measureTexts')
   const onError = vi.fn()
+  let renderer: ReadlineRenderer
   const session = new ReadSession({}, (event) => renderer.handle(event))
-  const renderer: ReadlineRenderer = new ReadlineRenderer(terminal, session, onError)
+  renderer = new ReadlineRenderer(terminal, session, onError)
   const dispose = () => {
     renderer.dispose()
     session.dispose()

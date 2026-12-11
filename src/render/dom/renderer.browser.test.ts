@@ -857,6 +857,7 @@ it('applies a peer canvas CSS change made between two paints by the next frame',
   cleanups.push(() => runtime.dispose())
   const events: string[] = []
   await browserClockDomTerminal(runtime, 'a', events)
+  let peer: HTMLCanvasElement | undefined
   requestAnimationFrame(() => {
     events.push('peer-css-change')
     peer!.style.marginLeft = '30px'
@@ -864,7 +865,7 @@ it('applies a peer canvas CSS change made between two paints by the next frame',
     peer!.parentElement!.style.paddingLeft = '10px'
   })
   const b = await browserClockDomTerminal(runtime, 'b', events)
-  const peer: HTMLCanvasElement | undefined = b.canvas
+  peer = b.canvas
   await nextFrame()
   const paints = events.filter((event) => !event.startsWith('read-'))
   expect(paints).toEqual(['paint-a', 'peer-css-change', 'paint-b'])

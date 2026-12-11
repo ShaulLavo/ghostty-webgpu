@@ -52,6 +52,9 @@
     "rules": {
       // Three levels, the never-nester limit this codebase already meets; the preset allows two.
       "max-depth": ["error", 3],
+      // A binding that a callback can read before its one assignment must stay a `let`: as a `const`
+      // that early read throws in the temporal dead zone instead of seeing `undefined`.
+      "prefer-const": ["error", { "ignoreReadBeforeAssign": true }],
       // The preset's rule plus this repository's underscore and rest-sibling escapes.
       "no-unused-vars": [
         "error",
@@ -92,7 +95,12 @@
           "src/render/shared/frame-observer.test.ts",
           "scripts/comparison/comparison-failures.test.mjs"
         ],
-        "rules": { "unicorn/no-thenable": "off", "typescript/no-this-alias": "off" }
+        "rules": { "unicorn/no-thenable": "off" }
+      },
+      {
+        // These thenables record the receiver `then` was called with, so they keep `this`.
+        "files": ["src/term/tests/events.test.ts"],
+        "rules": { "typescript/no-this-alias": "off" }
       },
       {
         // Run and sample records leave these lists out until the first entry, so the

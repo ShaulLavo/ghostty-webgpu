@@ -65,8 +65,9 @@ async function editor(columns: number, prompt = '$ ', modes = '', seed = 'KEEP\r
   terminal.write(seed)
   const writes: string[] = []
   const errors: unknown[] = []
+  let renderer: ReadlineRenderer
   const session = new ReadSession({}, (event) => renderer.handle(event))
-  const renderer: ReadlineRenderer = new ReadlineRenderer(
+  renderer = new ReadlineRenderer(
     {
       geometry: () => terminal.geometry(),
       measureTexts: (texts) => terminal.measureTexts(texts),

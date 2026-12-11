@@ -227,6 +227,7 @@ describe('RenderScheduler', () => {
       const cancellations: number[] = []
       const callbacks: (() => void)[] = []
       const frames: RenderFrameState[] = []
+      let scheduler: RenderScheduler
       const clock = new (class extends FakeClock {
         override requestFrame(callback: () => void): number {
           if (disposal === 'reentrant') scheduler.dispose()
@@ -239,7 +240,7 @@ describe('RenderScheduler', () => {
           super.cancelFrame(handle)
         }
       })()
-      const scheduler: RenderScheduler = createScheduler(clock, frames)
+      scheduler = createScheduler(clock, frames)
 
       scheduler.schedule()
       if (disposal === 'ordinary') {

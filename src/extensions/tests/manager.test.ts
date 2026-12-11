@@ -169,12 +169,13 @@ describe('extension attachment', () => {
     const dispose = vi.fn()
     const cleanup = vi.fn()
     const hostErrors = vi.fn()
+    let local!: ExtensionManager
     const registerLinkProvider = vi.fn((actual: LinkProvider<Event>) => {
       expect(actual).toBe(provider)
       local.dispose()
       return { token: Symbol('host-link'), dispose }
     })
-    const local = new ExtensionManager({ terminal, registerLinkProvider, onError: hostErrors })
+    local = new ExtensionManager({ terminal, registerLinkProvider, onError: hostErrors })
     let signal!: AbortSignal
     expect(() =>
       local.use({
@@ -872,6 +873,7 @@ describe('interested-only hook indexes', () => {
 describe('reentrant indexed dispatch', () => {
   it('skips a detached successor without losing the rest of the list', () => {
     const calls: string[] = []
+    let second: ExtensionHandle
     manager.use({
       name: 'first',
       setup: () => ({
@@ -883,7 +885,7 @@ describe('reentrant indexed dispatch', () => {
         },
       }),
     })
-    const second: ExtensionHandle = manager.use({
+    second = manager.use({
       name: 'second',
       setup: () => ({ events: { bell: () => calls.push('second') } }),
     })
@@ -894,6 +896,7 @@ describe('reentrant indexed dispatch', () => {
 
   it('excludes new subscribers even when the original tail is detached', () => {
     const calls: string[] = []
+    let tail: ExtensionHandle
     const newcomer: Extension = {
       name: 'new',
       setup: () => ({ events: { bell: () => calls.push('new') } }),
@@ -914,7 +917,7 @@ describe('reentrant indexed dispatch', () => {
       }),
     })
     manager.use({ name: 'middle', setup: () => ({ events: { bell: () => calls.push('middle') } }) })
-    const tail: ExtensionHandle = manager.use({
+    tail = manager.use({
       name: 'tail',
       setup: () => ({ events: { bell: () => calls.push('tail') } }),
     })

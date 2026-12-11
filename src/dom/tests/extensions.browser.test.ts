@@ -943,6 +943,7 @@ describe('public extension activation', () => {
     const terminal = await openTerminal()
     const calls: string[] = []
     let attached = false
+    let second: { dispose(): void }
     const late: Extension = {
       name: 'late',
       setup: () => ({
@@ -966,7 +967,7 @@ describe('public extension activation', () => {
         },
       }),
     })
-    const second: { dispose(): void } = terminal.use({
+    second = terminal.use({
       name: 'second',
       setup: () => ({
         input: () => {

@@ -321,12 +321,9 @@ export function readline(options: ReadlineOptions = {}): Extension<ReadlineApi> 
   return {
     name: 'readline',
     setup(scope) {
+      let renderer: ReadlineRenderer | undefined
       const session = new ReadSession(options, (event) => renderer?.handle(event))
-      const renderer: ReadlineRenderer | undefined = new ReadlineRenderer(
-        scope.terminal,
-        session,
-        options.onError,
-      )
+      renderer = new ReadlineRenderer(scope.terminal, session, options.onError)
       scope.own(() => {
         renderer?.dispose()
         session.dispose()
