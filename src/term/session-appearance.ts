@@ -246,7 +246,7 @@ export function createAppearance(
   const theme = options.theme ? copyTheme(options.theme) : createDefaultTheme(terminal)
   return freezeAppearance({
     backgroundOpacity: normalizeBackgroundOpacity(options.backgroundOpacity ?? 1),
-    colorScheme: normalizeColorScheme(options.colorScheme ?? 'dark'),
+    colorScheme: normalizeColorScheme(options.colorScheme ?? TerminalColorScheme.dark),
     cursor: normalizeCursor(
       { blink: terminal.defaultCursorBlink, style: terminal.defaultCursorStyle },
       options.cursor,

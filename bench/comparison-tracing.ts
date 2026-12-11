@@ -195,7 +195,7 @@ export class ComparisonTracing {
     this.gpuOwners.set(renderer, { renderer, terminal })
     this.ownership.push({
       terminal,
-      backend: 'webgpu',
+      backend: RendererBackend.webgpu,
       scheduler: this.identity(field(renderer, 'scheduler')),
       device: this.identity(device),
       queue: this.identity(field(device, 'queue')),

@@ -169,11 +169,14 @@ function channelsDiffer(distance: number): boolean {
   )
 }
 
+/** Offset of the alpha byte within an RGBA pixel. */
+const ALPHA_BYTE = 3
+
 function copyPixels(image: ImageData, bounds: PixelBounds, kind: AtlasKind): Uint8Array {
   const width = bounds.right - bounds.left + 1
   const height = bounds.bottom - bounds.top + 1
   const { data } = image
-  const pixels = new Uint8Array(width * height * (kind === 'grayscale' ? 1 : 4))
+  const pixels = new Uint8Array(width * height * (kind === 'grayscale' ? 1 : RGBA_BYTES_PER_PIXEL))
   const start = bounds.top * image.width + bounds.left
   if (kind === 'color') {
     const source = new Uint32Array(
@@ -185,8 +188,12 @@ function copyPixels(image: ImageData, bounds: PixelBounds, kind: AtlasKind): Uin
     return pixels
   }
   for (let row = 0, target = 0; row < height; row += 1) {
-    const alpha = (start + row * image.width) * 4 + 3
-    for (let offset = alpha; offset < alpha + width * 4; offset += 4) {
+    const alpha = (start + row * image.width) * RGBA_BYTES_PER_PIXEL + ALPHA_BYTE
+    for (
+      let offset = alpha;
+      offset < alpha + width * RGBA_BYTES_PER_PIXEL;
+      offset += RGBA_BYTES_PER_PIXEL
+    ) {
       pixels[target++] = data[offset]!
     }
   }

@@ -260,7 +260,10 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
     for (const run of this.runs(points)) {
       if (previous && this.lineBreak(previous, run.start, options)) scratch.write('\r\n')
       scratch.write(
-        super.readRangeText({ ...run, rectangle: false }, { format: 'vt', trim: false }) ?? '',
+        super.readRangeText(
+          { ...run, rectangle: false },
+          { format: TerminalSelectionFormat.vt, trim: false },
+        ) ?? '',
       )
       previous = run.end
     }

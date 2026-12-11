@@ -46,7 +46,12 @@ export function observeFontResources({
     const requested = family()
     let changed = false
     for (const face of faces) {
-      if (face.status === 'unloaded' || face.status === 'loading' || settled.has(face)) continue
+      if (
+        face.status === FontFaceStatus.unloaded ||
+        face.status === FontFaceStatus.loading ||
+        settled.has(face)
+      )
+        continue
       settled.add(face)
       if (fontResourcesMatch(requested, [face])) changed = true
     }

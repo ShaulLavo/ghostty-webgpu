@@ -147,7 +147,7 @@ async function checkBackend(
       Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
         configurable: true,
         value(this: HTMLCanvasElement, kind: string, options?: object): unknown {
-          if (kind === webgl2) return null
+          if (kind === 'webgl2') return null
           return Reflect.apply(original, this, [kind, options])
         },
       })

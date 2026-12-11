@@ -27,10 +27,12 @@ interface ScenarioState {
   readonly requests: string[]
 }
 
-function classifyChunk(source: string): 'webgl' | 'webgpu' | 'other' {
+function classifyChunk(
+  source: string,
+): typeof WorkerBackend.webgl | typeof WorkerBackend.webgpu | 'other' {
   if (source.includes('getPreferredCanvasFormat') && source.includes('createRenderPipeline'))
-    return 'webgpu'
-  if (source.includes('#version 300 es')) return 'webgl'
+    return WorkerBackend.webgpu
+  if (source.includes('#version 300 es')) return WorkerBackend.webgl
   return 'other'
 }
 

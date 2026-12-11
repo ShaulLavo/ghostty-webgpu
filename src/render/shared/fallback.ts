@@ -27,12 +27,18 @@ const FallbackPhase = {
 } as const
 
 type FallbackState =
-  | { kind: 'webgl2'; renderer: WebGlTerminalRenderer }
+  | { kind: typeof RendererBackend.webgl2; renderer: WebGlTerminalRenderer }
   | {
       kind: typeof FallbackPhase.switching | typeof FallbackPhase.failed
       renderer: WebGlTerminalRenderer
     }
-  | { kind: 'canvas2d' | 'dom' | 'webgpu'; renderer: ReplacementRenderer }
+  | {
+      kind:
+        | typeof RendererBackend.canvas2d
+        | typeof RendererBackend.dom
+        | typeof RendererBackend.webgpu
+      renderer: ReplacementRenderer
+    }
   | {
       kind: typeof FallbackPhase.disposed
       renderer: ReplacementRenderer | WebGlTerminalRenderer
@@ -53,7 +59,7 @@ export class FallbackTerminalRenderer {
     private readonly remainingBackends: readonly GpuBackend[] = [],
   ) {
     this.options = options
-    this.state = { kind: 'webgl2', renderer }
+    this.state = { kind: RendererBackend.webgl2, renderer }
     signal?.addEventListener('abort', this.handleAbort, { once: true })
   }
 
@@ -93,7 +99,7 @@ export class FallbackTerminalRenderer {
     return fallback
   }
 
-  get backend(): 'canvas2d' | 'dom' | 'webgl2' | 'webgpu' {
+  get backend(): RendererBackend {
     return this.state.renderer.backend
   }
 

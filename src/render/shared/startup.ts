@@ -15,7 +15,12 @@ import {
 } from './displayed-frame.js'
 import type { RendererTheme } from './instances/types.js'
 import { captureBlinkPhase, seedBlinkPhase } from './scheduler.js'
-import type { RendererGridSize, WebGpuTerminalRendererOptions } from './types.js'
+import {
+  RendererBackend,
+  RendererMode,
+  type RendererGridSize,
+  type WebGpuTerminalRendererOptions,
+} from './types.js'
 
 type RendererOptions = WebGpuTerminalRendererOptions & DisplayedFrameOptions
 type GpuRenderer = WebGlTerminalRenderer | WebGpuTerminalRenderer | FallbackTerminalRenderer
@@ -50,7 +55,7 @@ interface StartupRendererOptions {
   signal: AbortSignal
 }
 
-type StartupBackend = 'canvas2d' | 'dom' | 'webgl2' | 'webgpu' | undefined
+type StartupBackend = RendererBackend | undefined
 
 export class StartupTerminalRenderer {
   private state: RendererState
@@ -100,7 +105,7 @@ export class StartupTerminalRenderer {
       signal.throwIfAborted()
       renderer = await CanvasTerminalRenderer.create({
         ...options,
-        rendererMode: 'canvas2d-pixels',
+        rendererMode: RendererMode.canvas2dPixels,
         onRowsChanged: (rows) => {
           options.onRowsChanged?.(rows)
           startup?.afterCanvasFrame()
@@ -310,7 +315,9 @@ export class StartupTerminalRenderer {
       })
       if (!gpu) {
         this.settleStartupBackend(
-          this.state.kind === StartupState.disposed || signal.aborted ? undefined : 'canvas2d',
+          this.state.kind === StartupState.disposed || signal.aborted
+            ? undefined
+            : RendererBackend.canvas2d,
         )
         return
       }
@@ -325,7 +332,9 @@ export class StartupTerminalRenderer {
       this.scheduleHandoff()
     } catch (cause) {
       this.settleStartupBackend(
-        this.state.kind === StartupState.disposed || signal.aborted ? undefined : 'canvas2d',
+        this.state.kind === StartupState.disposed || signal.aborted
+          ? undefined
+          : RendererBackend.canvas2d,
       )
       this.handleGpuError(cause)
     }
@@ -385,7 +394,7 @@ export class StartupTerminalRenderer {
     const state = this.state
     if (state.kind !== StartupState.painting) return
     this.state = { kind: StartupState.canvas, renderer: state.previous }
-    this.settleStartupBackend('canvas2d')
+    this.settleStartupBackend(RendererBackend.canvas2d)
     this.reportDisposal(state.renderer.dispose())
     state.previous.setDocumentVisible(this.documentVisible)
     state.previous[seedBlinkPhase](state.previous[captureBlinkPhase]())

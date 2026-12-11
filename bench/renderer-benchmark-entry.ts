@@ -23,7 +23,7 @@ const rows = Number(parameters.get('rows') ?? 50)
 const terminalCount = Number(parameters.get('count') ?? 1)
 const gpuRenderers: WebGpuTerminalRenderer[] = []
 const backend = parseBenchmarkBackend(
-  new URL(location.href).searchParams.get('backend') ?? 'webgpu',
+  new URL(location.href).searchParams.get('backend') ?? RendererBackend.webgpu,
 )
 const terminalVisibility = new URL(location.href).searchParams.get('terminals') === '16'
 const mount = document.querySelector('main')

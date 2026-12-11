@@ -39,7 +39,7 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search)
-const backend = params.get('backend') ?? 'webgl2'
+const backend = params.get('backend') ?? RendererBackend.webgl2
 const count = Number(params.get('count') ?? 1)
 const workload = params.get('workload') ?? 'dense'
 const observers = params.get('observers') === 'on'

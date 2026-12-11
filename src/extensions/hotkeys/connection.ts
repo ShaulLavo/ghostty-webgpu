@@ -40,7 +40,7 @@ export function attachTerminalHotkeys(
   let registration: TerminalHotkeyRegistration | undefined
   const connection = terminal.connectInput((input) => {
     if (input.type !== TerminalInputType.key || !('event' in input)) return InputDecision.pass
-    return registration?.claim(input.event) ?? 'pass'
+    return registration?.claim(input.event) ?? InputDecision.pass
   })
   let opened: GhosttyWebGpuTerminalSubscription | undefined
   connection.signal.addEventListener('abort', () => opened?.dispose(), { once: true })

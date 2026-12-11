@@ -277,7 +277,7 @@ export class GhosttyTerminal {
   private readonly resources: TerminalResources
   private readonly effects: TerminalEffects
   private defaultCursorBlinkValue = false
-  private defaultCursorStyleValue: TerminalCursorStyle = 'block'
+  private defaultCursorStyleValue: TerminalCursorStyle = TerminalCursorStyle.block
   private readonly renderHoldListeners = new Set<(held: boolean) => void>()
   private renderHoldTimer?: ReturnType<typeof setTimeout>
   private disposed = false
@@ -900,7 +900,7 @@ export class GhosttyTerminal {
     this.ensureActive()
     if (style === undefined) {
       this.setNullOption(TerminalOption.DefaultCursorStyle, 'DEFAULT_CURSOR_STYLE')
-      this.defaultCursorStyleValue = 'block'
+      this.defaultCursorStyleValue = TerminalCursorStyle.block
       return
     }
     const value = nativeCursorStyle(style)
