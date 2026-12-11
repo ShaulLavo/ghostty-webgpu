@@ -93,7 +93,7 @@ test('canvas scroll selects all 15 unchanged rows with the original source ident
   await verifyNativeSource(stage)
   assert.equal(
     nativeSourceHashes[stage],
-    '7446f0f82bd9162c5603fd39c3e5d9fcade17ee39a301e70ef1f962472d879d5',
+    'b7deba1457dc993f73c0ba527ab890a1608f3e19652c475dba6201342cf64f33',
   )
   const sites = [
     '214:0',
@@ -145,7 +145,7 @@ test('canvas scroll identity rejects table, capture, clock, oracle and cleanup c
     ['if (index === 5)', 'if (index === 500)'],
     ['expect(different, label).toBe(0)', 'expect(different, label).toBeLessThan(10)'],
     ['new FrameClock()', 'new DifferentClock()'],
-    ['.splice(0).reverse()', '.splice(0)'],
+    ['.splice(0).toReversed()', '.splice(0)'],
     ['beforeAll(async () => {', 'beforeAll(async () => { /* changed hook */'],
     ["it('handles multi-row", "it.skip('handles multi-row"],
   ]

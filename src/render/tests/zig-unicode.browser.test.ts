@@ -25,7 +25,7 @@ import { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { displayedPixels, fittedFont, TestClock } from '../webgl/tests/fixture.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
 
-const disposables: (() => void)[] = []
+const disposables: (() => void | Promise<void>)[] = []
 const devices: GPUDevice[] = []
 const devicePool: GPUDevice[] = []
 const resourceChecks: (() => void)[] = []
@@ -58,7 +58,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
-  for (const dispose of disposables.splice(0).toReversed()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) await dispose()
   for (const check of resourceChecks.splice(0)) check()
   await Promise.all(devices.splice(0).map((device) => device.queue.onSubmittedWorkDone()))
   vi.restoreAllMocks()
@@ -156,8 +156,8 @@ async function nativeFixture(
       deviceFactory: createDevice,
       ...options,
     })
-    disposables.push(() => {
-      renderer.dispose()
+    disposables.push(async () => {
+      await renderer.dispose()
       expect(clock.frames.size).toBe(0)
       expect(clock.timers.size).toBe(0)
       if (unconfigure) expect(unconfigure).toHaveBeenCalledOnce()

@@ -117,7 +117,7 @@ test('explicit Git ref extracts and hashes the actual runtime while redirecting 
     assert.equal(runtime.dirty, '')
     assert.equal(runtime.inventory.files['src/core/runtime.ts'], sha256(expected))
     let resolveImport
-    runtime.plugins[0].setup({
+    await runtime.plugins[0].setup({
       onResolve: (_options, callback) => {
         resolveImport = callback
       },

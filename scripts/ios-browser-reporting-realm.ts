@@ -46,7 +46,7 @@ export async function inReportingRealm(
   const bodyTransport: Transport =
     post ??
     (async (_url, init) => {
-      const body: unknown = JSON.parse(String(init.body))
+      const body: unknown = JSON.parse(textBody(init))
       if (body === null || typeof body !== 'object' || !('seq' in body))
         throw new Error('Missing sequence')
       return Response.json({ ackedThrough: body.seq })
@@ -111,8 +111,13 @@ export async function until(check: () => boolean): Promise<void> {
   throw new Error('Synthetic reporting boundary not reached')
 }
 
+export function textBody(init: RequestInit): string {
+  if (typeof init.body !== 'string') throw new TypeError('Expected an encoded text report')
+  return init.body
+}
+
 export function payload(init: RequestInit): Record<string, unknown> {
-  const value: unknown = JSON.parse(String(init.body))
+  const value: unknown = JSON.parse(textBody(init))
   if (value === null || typeof value !== 'object') throw new Error('Missing encoded report')
   return Object.fromEntries(Object.entries(value))
 }

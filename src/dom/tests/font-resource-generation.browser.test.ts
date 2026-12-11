@@ -177,7 +177,7 @@ it.each(cases)(
       expect(after.length).toBe(fresh.length)
       expect(after.findIndex((value, index) => value !== fresh[index])).toBe(-1)
       expect(resourceClears).toHaveBeenCalledTimes(1)
-      faces.filter((face) => face.family === family).forEach((face) => document.fonts.delete(face))
+      for (const face of faces) if (face.family === family) document.fonts.delete(face)
       faces.push(await load(family, resources.changed, settledAtStart))
       await settle()
       const resourceFit = fitTerminalFont(document, terminal.appearance.font, devicePixelRatio)

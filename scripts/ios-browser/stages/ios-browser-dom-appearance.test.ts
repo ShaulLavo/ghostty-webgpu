@@ -41,7 +41,7 @@ test('DOM appearance selects the whole original with its real font, geometry, ca
   assert(source.includes('await new FontFace(family, `url(${JSON.stringify(url)})`).load()'))
   assert(source.includes('for (let index = 0; index < 3; index += 1)'))
   assert(source.includes('requestAnimationFrame(() => resolve())'))
-  assert(source.includes('for (const cleanup of cleanups.reverse()) cleanup()'))
+  assert(source.includes('for (const cleanup of cleanups.toReversed()) cleanup()'))
   assert.equal(source.match(/expect\.poll\(/g), null)
   assert.equal(source.match(/vi\.|page\.|userEvent\./g), null)
   const helper = await readFile(new URL('../../../src/tests/fonts.ts', import.meta.url), 'utf8')
@@ -72,7 +72,7 @@ test('DOM appearance source gate rejects changed font, assertions, geometry, ree
     ['frames).toBe(reentrantFrames + 2)', 'frames).toBe(reentrantFrames + 1)'],
     ['.toBe(retained)', '.toBe(undefined)'],
     ['subscription.dispose()', 'terminal.clear()'],
-    ['cleanups.reverse()', 'cleanups'],
+    ['cleanups.toReversed()', 'cleanups'],
     ['cleanups.length = 0', 'cleanups.length = 1'],
     ['terminal.dispose()', 'terminal.clear()'],
     ['runtime.dispose()', 'runtime.createTerminal()'],

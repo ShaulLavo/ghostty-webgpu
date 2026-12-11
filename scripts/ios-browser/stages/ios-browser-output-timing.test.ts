@@ -66,7 +66,7 @@ test('output timing identity protects real waits, payload assertions and reverse
     ['terminal.diagnostics.rendererBackend', 'undefined'],
     ['dist/worker/entry.js', 'dist/worker/other.js'],
     ['testFontUrl }', 'otherFontUrl }'],
-    ['terminals.splice(0).reverse()', 'terminals.splice(0)'],
+    ['terminals.splice(0).toReversed()', 'terminals.splice(0)'],
     ['runtime.dispose()', 'runtime.createTerminal()'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))

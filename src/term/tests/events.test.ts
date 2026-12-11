@@ -300,8 +300,7 @@ it.each(['listener', 'sink'] as const)(
   async (target) => {
     let reads = 0
     const failure = new Error('native result rejection')
-    const result = Promise.reject(failure)
-    Object.defineProperty(result, 'then', {
+    const result = Object.defineProperty(Promise.reject(failure), 'then', {
       get() {
         reads += 1
         if (reads > 1) throw new Error('repeated native then read')

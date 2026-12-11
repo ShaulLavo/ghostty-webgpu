@@ -12,10 +12,11 @@ export type TerminalInputEvent =
 export type TerminalInputHandler = (event: TerminalInputEvent) => 'claim' | 'pass'
 
 // Output timing is recorded only for host listeners (`terminal.on('outputTiming')`).
+// A handler may return a promise; the manager reports its rejection as an extension event error.
 type TerminalEventHandlers = {
   readonly [Event in Exclude<keyof GhosttyWebGpuTerminalEventMap, 'outputTiming'>]?: (
     event: GhosttyWebGpuTerminalEventMap[Event],
-  ) => void
+  ) => unknown
 }
 
 export interface OscEvent {

@@ -127,7 +127,7 @@ function candidatePixels(
   expect(spriteThickness(fitted)).toBe(fixture.thickness)
   const rasterizer = new CanvasGlyphRasterizer({ font: fitted })
   const result = new ImageData(reference.width, reference.height)
-  codepoints.forEach((cp, index) => {
+  for (const [index, cp] of codepoints.entries()) {
     const bitmap = rasterizer.rasterize({
       text: String.fromCodePoint(cp),
       cellSpan: fixture.span,
@@ -135,7 +135,7 @@ function candidatePixels(
       italic: false,
       foreground: { r: 255, g: 255, b: 255 },
     })
-    if (!bitmap) return
+    if (!bitmap) continue
     const x =
       (index % 16) * fixture.tileWidth +
       Math.floor((fixture.width * fixture.span) / 4) +
@@ -143,7 +143,7 @@ function candidatePixels(
     const y =
       Math.floor(index / 16) * fixture.tileHeight + Math.floor(fixture.height / 4) + bitmap.offsetY
     copyBitmap(result, bitmap, x, y)
-  })
+  }
   return result
 }
 

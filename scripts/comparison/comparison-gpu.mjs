@@ -110,7 +110,7 @@ async function sampleCommand(command, args, options, receipt, now) {
     Object.assign(receipt, {
       code: output.code ?? pending.child?.exitCode ?? 0,
       signal: output.signal ?? pending.child?.signalCode ?? null,
-      killed: Boolean(output.killed || pending.child?.killed),
+      killed: output.killed === true || pending.child?.killed === true,
       stdout: output.stdout,
       stderr: output.stderr ?? '',
     })
@@ -125,7 +125,7 @@ async function sampleCommand(command, args, options, receipt, now) {
     Object.assign(receipt, {
       code: error.code ?? null,
       signal: error.signal ?? null,
-      killed: Boolean(error.killed || pending?.child?.killed),
+      killed: error.killed === true || pending?.child?.killed === true,
       stdout: error.stdout ?? receipt.stdout,
       stderr: error.stderr ?? receipt.stderr,
       deadlineExpired: expired,

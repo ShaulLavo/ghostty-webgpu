@@ -172,7 +172,7 @@ async function run(request: WorkerRenderRequest): Promise<void> {
     const metrics = renderer ? { ...renderer.metrics } : undefined
     const framesBeforeDispose = frames.size
     const timersBeforeDispose = timers.size
-    renderer?.dispose()
+    await renderer?.dispose()
     session?.dispose()
     let sessionDisposed = false
     if (session) {

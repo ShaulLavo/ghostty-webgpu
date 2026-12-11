@@ -32,7 +32,7 @@ test('matrix, flush, row membership and clocks retain their exact historical sou
     ],
     [
       'scripts/ios-browser-reporting-cases.ts',
-      'c54cc8717988163f7038511cc5aecc2f20c0feb4534edf34f679240f15650047',
+      '6231109c82010637f74471401621f16e4d280f640f3c0045ddbb504488616242',
     ],
     [
       'scripts/ios-browser-reporting-manifest.ts',

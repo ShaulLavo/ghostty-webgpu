@@ -12,6 +12,5 @@
       "@ghostty-webgpu/line-editor": ["../packages/line-editor/dist/index.d.ts"]
     }
   },
-  "include": ["src/**/*.ts", "astro.config.ts", "scripts/**/*.ts"],
-  "exclude": ["scripts/*.test.ts"]
+  "include": ["src/**/*.ts", "astro.config.ts", "scripts/**/*.ts", "worker/**/*.ts"]
 }

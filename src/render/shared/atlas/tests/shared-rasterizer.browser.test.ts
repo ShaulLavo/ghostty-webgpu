@@ -10,7 +10,9 @@ it('shares a rasterizer only while the fitted font and the loaded faces match', 
   const first = acquireGlyphRasterizer(font)
   const second = acquireGlyphRasterizer(font)
   const larger = acquireGlyphRasterizer({ ...font, settings: { ...font.settings, size: 30 } })
-  onTestFinished(() => [first, second, larger].forEach(releaseGlyphRasterizer))
+  onTestFinished(() => {
+    for (const rasterizer of [first, second, larger]) releaseGlyphRasterizer(rasterizer)
+  })
   expect(second).toBe(first)
   expect(larger).not.toBe(first)
 

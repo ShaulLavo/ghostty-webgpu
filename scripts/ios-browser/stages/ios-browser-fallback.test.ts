@@ -59,7 +59,7 @@ test('fallback source identity preserves native attachment, browser loss, paint,
     ["renderer.setInactiveCursorStyle('none')", "renderer.setInactiveCursorStyle('block')"],
     ['renderer.setReducedMotion(true)', 'renderer.setReducedMotion(false)'],
     ['vi.restoreAllMocks()', 'vi.clearAllMocks()'],
-    ['for (const renderer of renderers) renderer.dispose()', 'renderers.clear()'],
+    ['for (const renderer of renderers) await renderer.dispose()', 'renderers.clear()'],
     ['for (const canvas of canvases) canvas.remove()', 'canvases.clear()'],
   ]
   await assertSourceChangesRejected(stage, replaceEach(source, replacements))

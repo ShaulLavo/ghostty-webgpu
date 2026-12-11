@@ -81,7 +81,7 @@ export async function createCompatibleTerminalRenderer(
   signal?.throwIfAborted()
   const renderer = await createRenderer(options, signal)
   if (signal?.aborted) {
-    renderer.dispose()
+    await Promise.allSettled([renderer.dispose()])
     signal.throwIfAborted()
   }
   return renderer

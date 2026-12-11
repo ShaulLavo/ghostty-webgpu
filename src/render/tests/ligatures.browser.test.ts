@@ -47,7 +47,7 @@ const notoUrl = new URL(notoFontUrl, import.meta.url).href
 const ligatureFace = new FontFace('Ligature Test', `url(${testFontUrl})`)
 const notoFace = new FontFace('Ligature Noto Test', `url(${notoUrl})`)
 const theme: CanonicalRendererTheme = canonicalRendererTheme(mergeRendererTheme({}))
-const disposables: (() => void)[] = []
+const disposables: (() => void | Promise<void>)[] = []
 const viewport = { width: window.innerWidth, height: window.innerHeight }
 let jetBrains: LigatureFinder
 let noto: LigatureFinder
@@ -68,7 +68,7 @@ beforeAll(async () => {
 async function webglScreenshotsShowInk(): Promise<boolean> {
   const mounted = await mount('webgl2', 'abc', testFont(16, 24, 20, '"Ligature Test"'), undefined)
   const pixels = await displayedPixels(mounted.canvas)
-  for (const dispose of disposables.splice(0).toReversed()) dispose()
+  for (const dispose of disposables.splice(0).toReversed()) await dispose()
   const { r, g, b } = theme.background
   for (let index = 0; index < pixels.length; index += 4) {
     if (pixels[index] !== r || pixels[index + 1] !== g || pixels[index + 2] !== b) return true
@@ -76,8 +76,8 @@ async function webglScreenshotsShowInk(): Promise<boolean> {
   return false
 }
 
-afterEach(() => {
-  for (const dispose of disposables.splice(0).toReversed()) dispose()
+afterEach(async () => {
+  for (const dispose of disposables.splice(0).toReversed()) await dispose()
   vi.restoreAllMocks()
 })
 
@@ -151,8 +151,8 @@ async function mount(
     renderState: state,
     schedulerClock: clock,
   })
-  disposables.push(() => {
-    renderer.dispose()
+  disposables.push(async () => {
+    await renderer.dispose()
     if (backend === 'webgl2')
       canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
   })

@@ -679,7 +679,7 @@ test('the text batch keeps original helper clocks, cleanup, font and built impor
   assert(
     readline.includes("import { readline } from '../../../packages/line-editor/dist/index.js'"),
   )
-  assert(readline.includes('for (const cleanup of cleanups.splice(0).reverse()) cleanup()'))
+  assert(readline.includes('for (const cleanup of cleanups.splice(0).toReversed()) cleanup()'))
   assert(readline.includes('setTimeout(resolve, 0)'))
   assert(
     readline.includes(
@@ -736,7 +736,8 @@ async function withReplacedFiles(
   const reads = vi.mocked(readFile)
   const actual = reads.getMockImplementation()!
   reads.mockImplementation(
-    async (path, options) => files.get(String(path)) ?? actual(path, options),
+    async (path, options) =>
+      (typeof path === 'string' ? files.get(path) : undefined) ?? actual(path, options),
   )
   try {
     await run()

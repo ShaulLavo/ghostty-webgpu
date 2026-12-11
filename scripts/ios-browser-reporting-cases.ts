@@ -3,7 +3,13 @@ import type { RunnerTaskResultPack } from 'vitest'
 import type { FrameworkObservation } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { getFrameworkObservation } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { errorJson } from './ios-browser-records.ts'
-import { inReportingRealm, payload, rejected, until } from './ios-browser-reporting-realm.ts'
+import {
+  inReportingRealm,
+  payload,
+  rejected,
+  textBody,
+  until,
+} from './ios-browser-reporting-realm.ts'
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
@@ -369,7 +375,7 @@ export const reportingSyntheticCases = [
         async (_url, init) => {
           const body = payload(init)
           if (body.kind === 'event') {
-            bodies.push(String(init.body))
+            bodies.push(textBody(init))
             eventCalls++
           }
           return Response.json({

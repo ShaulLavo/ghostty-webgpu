@@ -66,8 +66,8 @@ function hasPaint(cell: RenderCell): boolean {
     cell.text ||
     cell.continuation ||
     cell.selected ||
-    cell.foreground ||
-    cell.background ||
+    cell.foreground !== undefined ||
+    cell.background !== undefined ||
     (cell.style && (cell.style.underline || styleFlags.some((flag) => cell.style?.[flag]))),
   )
 }

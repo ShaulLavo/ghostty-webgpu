@@ -19,9 +19,9 @@ import { DomTerminalRenderer, renderFrameToHtml } from './renderer.js'
 import { probeFont, probeInput } from './tests/probe.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
 
-const cleanups: (() => void)[] = []
-afterEach(() => {
-  for (const cleanup of cleanups.toReversed()) cleanup()
+const cleanups: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.toReversed()) await cleanup()
   cleanups.length = 0
   vi.restoreAllMocks()
 })

@@ -66,7 +66,8 @@ if (
   launchArgs.push('--ozone-platform=wayland')
 
 export function createBrowserTestConfig() {
-  const cacheDir = process.env.GHOSTTY_BROWSER_CACHE_DIR || undefined
+  const rawCacheDir = process.env.GHOSTTY_BROWSER_CACHE_DIR
+  const cacheDir = rawCacheDir === '' ? undefined : rawCacheDir
   const rawApiPort = process.env.GHOSTTY_BROWSER_API_PORT
   const apiPort = rawApiPort && /^\d+$/.test(rawApiPort) ? Number(rawApiPort) : undefined
   const fsAllow = browserFileRoots(fileURLToPath(new URL('.', import.meta.url))).concat(

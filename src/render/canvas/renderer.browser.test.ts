@@ -1148,7 +1148,7 @@ describe('CanvasTerminalRenderer', () => {
       x,
       y,
     ) {
-      glyphColors.push(String(this.fillStyle))
+      glyphColors.push(fillColor(this))
       original.call(this, text, x, y)
     })
     const renderer = await createRenderer(
@@ -1186,7 +1186,7 @@ describe('CanvasTerminalRenderer', () => {
     const fillText = vi
       .spyOn(CanvasRenderingContext2D.prototype, 'fillText')
       .mockImplementation(function (this: CanvasRenderingContext2D, text, x, y, maxWidth) {
-        glyphColors.push(String(this.fillStyle))
+        glyphColors.push(fillColor(this))
         // Font-dependent glyph antialiasing can cover this background pixel after drawing.
         cursorBackgrounds.push(pixel(canvas, 12, 2))
         if (maxWidth === undefined) {
@@ -1321,7 +1321,7 @@ describe('compatible renderer selection', () => {
     expect(renderer.backend).toBe('canvas2d')
     expect(destroy).toHaveBeenCalledOnce()
     await device.lost
-    renderer.dispose()
+    await renderer.dispose()
   })
 
   it('falls back to Canvas2D when WebGPU and WebGL2 are unavailable', async () => {
@@ -1342,7 +1342,7 @@ describe('compatible renderer selection', () => {
     })
 
     expect(renderer.backend).toBe('canvas2d')
-    renderer.dispose()
+    await renderer.dispose()
   })
 
   it('does not hide WebGPU programming failures behind the fallback', async () => {
@@ -1677,4 +1677,10 @@ function countOpaquePixels(data: Uint8ClampedArray): number {
     if (data[i]! > 0) remaining += 1
   }
   return remaining
+}
+
+function fillColor(context: CanvasRenderingContext2D): string {
+  if (typeof context.fillStyle !== 'string')
+    throw new TypeError('Expected a solid glyph fill colour')
+  return context.fillStyle
 }

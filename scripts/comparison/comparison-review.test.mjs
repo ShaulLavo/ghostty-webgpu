@@ -361,7 +361,7 @@ test('review 9: reader startup works without import.meta.dirname on the Node 20.
       },
     })
     try {
-      assert(reader.metadata || reader.skipped)
+      assert(Boolean(reader.metadata) || reader.skipped)
       assert.doesNotMatch(reader.reason ?? '', /ERR_INVALID_ARG_TYPE|path.*undefined/)
     } finally {
       await reader.close?.()

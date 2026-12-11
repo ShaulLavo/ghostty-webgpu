@@ -49,7 +49,7 @@ test('CI runs every required check in one verify job with no error suppression',
   )
   const advisorySteps = new Set(['Code quality', 'Upload code quality report', 'Publish CI report'])
   for (const entry of steps(verify)) {
-    const name = String(entry.name ?? '')
+    const name = typeof entry.name === 'string' ? entry.name : ''
     if (advisorySteps.has(name)) {
       expect(entry['continue-on-error']).toBe(true)
       expect(entry['timeout-minutes']).toBe(5)

@@ -20,8 +20,8 @@ import {
 const canvases = new Set<HTMLCanvasElement>()
 const renderers = new Set<CompatibleTerminalRenderer>()
 
-afterEach(() => {
-  for (const renderer of renderers) renderer.dispose()
+afterEach(async () => {
+  for (const renderer of renderers) await renderer.dispose()
   for (const canvas of canvases) canvas.remove()
   renderers.clear()
   canvases.clear()
@@ -174,7 +174,7 @@ describe('managed renderer fallback', () => {
       vi.spyOn(CanvasTerminalRenderer, 'create').mockImplementation(async (options) => {
         const replacement = await createCanvasRenderer(options)
         if (operation === 'abort') controller.abort()
-        if (operation === 'dispose') renderer.dispose()
+        if (operation === 'dispose') await renderer.dispose()
         return replacement
       })
       await loseContext(canvas)

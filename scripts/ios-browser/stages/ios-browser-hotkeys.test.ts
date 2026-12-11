@@ -47,7 +47,7 @@ test('keymap selects all 15 original cases, parameter rows, events, hooks and cl
   assert(source.includes("it.each(['mac', 'linux', 'windows'] as const)"))
   assert(source.includes("vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')"))
   assert(source.includes('terminal.textarea!.dispatchEvent(event)'))
-  assert(source.includes('for (const cleanup of cleanups.splice(0).reverse()) cleanup()'))
+  assert(source.includes('for (const cleanup of cleanups.splice(0).toReversed()) cleanup()'))
   assert(source.includes('vi.restoreAllMocks()'))
   assert(source.includes('afterAll(() => runtime.dispose())'))
   assert.equal(source.match(/\bexpect\(/g)?.length, 39)
@@ -65,7 +65,7 @@ test('keymap source identity rejects altered bodies, helpers, modifiers, rows an
     ['isComposing: true', 'isComposing: false'],
     ['dispatchEvent(event)', 'dispatchEvent(new Event(type))'],
     ["mockReturnValue('MacIntel')", "mockReturnValue('Linux')"],
-    ['cleanups.splice(0).reverse()', 'cleanups'],
+    ['cleanups.splice(0).toReversed()', 'cleanups'],
     ['vi.restoreAllMocks()', 'vi.resetAllMocks()'],
     ['runtime.dispose()', 'runtime.createTerminal()'],
     ['terminal.dispose()', 'terminal.clear()'],

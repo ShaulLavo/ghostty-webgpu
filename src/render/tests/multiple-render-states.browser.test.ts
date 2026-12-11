@@ -120,7 +120,7 @@ it.each(['canvas', 'dom', 'webgl', 'webgpu'] as const)(
       }
     } finally {
       for (const { renderer, host } of views) {
-        renderer.dispose()
+        await renderer.dispose()
         host.remove()
       }
       runtime.dispose()

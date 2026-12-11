@@ -35,7 +35,7 @@ const fixtures = [
   { name: 'arabic', input: arabic, map: [5, 6, 7, 4, 3, 2, 1, 0] },
   { name: 'wide', input: wide, map: [0, 4, 2, 3, 1, 5] },
 ]
-const cleanups: (() => void)[] = []
+const cleanups: (() => void | Promise<void>)[] = []
 const font = new FontFace('BidiTest', `url(${testFontUrl})`)
 let webglSkipReason: string | undefined
 const initialViewport = { width: window.innerWidth, height: window.innerHeight }
@@ -44,8 +44,8 @@ beforeAll(async () => {
   await page.viewport(1800, 1000)
   webglSkipReason = await webglScreenshotSkipReason()
 })
-afterEach(() => {
-  for (const dispose of cleanups.splice(0).toReversed()) dispose()
+afterEach(async () => {
+  for (const dispose of cleanups.splice(0).toReversed()) await dispose()
   vi.restoreAllMocks()
 })
 afterAll(async () => {

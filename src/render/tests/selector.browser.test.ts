@@ -28,7 +28,7 @@ beforeAll(async () => {
 })
 
 afterEach(async () => {
-  for (const renderer of renderers) renderer.dispose()
+  for (const renderer of renderers) await renderer.dispose()
   const losses = Array.from(devices, (device) => device.lost)
   for (const device of devices) device.destroy()
   await Promise.all(losses)

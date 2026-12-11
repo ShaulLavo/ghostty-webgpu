@@ -15,6 +15,7 @@ export class BrowserProvenanceError extends Error {
   }
 }
 
+/** @param {string} argument */
 function headlessFlag(argument) {
   return (
     argument === '--headless' ||
@@ -23,6 +24,12 @@ function headlessFlag(argument) {
   )
 }
 
+/**
+ * @param {{ product: string, userAgent: string }} browserVersion
+ * @param {readonly string[]} tokens
+ * @param {boolean} requestedHeadless
+ * @param {string | undefined} executable
+ */
 function observedEnvironment(browserVersion, tokens, requestedHeadless, executable) {
   const unknown = tokens.some(
     (arg) =>

@@ -167,17 +167,19 @@ function wireInstall() {
     })
   }
   let resetTimer = 0
-  copyButton.addEventListener('click', async () => {
-    const text = command.textContent?.trim() || INSTALL_COMMANDS['bun']!
-    const copied = await navigator.clipboard.writeText(text).then(
-      () => true,
-      () => false,
-    )
+  const showCopied = (copied: boolean) => {
     copyButton.textContent = copied ? '[ copied ]' : '[ select it ]'
     clearTimeout(resetTimer)
     resetTimer = window.setTimeout(() => {
       copyButton.textContent = '[ copy ]'
     }, 1600)
+  }
+  copyButton.addEventListener('click', () => {
+    const text = command.textContent?.trim() || INSTALL_COMMANDS['bun']!
+    navigator.clipboard.writeText(text).then(
+      () => showCopied(true),
+      () => showCopied(false),
+    )
   })
 }
 
@@ -222,6 +224,9 @@ import('./scene/player')
   .catch((cause: unknown) => console.error('The scene did not start', cause))
 fitAll()
 paintArt().catch((cause: unknown) => console.error('The page art did not draw', cause))
-void document.fonts.ready.then(() =>
-  document.querySelectorAll<HTMLElement>('.ascii:not(.inline)').forEach(fitWidth),
-)
+document.fonts.ready
+  .then(() => {
+    for (const element of document.querySelectorAll<HTMLElement>('.ascii:not(.inline)'))
+      fitWidth(element)
+  })
+  .catch((cause: unknown) => console.error('The page art did not refit', cause))

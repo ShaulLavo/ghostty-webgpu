@@ -121,7 +121,7 @@ test('pending context and execution are not re-awaited and late settlement canno
   )
   owner.ownContext({ close: () => context.promise }, 'held actual context')
   void owner.closeContext()
-  owner.ownExecution(execution.promise, 'held actual execution')
+  const heldExecution = owner.ownExecution(execution.promise, 'held actual execution')
   const sdk = raw()
   sdk.cleanup.context = { status: 'unconfirmed', detail: 'host deadline' }
   sdk.cleanup.callbacks = { status: 'unconfirmed', detail: 'host deadline' }
@@ -132,7 +132,7 @@ test('pending context and execution are not re-awaited and late settlement canno
   expect(result.sdkUnconfirmed).toEqual(['callbacks', 'context'])
   context.resolve()
   execution.resolve()
-  await Promise.all([context.promise, execution.promise])
+  await Promise.all([context.promise, heldExecution])
   await Promise.resolve()
   expect(result.resources.filter((item) => item.settlement === 'pending')).toHaveLength(2)
   expect(owner.observations().every((item) => item.settlement === 'fulfilled')).toBe(true)

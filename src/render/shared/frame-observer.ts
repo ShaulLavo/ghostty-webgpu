@@ -74,7 +74,7 @@ export class FrameObserver {
   }
 
   get requiresFullRows(): boolean {
-    return Boolean(this.options.onRowsPainted || (this.options.onFrame && this.rowsNeeded))
+    return Boolean(this.options.onRowsPainted ?? (this.options.onFrame && this.rowsNeeded))
   }
 
   private get rowsNeeded(): boolean {
@@ -124,9 +124,9 @@ export class FrameObserver {
     const { onFrame, onTextFrame, onRowsChanged, onRowsPainted } = this.options
     const changedRows = Object.freeze([...changed])
     const onDisplayedFrame = this.options[observeDisplayedFrame]
-    const observesFrame = Boolean(onFrame || onTextFrame || onDisplayedFrame)
+    const observesFrame = Boolean(onFrame ?? onTextFrame ?? onDisplayedFrame)
     const internalSource: RenderStateSource & DisplayedFrameSource = state
-    const publishes = Boolean(onDisplayedFrame || onTextFrame)
+    const publishes = Boolean(onDisplayedFrame ?? onTextFrame)
     const rowsReader = publishes ? internalSource[captureDisplayedRows]?.() : undefined
     const submission = publishes ? this.options[captureSubmission]?.() : undefined
     const retain = internalSource[retainDisplayedFrame]
@@ -281,7 +281,7 @@ function copiedPaintTextRow(row: RenderRow): RendererTextFrameRow {
   let text = ''
   for (let index = 0; index < texts.length; index += 1) {
     if (flags[index]) continue
-    text += texts[index] || ' '
+    text += texts[index]! || ' '
   }
   let cells: readonly string[] | undefined
   let continuations: readonly boolean[] | undefined

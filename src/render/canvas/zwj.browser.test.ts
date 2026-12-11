@@ -95,9 +95,9 @@ function oracle(text: string, legacySpan: number): HTMLCanvasElement {
     if (row === 1) drawText(context, text, 1, row, span)
     if (row === 0) {
       const owners = text.split('‍')
-      owners.forEach((owner, index) =>
-        drawText(context, owner + (index < owners.length - 1 ? '‍' : ''), 1 + index * 2, row, 2),
-      )
+      for (const [index, owner] of owners.entries()) {
+        drawText(context, owner + (index < owners.length - 1 ? '‍' : ''), 1 + index * 2, row, 2)
+      }
     }
     drawText(context, 'B', 1 + span, row)
   }

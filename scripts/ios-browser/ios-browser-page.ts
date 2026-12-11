@@ -6,6 +6,7 @@ import {
 } from '@waffle-os/runtime/testing/page-runner/framework-page'
 import { errorJson, frameworkTasks, frameworkUpdates, taskUpdate } from '../ios-browser-records.ts'
 
+// The returned promise never rejects: reporting failures are swallowed here.
 function observe(
   operation: (observation: FrameworkObservation) => Promise<void> | void,
 ): Promise<void> | undefined {
@@ -31,7 +32,7 @@ export function taskStarted(task: RunnerTask): Promise<void> | undefined {
 }
 
 export function taskUpdated(packs: readonly RunnerTaskResultPack[]): void {
-  observe((observation) => observation.taskUpdate(() => frameworkUpdates(packs)))
+  void observe((observation) => observation.taskUpdate(() => frameworkUpdates(packs)))
 }
 
 export function caseSettled(task: RunnerTask): Promise<void> | undefined {
@@ -46,7 +47,7 @@ export function caseSettled(task: RunnerTask): Promise<void> | undefined {
 }
 
 export function caughtError(error: unknown, source: string): void {
-  observe((observation) => observation.error(() => ({ error: errorJson(error), source })))
+  void observe((observation) => observation.error(() => ({ error: errorJson(error), source })))
 }
 
 export function executionFlushed(): Promise<void> | undefined {
@@ -58,7 +59,7 @@ export function testerCleanupSettled(): Promise<void> | undefined {
 }
 
 export function catcherInstalled(): void {
-  observe((observation) => observation.catcherInstalled())
+  void observe((observation) => observation.catcherInstalled())
 }
 
 export async function cleanupResponseReceived(): Promise<void> {

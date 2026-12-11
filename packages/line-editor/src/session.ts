@@ -191,7 +191,11 @@ export class ReadSession {
       case 'cancel-search':
         this.model.cancelSearch()
         return
-      default:
+      case 'clear':
+      case 'complete':
+      case 'interrupt':
+      case 'submit':
+        // dispatch() handles these before the buffer is edited.
         return
     }
   }

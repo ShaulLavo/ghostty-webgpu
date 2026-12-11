@@ -77,7 +77,7 @@ export class FallbackTerminalRenderer {
       signal,
       remainingBackends,
     )
-    if (signal?.aborted) fallback.dispose()
+    if (signal?.aborted) await fallback.dispose()
     if (contextLost) fallback.switchRenderer()
     return fallback
   }
@@ -214,7 +214,9 @@ export class FallbackTerminalRenderer {
     if (this.state.kind !== 'webgl2') return
     const renderer = this.state.renderer
     this.state = { kind: 'switching', renderer }
-    renderer.dispose()
+    void Promise.resolve(renderer.dispose()).catch((cause: unknown) =>
+      this.options.onError?.(cause),
+    )
     void this.createReplacement().catch((cause: unknown) => {
       if (this.state.kind === 'disposed') return
       this.state = { kind: 'failed', renderer }
@@ -230,13 +232,13 @@ export class FallbackTerminalRenderer {
     const renderer = await this.createReplacementRenderer(canvas)
     if (!renderer) return
     if (this.state.kind !== 'switching') {
-      renderer.dispose()
+      await renderer.dispose()
       return
     }
     try {
       this.applySettings(renderer)
     } catch (cause) {
-      renderer.dispose()
+      await Promise.allSettled([renderer.dispose()])
       throw cause
     }
     this.state = { kind: renderer.backend, renderer }

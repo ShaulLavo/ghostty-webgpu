@@ -52,8 +52,7 @@ it('keeps painting a WebGPU sibling when another terminal outgrows the texture l
   const color = [200, 60, 30]
   const fill = `\x1b[?25l\x1b[48;2;${color.join(';')}m\x1b[2J`
   // Synchronous main-entry writes land both terminals in one animation frame and one submit.
-  sibling.write(fill)
-  oversized.write(fill)
+  await Promise.all([sibling.write(fill), oversized.write(fill)])
   await expect.poll(() => fillShare(sibling.canvas!, color)).toBeGreaterThan(0.5)
   await expect.poll(() => errors.length).toBeGreaterThan(0)
   expect(String(errors[0])).toContain('texture limit')

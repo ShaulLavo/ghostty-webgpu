@@ -37,6 +37,7 @@ const scope = globalThis as unknown as {
   cancelAnimationFrame(handle: number): void
   setTimeout(callback: () => void, delay: number): number
   clearTimeout(handle: number): void
+  reportError(cause: unknown): void
 }
 const clock = new HeldRenderClock({
   requestFrame: (callback) => scope.requestAnimationFrame(callback),
@@ -49,7 +50,7 @@ let session: TerminalSession
 let canvas: OffscreenCanvas
 let centre: { x: number; y: number }
 
-scope.onmessage = async ({ data }) => {
+async function handleMessage({ data }: MessageEvent<HoldRequest>): Promise<void> {
   try {
     if (data.command === 'init') {
       canvas = data.canvas
@@ -124,4 +125,8 @@ scope.onmessage = async ({ data }) => {
     const error = createGhosttyError('held worker fixture', String(cause), cause)
     scope.postMessage({ id: data.id, failure: error.message })
   }
+}
+
+scope.onmessage = (event) => {
+  handleMessage(event).catch((cause: unknown) => scope.reportError(cause))
 }

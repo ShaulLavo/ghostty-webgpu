@@ -646,6 +646,7 @@ describe('public extension activation', () => {
   it('rolls back disposal during synchronous setup', async () => {
     const order: string[] = []
     let scopeValue: ExtensionScope | undefined
+    let disposal: Promise<void> | void = undefined
     await expect(
       Terminal.create({
         extensions: [
@@ -654,13 +655,14 @@ describe('public extension activation', () => {
             setup: (scope) => {
               scopeValue = scope
               scope.own(() => order.push('cleanup'))
-              scope.terminal.dispose()
+              disposal = scope.terminal.dispose()
               return {}
             },
           },
         ],
       }),
     ).rejects.toThrow('disposed')
+    await disposal
     expect(order).toEqual(['cleanup'])
     expect(scopeValue?.signal.aborted).toBe(true)
     expect(scopeValue?.terminal.lifecycle).toBe('disposed')

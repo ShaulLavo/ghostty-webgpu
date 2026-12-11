@@ -34,11 +34,14 @@ GPUAdapter.prototype.requestDevice = async function (descriptor) {
       Promise.reject(new DOMException('Fixture queue fence rejected', 'OperationError'))
   const wait = device.queue.onSubmittedWorkDone.bind(device.queue)
   if (mode === 'held' || mode === 'rejected-held' || (mode === 'retired-held' && identity === 0))
-    device.queue.onSubmittedWorkDone = () => {
+    device.queue.onSubmittedWorkDone = async () => {
       channel.postMessage({ type: 'waiting', device: identity })
-      return wait()
-        .finally(() => fence.promise)
-        .then(() => undefined)
+      try {
+        await wait()
+      } finally {
+        await fence.promise
+      }
+      return undefined
     }
   const counts = observeDevice(device, identity)
   const destroy = device.destroy.bind(device)

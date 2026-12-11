@@ -70,10 +70,12 @@ function frameOutput(
   grid: Grid,
 ) {
   const { cover, sceneDots } = grid
-  frame.split('\n').forEach((line, y) => {
+  const lines = frame.split('\n')
+  for (let y = 0; y < lines.length; y++) {
+    const line = lines[y]!
     for (let x = 0; x < cols; x++)
       sceneDots[y * cols + x] = Math.max(0, DOTS.indexOf(line[x] ?? ' '))
-  })
+  }
   cover.sample(sceneDots, color)
   let out = ''
   let pen = -1

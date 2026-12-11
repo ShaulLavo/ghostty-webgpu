@@ -107,7 +107,7 @@ for (const { name, updates, actualBytes, canonicalBytes } of uploadCases) {
       expect(await device.popErrorScope()).toBeNull()
       writes.mockRestore()
     } finally {
-      renderer.dispose()
+      await renderer.dispose()
       vi.restoreAllMocks()
     }
   })

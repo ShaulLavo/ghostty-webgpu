@@ -295,7 +295,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         )
       if (options.extensions?.length) this.extensionManager().install(options.extensions)
     } catch (cause) {
-      this.dispose()
+      // The original failure is what the caller sees; a teardown rejection would only mask it.
+      void Promise.resolve(this.dispose()).catch(() => {})
       throw cause
     }
   }

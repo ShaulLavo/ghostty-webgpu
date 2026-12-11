@@ -2,6 +2,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { Terminal } from '../../../dist/index.js'
 import { rendererPlatforms } from '../../render/tests/platforms.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
+import { requestUrl } from '../../tests/request-url.js'
 
 // Main-entry startup order against scripts/startup-fixture.ts. Its own file keeps the renderer
 // modules unloaded until a test asks for them.
@@ -82,7 +83,7 @@ it('downloads the selected renderer while the core wasm is still held', async ()
   const fetches = vi.spyOn(globalThis, 'fetch')
   onTestFinished(() => fetches.mockRestore())
   const created = Terminal.create({ runtime: runtime(scenario) })
-  const requests = fetches.mock.calls.map(([input]) => String(input).split('/').at(-1))
+  const requests = fetches.mock.calls.map(([input]) => requestUrl(input).split('/').at(-1))
   expect(requests).toEqual(['ghostty-vt.wasm', 'bridge.wasm', 'canvas-compose.wasm'])
   await expect
     .poll(() =>

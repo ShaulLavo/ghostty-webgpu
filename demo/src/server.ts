@@ -310,11 +310,12 @@ class PtyBridge {
     this.#disposed = true
     this.drain()
     this.#onDispose()
+    // A sidecar exit may close its pipe before the WebSocket close callback.
     try {
-      this.#child.stdin.write('{"type":"close"}\n')
-      this.#child.stdin.end()
+      const stdin = this.#child.stdin
+      void Promise.all([stdin.write('{"type":"close"}\n'), stdin.end()]).catch(() => {})
     } catch {
-      // A sidecar exit may close its pipe before the WebSocket close callback.
+      // Same closed pipe, reported synchronously.
     }
     if (!this.#child.killed && this.#child.exitCode === null) this.#child.kill('SIGTERM')
   }

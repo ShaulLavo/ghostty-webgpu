@@ -151,13 +151,13 @@ function candidatePixels(
     font: font(fixture.dpr, fixture.width, fixture.height, fixture.fontSize),
   })
   const result = new ImageData(reference.width, reference.height)
-  codepoints.forEach((cp, index) => {
+  for (const [index, cp] of codepoints.entries()) {
     const bitmap = rasterizer.rasterize(input(String.fromCodePoint(cp), fixture.constraintWidth))
-    if (!bitmap) return
+    if (!bitmap) continue
     const x = (index % 8) * fixture.tileWidth + 8 + bitmap.offsetX
     const y = Math.floor(index / 8) * fixture.tileHeight + 8 + bitmap.offsetY
     copyBitmap(result, bitmap, x, y)
-  })
+  }
   return result
 }
 

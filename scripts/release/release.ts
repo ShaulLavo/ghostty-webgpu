@@ -117,6 +117,7 @@ switch (process.argv[2]) {
     await validateReleaseArtifacts({ root, artifacts: resolve(directory), tag, commit })
     break
   }
+  case undefined:
   default:
     throw new ReleaseError('Usage: bun scripts/release/release.ts pack|check|validate')
 }
