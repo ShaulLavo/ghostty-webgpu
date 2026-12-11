@@ -1,3 +1,4 @@
+import { FontFaceStatus } from '../render/shared/font-face-status.js'
 function decodedFamily(value: string): string {
   const token = value.trim()
   const quoted = token.startsWith('"') || token.startsWith("'")
@@ -37,7 +38,8 @@ export function observeFontResources({
 }): void {
   const settled = new WeakSet<FontFace>()
   for (const face of fonts) {
-    if (face.status === 'loaded' || face.status === 'error') settled.add(face)
+    if (face.status === FontFaceStatus.loaded || face.status === FontFaceStatus.error)
+      settled.add(face)
   }
   const complete = (faces: readonly FontFace[]) => {
     if (signal.aborted) return

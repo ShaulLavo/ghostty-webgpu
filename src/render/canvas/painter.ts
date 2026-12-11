@@ -7,6 +7,12 @@ import type { CanonicalRendererTheme, CursorState } from '../shared/instances/ty
 import { CanvasColorCache, resolveCanvasCellColors, type CanvasCellColors } from './colors.js'
 import type { LigatureFinder } from '../shared/ligatures/finder.js'
 import { ligatureRuns } from '../shared/ligatures/runs.js'
+import { TerminalCursorStyle } from '../../core/types.js'
+import { FontFaceStatus } from '../shared/font-face-status.js'
+import { GlyphWeight } from '../shared/atlas/types.js'
+
+// Module-level bindings keep the per-cell cursor checks plain string comparisons.
+const { block: CURSOR_BLOCK, bar: CURSOR_BAR, underline: CURSOR_UNDERLINE } = TerminalCursorStyle
 
 export type Canvas2dContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -68,7 +74,7 @@ function fontSetSignature(ownerDocument: Document): string {
   if (!fonts) return ''
   let signature = `${fonts.size}:`
   for (const face of fonts) {
-    if (face.status !== 'loaded') continue
+    if (face.status !== FontFaceStatus.loaded) continue
     let id = fontFaceIds.get(face)
     if (id === undefined) {
       id = nextFontFaceId++
@@ -353,7 +359,7 @@ export class CanvasRowPainter {
         ? cursor
         : undefined
     const cursorColors = activeCursor
-      ? resolveCanvasCellColors(cell, this.theme, activeCursor.style === 'block')
+      ? resolveCanvasCellColors(cell, this.theme, activeCursor.style === CURSOR_BLOCK)
       : colors
     const y = row * this.font.deviceCellHeight
     if (activeCursor) {
@@ -384,7 +390,7 @@ export class CanvasRowPainter {
       const colors = resolveCanvasCellColors(
         cell,
         this.theme,
-        cellCursor?.style === 'block',
+        cellCursor?.style === CURSOR_BLOCK,
         this.cellColors[index],
       )
       this.cellColors[index] = colors
@@ -442,15 +448,15 @@ export class CanvasRowPainter {
     x: number,
     y: number,
   ): void {
-    if (!cursor || cursor.style === 'block') return
+    if (!cursor || cursor.style === CURSOR_BLOCK) return
     this.flushBackground(y)
     this.setFill(this.colors.foreground(colors))
-    if (cursor.style === 'bar') {
+    if (cursor.style === CURSOR_BAR) {
       const width = Math.max(1, Math.floor(this.font.deviceCellWidth * 0.15))
       this.context.fillRect(x, y, width, this.font.deviceCellHeight)
       return
     }
-    if (cursor.style === 'underline') {
+    if (cursor.style === CURSOR_UNDERLINE) {
       const height = Math.max(1, Math.floor(this.font.deviceCellHeight * 0.16))
       const lower = y + this.font.deviceCellHeight - height
       this.context.fillRect(x, lower, this.font.deviceCellWidth, height)
@@ -516,7 +522,7 @@ export class CanvasRowPainter {
           foreground,
           italic: cell.style?.italic ?? false,
           text,
-          weight: cell.style?.bold ? 'bold' : 'normal',
+          weight: cell.style?.bold ? GlyphWeight.bold : GlyphWeight.normal,
         },
         cell.x * this.font.deviceCellWidth,
         row.y * this.font.deviceCellHeight,

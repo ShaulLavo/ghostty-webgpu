@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import { ComparisonDeadlineError } from './comparison-guards.mjs'
+import { ConsoleMessageType } from './comparison-constants.mjs'
 
 export function diagnosticFailed(run) {
   return [run.legacyWriteControl, run.originalUnicodeProbe].some(
@@ -57,7 +58,7 @@ export async function isolatedDiagnostic(
     })
     page.on('pageerror', (error) => result.pageErrors.push(error.message))
     page.on('console', (message) => {
-      if (message.type() === 'error') result.pageErrors.push(message.text())
+      if (message.type() === ConsoleMessageType.error) result.pageErrors.push(message.text())
       const prefix = 'legacy-original-unicode '
       if (message.text().startsWith(prefix))
         result.trace.push(JSON.parse(message.text().slice(prefix.length)))

@@ -75,7 +75,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
   'bench/native-state.ts': 'a1ced0882936b915b09e8a2ce52ac7f7041952a4abbdbac6351dd93a58d8118f',
   'bench/renderer-benchmark-types.ts':
     '2b831cf3e0b99ad0fc3bc63b6999f0c88312220bcb3074e6fb14e3f0b182a2a0',
-  'bench/renderer-factory.ts': 'd88799f71ab101d6a9e621d5243f69f9cac9673c8f99ab6828ff8305f3821273',
+  'bench/renderer-factory.ts': '3f7a2f8857add2577a5163ea44bc1c2a820b4412e82a04f46ac91419e7e17166',
   'src/bidi/tests/browser-capabilities.ts':
     '8ddced3586a9b85944ed5fff37949f734210a54d291c2a014e81a7b820825d5e',
   'src/bidi/tests/webgl-capability.worker.ts':

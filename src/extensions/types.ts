@@ -3,13 +3,33 @@ import type { GhosttyWebGpuTerminalEventMap } from '../dom/types.js'
 import type { LinkProvider } from '../term/links.js'
 import type { TerminalInputData, TerminalKeyInput } from '../term/types.js'
 
-export type TerminalInputEvent =
-  | { readonly type: 'key'; readonly event: KeyboardEvent }
-  | { readonly type: 'key'; readonly input: TerminalKeyInput }
-  | { readonly type: 'paste' | 'text'; readonly data: TerminalInputData }
-  | { readonly type: 'composition'; readonly text: string }
+/** Kinds of input a terminal input handler can claim. */
+export const TerminalInputType = {
+  key: 'key',
+  paste: 'paste',
+  text: 'text',
+  composition: 'composition',
+} as const
 
-export type TerminalInputHandler = (event: TerminalInputEvent) => 'claim' | 'pass'
+/** Text input kinds: everything but keys. */
+export type TerminalTextInputType =
+  | typeof TerminalInputType.paste
+  | typeof TerminalInputType.text
+  | typeof TerminalInputType.composition
+
+export type TerminalInputEvent =
+  | { readonly type: typeof TerminalInputType.key; readonly event: KeyboardEvent }
+  | { readonly type: typeof TerminalInputType.key; readonly input: TerminalKeyInput }
+  | {
+      readonly type: typeof TerminalInputType.paste | typeof TerminalInputType.text
+      readonly data: TerminalInputData
+    }
+  | { readonly type: typeof TerminalInputType.composition; readonly text: string }
+
+/** What a terminal input handler decides about an event. */
+export const InputDecision = { claim: 'claim', pass: 'pass' } as const
+export type InputDecision = (typeof InputDecision)[keyof typeof InputDecision]
+export type TerminalInputHandler = (event: TerminalInputEvent) => InputDecision
 
 // Output timing is recorded only for host listeners (`terminal.on('outputTiming')`).
 // A handler may return a promise; the manager reports its rejection as an extension event error.

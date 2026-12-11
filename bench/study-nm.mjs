@@ -1,4 +1,5 @@
 import { legacyText } from './comparison-legacy-text.js'
+import { RendererBackend } from '../src/render/shared/types.js'
 let ghostty
 export async function createNm(host, settings) {
   const { Ghostty, Terminal } = await import('/nm-sdk.js')
@@ -16,7 +17,8 @@ export async function createNm(host, settings) {
     theme: { foreground: '#ffffff', background: '#000000' },
   })
   await terminal.open(host)
-  if (terminal.renderer?.backend !== 'webgpu') throw new Error('nm-webgpu backend required')
+  if (terminal.renderer?.backend !== RendererBackend.webgpu)
+    throw new Error('nm-webgpu backend required')
   const adapter = terminal.renderer.device.adapterInfo
   const text = () => legacyText(terminal)
   return {

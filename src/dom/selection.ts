@@ -1,7 +1,6 @@
 import { createGhosttyError } from '../core/error.js'
 import type { SelectionIdentity } from '../term/selection-history.js'
-
-type TerminalSelectionAutoscroll = 'down' | 'none' | 'up'
+import { SelectionAutoscrollDirection } from '../core/selection.js'
 
 interface TerminalSelectionPoint {
   readonly x: number
@@ -21,13 +20,13 @@ export interface TerminalSelectionProjection {
 }
 
 interface TerminalSelectionUpdate {
-  readonly autoscroll: TerminalSelectionAutoscroll
+  readonly autoscroll: SelectionAutoscrollDirection
   readonly selectionChanged: boolean
   readonly selectionInstalled: boolean
 }
 
 interface TerminalSelectionRelease {
-  readonly autoscroll: TerminalSelectionAutoscroll
+  readonly autoscroll: SelectionAutoscrollDirection
   readonly dragged: boolean
 }
 
@@ -376,9 +375,12 @@ class NativeSelectionController implements TerminalSelectionController {
     void Promise.resolve(result).catch((cause: unknown) => this.reportError(cause, operation))
   }
 
-  private synchronizeAutoscroll(direction: TerminalSelectionAutoscroll): void {
+  private synchronizeAutoscroll(direction: SelectionAutoscrollDirection): void {
     const drag = this.lastDrag
-    const shouldRun = direction !== 'none' && drag?.captured && outsideVerticalSurface(drag.event)
+    const shouldRun =
+      direction !== SelectionAutoscrollDirection.none &&
+      drag?.captured &&
+      outsideVerticalSurface(drag.event)
     if (!shouldRun) {
       this.stopAutoscroll()
       return

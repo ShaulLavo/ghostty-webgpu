@@ -21,6 +21,7 @@ import {
 import { CanvasRowPainter, type Canvas2dContext } from './painter.js'
 import type { PixelTarget, PixelMetrics, PixelTargetFactory } from '../pixels/pixel-target.js'
 import { canvasScrollPlan, type CanvasScrollPlan } from './scroll.js'
+import { RendererMode } from '../shared/types.js'
 
 export interface CanvasRendererMetrics
   extends RowRendererMetrics, CanvasReuseMetrics, PixelMetrics {}
@@ -348,7 +349,7 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     targetFactory?: PixelTargetFactory,
     bidi?: RowBidiMapper,
   ) {
-    const mode = options.rendererMode === 'canvas2d-pixels' ? 'pixels' : 'fill-text'
+    const mode = options.rendererMode === RendererMode.canvas2dPixels ? 'pixels' : 'fill-text'
     if (mode === 'pixels' && !targetFactory)
       throw createGhosttyError('canvas.pixels', 'Canvas pixel composition is unavailable')
     const surface = new CanvasSurface(
@@ -395,7 +396,7 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
 
   static async create(options: WebGpuTerminalRendererOptions): Promise<CanvasTerminalRenderer> {
     const bidi = options.bidi ? await loadBidiMapper() : undefined
-    if (options.rendererMode !== 'canvas2d-pixels')
+    if (options.rendererMode !== RendererMode.canvas2dPixels)
       return new CanvasTerminalRenderer(options, undefined, bidi)
     const [{ ComposeKernel }, { StampTarget }] = await Promise.all([
       import('../pixels/kernel.js'),

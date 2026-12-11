@@ -1,4 +1,5 @@
-export type GpuBackend = 'webgpu' | 'webgl'
+export const GpuBackend = { webgpu: 'webgpu', webgl: 'webgl' } as const
+export type GpuBackend = (typeof GpuBackend)[keyof typeof GpuBackend]
 
 export function isDesktopLinux(platform: string, userAgent: string): boolean {
   return /^Linux(?:\s|$)/.test(platform) && !/\b(?:Android|CrOS)\b/.test(userAgent)

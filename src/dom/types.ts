@@ -34,12 +34,15 @@ import type { TerminalFitEnvironment } from './fit.js'
 import type { TerminalPointerOwner } from './pointer.js'
 import type { TerminalScrollbarControllerOptions } from './scrollbar.js'
 
+export const TerminalLifecycle = {
+  created: 'created',
+  disposed: 'disposed',
+  disposing: 'disposing',
+  open: 'open',
+  opening: 'opening',
+} as const
 export type GhosttyWebGpuTerminalLifecycle =
-  | 'created'
-  | 'disposed'
-  | 'disposing'
-  | 'open'
-  | 'opening'
+  (typeof TerminalLifecycle)[keyof typeof TerminalLifecycle]
 
 export interface GhosttyWebGpuTerminalResizeEvent {
   readonly cols: number

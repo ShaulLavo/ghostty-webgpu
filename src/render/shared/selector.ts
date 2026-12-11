@@ -1,4 +1,4 @@
-import { automaticGpuBackends, type GpuBackend } from './backend-order.js'
+import { automaticGpuBackends, GpuBackend } from './backend-order.js'
 import type { DomTerminalRenderer } from '../dom/renderer.js'
 import type { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import type { FallbackTerminalRenderer } from './fallback.js'
@@ -9,6 +9,7 @@ import { prefetchComposeKernel } from '../pixels/kernel-source.js'
 import { WebGlUnavailableError } from './webgl-unavailable.js'
 import { startupCanvas, type DisplayedFrameOptions } from './displayed-frame.js'
 import { StartupTerminalRenderer } from './startup.js'
+import { RendererMode } from './types.js'
 
 export type CompatibleTerminalRenderer =
   | DomTerminalRenderer
@@ -22,13 +23,13 @@ const ignoreFailure = (): undefined => undefined
 function gpuBackends(
   options: Pick<WebGpuTerminalRendererOptions, 'rendererMode' | 'presentation'>,
 ): readonly GpuBackend[] {
-  if (options.rendererMode === 'webgpu') return ['webgpu']
-  if (options.rendererMode === 'webgl2') return ['webgl']
+  if (options.rendererMode === RendererMode.webgpu) return [GpuBackend.webgpu]
+  if (options.rendererMode === RendererMode.webgl2) return [GpuBackend.webgl]
   return automaticGpuBackends(options.presentation)
 }
 
 function canvasMode(mode: WebGpuTerminalRendererOptions['rendererMode']): boolean {
-  return mode === 'canvas2d-fill-text' || mode === 'canvas2d-pixels'
+  return mode === RendererMode.canvas2dFillText || mode === RendererMode.canvas2dPixels
 }
 
 /** Starts downloading the renderer chunks `createCompatibleTerminalRenderer` will need first. */
@@ -37,7 +38,7 @@ export function prewarmCompatibleRenderer(
 ): void {
   // A failed prefetch rejects the same import again when the renderer is created.
   if (canvasMode(options.rendererMode) || options.presentation !== 'immediate') {
-    if (options.rendererMode !== 'canvas2d-fill-text') {
+    if (options.rendererMode !== RendererMode.canvas2dFillText) {
       prefetchComposeKernel(options.compositorAsset)
       void import('../pixels/kernel.js').catch(ignoreFailure)
       void import('../pixels/stamp-target.js').catch(ignoreFailure)
@@ -45,7 +46,7 @@ export function prewarmCompatibleRenderer(
     void import('../canvas/renderer.js').catch(ignoreFailure)
   }
   if (canvasMode(options.rendererMode)) return
-  if (gpuBackends(options)[0] === 'webgpu') {
+  if (gpuBackends(options)[0] === GpuBackend.webgpu) {
     void import('../webgpu/renderer.js').catch(ignoreFailure)
     return
   }
@@ -123,13 +124,13 @@ async function createGpuRenderer(
   const backends = gpuBackends(options)
   for (const [index, backend] of backends.entries()) {
     signal?.throwIfAborted()
-    const webGpu = backend === 'webgpu' ? await import('../webgpu/renderer.js') : undefined
+    const webGpu = backend === GpuBackend.webgpu ? await import('../webgpu/renderer.js') : undefined
     signal?.throwIfAborted()
     try {
       if (webGpu)
         return await webGpu.WebGpuTerminalRenderer.create({
           ...options,
-          adapterPolicy: options.rendererMode === 'webgpu' ? 'any' : 'hardware',
+          adapterPolicy: options.rendererMode === RendererMode.webgpu ? 'any' : 'hardware',
         })
       return await createWebGlRenderer(options, backends.slice(index + 1), signal)
     } catch (cause) {

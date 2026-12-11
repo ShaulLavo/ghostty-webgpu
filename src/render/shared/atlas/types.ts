@@ -53,11 +53,18 @@ export interface GlyphRasterizer {
   rasterize(input: GlyphRasterizationInput): GlyphBitmap | undefined
 }
 
+/** Glyph weights the atlas rasterizes. */
+export const GlyphWeight = { normal: 'normal', bold: 'bold' } as const
+export type GlyphWeight = (typeof GlyphWeight)[keyof typeof GlyphWeight]
+
+/** Bytes in one RGBA8 pixel. */
+export const RGBA_BYTES_PER_PIXEL = 4
+
 export interface GlyphRasterizationInput {
   cellSpan: number
   constraintWidth?: 1 | 2
   foreground: RgbColor
   italic: boolean
   text: string
-  weight: 'bold' | 'normal'
+  weight: GlyphWeight
 }

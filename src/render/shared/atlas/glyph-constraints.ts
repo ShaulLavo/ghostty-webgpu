@@ -1,7 +1,10 @@
 import { nerdFontConstraint } from './nerd-font-constraints.js'
 
-type GlyphConstraintSize = 'cover' | 'fit' | 'fit_cover1' | 'none' | 'stretch'
-type GlyphConstraintAlign = 'center' | 'center1' | 'end' | 'none' | 'start'
+/** Constraint value that leaves a glyph's size or alignment untouched. */
+const UNCONSTRAINED = 'none'
+
+type GlyphConstraintSize = 'cover' | 'fit' | 'fit_cover1' | typeof UNCONSTRAINED | 'stretch'
+type GlyphConstraintAlign = 'center' | 'center1' | 'end' | typeof UNCONSTRAINED | 'start'
 
 export interface GlyphConstraint {
   alignHorizontal: GlyphConstraintAlign
@@ -38,8 +41,8 @@ export interface GlyphConstraintMetrics {
 }
 
 const symbolFit: GlyphConstraint = {
-  alignHorizontal: 'none',
-  alignVertical: 'none',
+  alignHorizontal: UNCONSTRAINED,
+  alignVertical: UNCONSTRAINED,
   height: 'cell',
   maxConstraintWidth: 2,
   maxXyRatio: null,
@@ -87,6 +90,11 @@ function isGraphicsElement(cp: number): boolean {
   )
 }
 
+/** Neighbours that leave room for a symbol to take two cells. */
+const NUL = 0
+const SPACE = 0x20
+const EN_SPACE = 0x2002
+
 export function neighborConstraintWidth(codepoints: readonly number[], x: number): 1 | 2 {
   const cp = codepoints[x] ?? 0
   if (!isSymbol(cp)) return 1
@@ -94,7 +102,7 @@ export function neighborConstraintWidth(codepoints: readonly number[], x: number
   const previous = codepoints[x - 1] ?? 0
   if (x > 0 && isSymbol(previous) && !isGraphicsElement(previous)) return 1
   const next = codepoints[x + 1] ?? 0
-  if (next === 0 || next === 0x20 || next === 0x2002) return 2
+  if (next === NUL || next === SPACE || next === EN_SPACE) return 2
   return 1
 }
 
@@ -107,9 +115,9 @@ export function glyphConstraint(cp: number): GlyphConstraint | undefined {
 
 function doesAnything(constraint: GlyphConstraint): boolean {
   return (
-    constraint.size !== 'none' ||
-    constraint.alignHorizontal !== 'none' ||
-    constraint.alignVertical !== 'none'
+    constraint.size !== UNCONSTRAINED ||
+    constraint.alignHorizontal !== UNCONSTRAINED ||
+    constraint.alignVertical !== UNCONSTRAINED
   )
 }
 
@@ -119,7 +127,7 @@ function scaleFactors(
   metrics: GlyphConstraintMetrics,
   constraintWidth: 1 | 2,
 ): [number, number] {
-  if (constraint.size === 'none') return [1, 1]
+  if (constraint.size === UNCONSTRAINED) return [1, 1]
   const multiCell = constraintWidth > 1
   const targetWidth =
     (constraintWidth - constraint.padLeft - constraint.padRight) * metrics.faceWidth
@@ -151,7 +159,8 @@ function alignedY(
   group: GlyphBounds,
   metrics: GlyphConstraintMetrics,
 ): number {
-  if (constraint.size === 'none' && constraint.alignVertical === 'none') return group.y
+  if (constraint.size === UNCONSTRAINED && constraint.alignVertical === UNCONSTRAINED)
+    return group.y
   const start = metrics.faceY + constraint.padBottom * metrics.faceHeight
   const end =
     metrics.faceY + metrics.faceHeight - group.height - constraint.padTop * metrics.faceHeight
@@ -171,7 +180,8 @@ function alignedX(
   metrics: GlyphConstraintMetrics,
   constraintWidth: 1 | 2,
 ): number {
-  if (constraint.size === 'none' && constraint.alignHorizontal === 'none') return group.x
+  if (constraint.size === UNCONSTRAINED && constraint.alignHorizontal === UNCONSTRAINED)
+    return group.x
   const fullFaceSpan = metrics.faceWidth + (constraintWidth - 1) * metrics.cellWidth
   const start = constraint.padLeft * metrics.faceWidth
   const end = fullFaceSpan - group.width - constraint.padRight * metrics.faceWidth

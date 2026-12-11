@@ -11,6 +11,7 @@ import type { GhosttyRenderState } from '../core/render-state.js'
 import type { RenderRow, TerminalSelectionFormatOptions } from '../core/types.js'
 import { RowBidiMapper } from './row.js'
 import { CellPin } from './pin.js'
+import { TerminalSelectionFormat } from '../core/types.js'
 
 function order(a: SelectionPoint, b: SelectionPoint): number {
   return a.y - b.y || a.x - b.x
@@ -209,7 +210,7 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
     if (!this.hasSelection) this.clearPins()
     if (!this.mask) return super.getSelection(options)
     const points = this.points()
-    if (options.format && options.format !== 'plain')
+    if (options.format && options.format !== TerminalSelectionFormat.plain)
       return this.formattedSelection(points, options)
     let text = ''
     let previous: SelectionPoint | undefined

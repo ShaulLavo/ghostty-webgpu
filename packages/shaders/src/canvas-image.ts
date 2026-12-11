@@ -1,5 +1,5 @@
 import type { TerminalApi } from 'ghostty-webgpu'
-import { ShaderAddonError } from './types.js'
+import { ShaderAddonError, TerminalBackend } from './types.js'
 
 const observeCanvasImage = Symbol.for('ghostty-webgpu.observeCanvasImage')
 const observeStartupBackend = Symbol.for('ghostty-webgpu.resolveStartupBackend')
@@ -9,10 +9,10 @@ type TerminalBackend = TerminalApi['diagnostics']['rendererBackend']
 function isTerminalBackend(value: unknown): value is TerminalBackend {
   return (
     value === undefined ||
-    value === 'canvas2d' ||
-    value === 'dom' ||
-    value === 'webgl2' ||
-    value === 'webgpu'
+    value === TerminalBackend.canvas2d ||
+    value === TerminalBackend.dom ||
+    value === TerminalBackend.webgl2 ||
+    value === TerminalBackend.webgpu
   )
 }
 

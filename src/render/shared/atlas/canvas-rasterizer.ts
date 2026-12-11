@@ -8,6 +8,7 @@ import {
   type GlyphConstraint,
 } from './glyph-constraints.js'
 import { drawSprite, spriteCodepoint } from './sprites.js'
+import { GlyphWeight, RGBA_BYTES_PER_PIXEL } from './types.js'
 
 export interface CanvasGlyphRasterizerOptions {
   font: TerminalFittedFont
@@ -48,7 +49,7 @@ function validateInput(input: GlyphRasterizationInput): GlyphRasterizationInput 
   ) {
     throw new RangeError('constraintWidth must be 1 or 2')
   }
-  if (input.weight !== 'normal' && input.weight !== 'bold') {
+  if (input.weight !== GlyphWeight.normal && input.weight !== GlyphWeight.bold) {
     throw new TypeError('weight must be normal or bold')
   }
   if (typeof input.italic !== 'boolean') throw new TypeError('italic must be a boolean')
@@ -92,7 +93,7 @@ function fontString(
   input: Pick<GlyphRasterizationInput, 'italic' | 'weight'>,
 ): string {
   const italic = input.italic ? 'italic ' : ''
-  const weight = input.weight === 'bold' ? font.settings.boldWeight : font.settings.weight
+  const weight = input.weight === GlyphWeight.bold ? font.settings.boldWeight : font.settings.weight
   const size = font.settings.size * font.pixelRatio
   return `${italic}${weight} ${size}px ${font.settings.family}`
 }
@@ -106,7 +107,7 @@ const alphaMask = littleEndian ? 0xff000000 : 0xff
 
 function pixelWords(image: ImageData): Uint32Array {
   const { data } = image
-  return new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4)
+  return new Uint32Array(data.buffer, data.byteOffset, data.byteLength / RGBA_BYTES_PER_PIXEL)
 }
 
 function alphaBounds(image: ImageData): PixelBounds | undefined {
@@ -175,7 +176,11 @@ function copyPixels(image: ImageData, bounds: PixelBounds, kind: AtlasKind): Uin
   const pixels = new Uint8Array(width * height * (kind === 'grayscale' ? 1 : 4))
   const start = bounds.top * image.width + bounds.left
   if (kind === 'color') {
-    const source = new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4)
+    const source = new Uint32Array(
+      data.buffer,
+      data.byteOffset,
+      data.byteLength / RGBA_BYTES_PER_PIXEL,
+    )
     copyPixelRows(source, new Uint32Array(pixels.buffer), start, image.width, width)
     return pixels
   }
@@ -223,10 +228,10 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
     this.canCache = options.canCache
     this.canvas = createScratchCanvas()
     this.fonts = [
-      fontString(this.font, { italic: false, weight: 'normal' }),
-      fontString(this.font, { italic: false, weight: 'bold' }),
-      fontString(this.font, { italic: true, weight: 'normal' }),
-      fontString(this.font, { italic: true, weight: 'bold' }),
+      fontString(this.font, { italic: false, weight: GlyphWeight.normal }),
+      fontString(this.font, { italic: false, weight: GlyphWeight.bold }),
+      fontString(this.font, { italic: true, weight: GlyphWeight.normal }),
+      fontString(this.font, { italic: true, weight: GlyphWeight.bold }),
     ]
     // Detached contours can sit far outside the cell without the main ink touching an edge.
     this.initialPadding = Math.ceil(
@@ -304,7 +309,8 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
 
   private configureText(input: GlyphRasterizationInput, ink: string): void {
     const { context } = this
-    const font = this.fonts[Number(input.weight === 'bold') | (Number(input.italic) << 1)]!
+    const font =
+      this.fonts[Number(input.weight === GlyphWeight.bold) | (Number(input.italic) << 1)]!
     if (font !== this.currentFont) {
       context.font = font
       this.currentFont = font

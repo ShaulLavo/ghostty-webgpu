@@ -4,17 +4,18 @@ import { requireLayout } from './memory.js'
 import { readNativeBuffer } from './native-buffer.js'
 import type { GhosttyTerminal } from './terminal.js'
 import type { TerminalSelectionFormatOptions } from './types.js'
+import { TerminalSelectionFormat } from './types.js'
 
 const decoder = new TextDecoder()
 
 function nativeFormatterFormat(format: TerminalSelectionFormatOptions['format']): FormatterFormat {
   switch (format) {
     case undefined:
-    case 'plain':
+    case TerminalSelectionFormat.plain:
       return FormatterFormat.Plain
-    case 'vt':
+    case TerminalSelectionFormat.vt:
       return FormatterFormat.Vt
-    case 'html':
+    case TerminalSelectionFormat.html:
       return FormatterFormat.Html
     default:
       throw createGhosttyError('terminal.getSelection', `Unknown format: ${String(format)}`)

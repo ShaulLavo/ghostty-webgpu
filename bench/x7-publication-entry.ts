@@ -17,6 +17,7 @@ import {
   publicationRows as rows,
   publicationOutput,
 } from './x7-publication-workload.js'
+import { RendererBackend } from '../src/render/shared/types.js'
 
 declare global {
   interface Window {
@@ -73,8 +74,8 @@ async function create(runtime: GhosttyRuntime, host: HTMLElement) {
     accessibility: observers ? {} : false,
     rendererFactory: async (options) => {
       if (parity) observePayloads(options, record)
-      if (backend === 'webgl2') return WebGlTerminalRenderer.create(options)
-      if (backend === 'dom') return DomTerminalRenderer.create(options)
+      if (backend === RendererBackend.webgl2) return WebGlTerminalRenderer.create(options)
+      if (backend === RendererBackend.dom) return DomTerminalRenderer.create(options)
       const renderer = await WebGpuTerminalRenderer.create(options)
       const device = Reflect.get(renderer, 'device') as GPUDevice
       adapter = {

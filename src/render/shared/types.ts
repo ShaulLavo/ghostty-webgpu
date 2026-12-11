@@ -77,7 +77,24 @@ export interface RendererMetrics {
   uploadedBytes: number
 }
 
-type TerminalRendererMode = 'auto' | 'webgpu' | 'webgl2' | 'canvas2d-fill-text' | 'canvas2d-pixels'
+/** The renderer a terminal ended up with. */
+export const RendererBackend = {
+  webgpu: 'webgpu',
+  webgl2: 'webgl2',
+  canvas2d: 'canvas2d',
+  dom: 'dom',
+} as const
+export type RendererBackend = (typeof RendererBackend)[keyof typeof RendererBackend]
+
+/** Values of the `rendererMode` option. */
+export const RendererMode = {
+  auto: 'auto',
+  webgpu: 'webgpu',
+  webgl2: 'webgl2',
+  canvas2dFillText: 'canvas2d-fill-text',
+  canvas2dPixels: 'canvas2d-pixels',
+} as const
+type TerminalRendererMode = (typeof RendererMode)[keyof typeof RendererMode]
 export type CanvasPaintMode = 'fill-text' | 'pixels'
 
 export interface WebGpuTerminalRendererOptions {

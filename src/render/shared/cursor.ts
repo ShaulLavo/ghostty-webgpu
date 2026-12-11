@@ -1,7 +1,9 @@
 import type { RenderCursorSnapshot } from '../../core/types.js'
 import type { CursorState, CursorStyle } from './instances/types.js'
 
-export type InactiveCursorStyle = CursorStyle | 'none'
+/** Inactive-cursor style that hides the cursor while the terminal is unfocused. */
+const HIDDEN_INACTIVE_CURSOR = 'none'
+export type InactiveCursorStyle = CursorStyle | typeof HIDDEN_INACTIVE_CURSOR
 
 export function renderCursorState(
   cursor: RenderCursorSnapshot | undefined,
@@ -12,8 +14,8 @@ export function renderCursorState(
   if (!cursor || !viewport) return undefined
   const style = styleOverride ?? cursor.style
   return {
-    style: style === 'none' ? cursor.style : style,
-    visible: cursor.visible && phaseVisible && style !== 'none',
+    style: style === HIDDEN_INACTIVE_CURSOR ? cursor.style : style,
+    visible: cursor.visible && phaseVisible && style !== HIDDEN_INACTIVE_CURSOR,
     x: viewport.wideTail ? Math.max(0, viewport.x - 1) : viewport.x,
     y: viewport.y,
   }

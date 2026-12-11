@@ -1,3 +1,4 @@
+import { RendererBackend } from '../src/render/shared/types.js'
 interface UploadTarget {
   readonly adapter: unknown
   write(offset: number, bytes: Uint8Array): void
@@ -6,7 +7,7 @@ interface UploadTarget {
 }
 
 async function target(backend: string, size: number): Promise<UploadTarget> {
-  if (backend === 'webgpu') {
+  if (backend === RendererBackend.webgpu) {
     const adapter = await navigator.gpu.requestAdapter()
     if (!adapter || adapter.info.isFallbackAdapter) throw new Error('Hardware WebGPU required')
     const device = await adapter.requestDevice()

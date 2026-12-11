@@ -47,7 +47,12 @@ import { markdown, summaries } from './comparison-report.mjs'
 import { diagnosticFailed, legacyDiagnostic } from './comparison-diagnostics.mjs'
 import { prepareComparisonBrowserTemp } from './comparison-browser-temp.mjs'
 import { writeComparisonArtifact } from './comparison-artifact.mjs'
-import { BrowserName, NodePlatform, TerminalLibrary } from './comparison-constants.mjs'
+import {
+  BrowserName,
+  ConsoleMessageType,
+  NodePlatform,
+  TerminalLibrary,
+} from './comparison-constants.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const manifest = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8'))
@@ -619,7 +624,7 @@ async function measureBody(testCase, repetition, browserSession, run, contexts) 
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text())
+    if (message.type() === ConsoleMessageType.error) errors.push(message.text())
   })
   try {
     await page.goto(

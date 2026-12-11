@@ -13,6 +13,9 @@ export const NodeErrorCode = Object.freeze({ ENOENT: 'ENOENT', ESRCH: 'ESRCH' })
 /** Playwright browser engine names. */
 export const BrowserName = Object.freeze({ chromium: 'chromium' })
 
+/** Playwright console message types. */
+export const ConsoleMessageType = Object.freeze({ error: 'error' })
+
 /** Terminal libraries the comparison drives by name. */
 export const TerminalLibrary = Object.freeze({
   ghosttyWebgpu: 'ghostty-webgpu',

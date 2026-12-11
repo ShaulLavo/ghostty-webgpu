@@ -3,6 +3,7 @@ import { WebGlTerminalRenderer } from '../src/render/webgl/renderer.js'
 import { WebGpuTerminalRenderer } from '../src/render/webgpu/renderer.js'
 import type { WebGpuTerminalRendererOptions } from '../src/render/shared/types.js'
 import { benchmarkBackends, type BenchmarkBackend } from './renderer-benchmark-types.js'
+import { RendererBackend, RendererMode } from '../src/render/shared/types.js'
 
 interface AdapterInfo {
   readonly vendor: string
@@ -21,14 +22,14 @@ export async function createBenchmarkRenderer(
   backend: Exclude<BenchmarkBackend, 'ghostty-web'>,
   options: WebGpuTerminalRendererOptions,
 ) {
-  if (backend === 'canvas2d') {
+  if (backend === RendererBackend.canvas2d) {
     const renderer = await CanvasTerminalRenderer.create(options)
     return { renderer, adapter: null, path: renderer.canvasPaintMode }
   }
-  if (backend === 'canvas2d-pixels') {
+  if (backend === RendererMode.canvas2dPixels) {
     const renderer = await CanvasTerminalRenderer.create({
       ...options,
-      rendererMode: 'canvas2d-pixels',
+      rendererMode: RendererMode.canvas2dPixels,
     })
     return {
       renderer,
@@ -36,7 +37,7 @@ export async function createBenchmarkRenderer(
       path: renderer.canvasPaintMode,
     }
   }
-  if (backend === 'webgl2')
+  if (backend === RendererBackend.webgl2)
     return {
       renderer: await WebGlTerminalRenderer.create(options),
       adapter: null,

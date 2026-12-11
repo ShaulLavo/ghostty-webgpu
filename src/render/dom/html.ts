@@ -16,6 +16,10 @@ import type {
 import type { RendererFrameSnapshot, RendererGridSize } from '../shared/types.js'
 import type { LigatureFinder, LigatureRange } from '../shared/ligatures/finder.js'
 import { ligatureRuns } from '../shared/ligatures/runs.js'
+import { TerminalCursorStyle } from '../../core/types.js'
+
+// Module-level bindings keep the per-cell cursor checks plain string comparisons.
+const { block: CURSOR_BLOCK, bar: CURSOR_BAR, underline: CURSOR_UNDERLINE } = TerminalCursorStyle
 
 export interface RenderFrameHtmlOptions extends RendererGridSize {
   readonly font: TerminalFittedFont
@@ -66,7 +70,7 @@ function cursorDecoration(
   font: TerminalFittedFont,
   width: number,
 ): string {
-  if (!cursor || cursor.style === 'block') return ''
+  if (!cursor || cursor.style === CURSOR_BLOCK) return ''
   const pixel = 1 / font.pixelRatio
   const bar = Math.max(pixel, Math.floor(font.deviceCellWidth * 0.15) / font.pixelRatio)
   const underline = Math.max(pixel, Math.floor(font.deviceCellHeight * 0.16) / font.pixelRatio)
@@ -74,13 +78,13 @@ function cursorDecoration(
     pixel,
     Math.floor(Math.min(font.deviceCellWidth, font.deviceCellHeight) * 0.08) / font.pixelRatio,
   )
-  if (cursor.style === 'bar') return `box-shadow:inset ${bar}px 0 ${color};`
-  if (width === 1 && cursor.style === 'underline')
+  if (cursor.style === CURSOR_BAR) return `box-shadow:inset ${bar}px 0 ${color};`
+  if (width === 1 && cursor.style === CURSOR_UNDERLINE)
     return `box-shadow:inset 0 -${underline}px ${color};`
   if (width === 1) return `box-shadow:inset 0 0 0 ${outline}px ${color};`
   const paint = `linear-gradient(${color},${color})`
   const cell = `var(--ghostty-cell-width, ${font.cssCellWidth}px)`
-  if (cursor.style === 'underline')
+  if (cursor.style === CURSOR_UNDERLINE)
     return `background-image:${paint};background-size:${cell} ${underline}px;background-position:left bottom;background-repeat:no-repeat;`
   return `background-image:${paint},${paint},${paint},${paint};background-size:${cell} ${outline}px,${cell} ${outline}px,${outline}px 100%,${outline}px 100%;background-position:left top,left bottom,left top,calc(${cell} - ${outline}px) top;background-repeat:no-repeat;`
 }
@@ -94,7 +98,7 @@ function cellStyle(
   width: number,
   textVisible = true,
 ): string {
-  const resolved = resolveCanvasCellColors(cell, theme, cursor?.style === 'block')
+  const resolved = resolveCanvasCellColors(cell, theme, cursor?.style === CURSOR_BLOCK)
   const style = cell.style
   const foreground = colors.foreground(resolved)
   const blinkingHidden = !textVisible && style?.blink
@@ -118,7 +122,7 @@ function cellStyle(
   css += `letter-spacing:var(--ghostty-letter-spacing, calc(var(--ghostty-cell-width, ${font.cssCellWidth}px) - 1ch));`
   if (decorations && !blinkingHidden)
     css += `text-decoration-line:${decorations};text-decoration-style:${underlineStyles[style?.underline ?? 0] ?? 'solid'};text-decoration-color:${foreground};`
-  if (cursor?.style === 'block' && width > 1) {
+  if (cursor?.style === CURSOR_BLOCK && width > 1) {
     const tail = resolveCanvasCellColors(cell, theme, false)
     const paint = colors.css(theme.cursor)
     css += `background-color:${colors.css(tail.background)};background-image:linear-gradient(${paint},${paint});background-size:var(--ghostty-cell-width, ${font.cssCellWidth}px) 100%;background-repeat:no-repeat;`

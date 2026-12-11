@@ -6,6 +6,7 @@ import { WebGlShaderPass, WebGpuShaderPass, type ShaderPass } from './pass.js'
 import { frameUniforms, UniformState } from './terminal-uniforms.js'
 import {
   ShaderAddonError,
+  TerminalBackend,
   validateShader,
   type CompiledShader,
   type ShaderAddon,
@@ -51,9 +52,10 @@ async function createPass(
   terminalBackend: TerminalApi['diagnostics']['rendererBackend'],
   onError: (cause: unknown) => void,
 ): Promise<ShaderPass> {
-  const preferGl = !shader.wgsl || (terminalBackend === 'webgl2' && Boolean(shader.glsl))
-  const backend = options.backend ?? (preferGl ? 'webgl2' : 'webgpu')
-  if (backend === 'webgl2') {
+  const preferGl =
+    !shader.wgsl || (terminalBackend === TerminalBackend.webgl2 && Boolean(shader.glsl))
+  const backend = options.backend ?? (preferGl ? TerminalBackend.webgl2 : TerminalBackend.webgpu)
+  if (backend === TerminalBackend.webgl2) {
     if (!shader.glsl) throw new ShaderAddonError('backend', 'WebGL2 requires compiled GLSL output.')
     return createGlPass(canvas)
   }
@@ -140,7 +142,7 @@ class Controller implements ShaderAddonApi {
         'Shader capture requires a main-thread terminal. Worker frames arrive after the source drawing buffer is presented.',
       )
     }
-    if (terminal.diagnostics.rendererBackend === 'dom')
+    if (terminal.diagnostics.rendererBackend === TerminalBackend.dom)
       throw new ShaderAddonError(
         'backend',
         'Shader capture requires a WebGPU, WebGL2, or Canvas2D terminal renderer.',
@@ -154,7 +156,7 @@ class Controller implements ShaderAddonApi {
     const currentSource = terminal.canvas
     if (!currentSource)
       throw new ShaderAddonError('capture', 'Open the terminal with a canvas renderer.')
-    if (terminalBackend === 'dom')
+    if (terminalBackend === TerminalBackend.dom)
       throw new ShaderAddonError(
         'backend',
         'Shader capture requires a WebGPU, WebGL2, or Canvas2D terminal renderer.',
@@ -206,9 +208,9 @@ class Controller implements ShaderAddonApi {
         validateShader(shader)
         const pass = await this.#available.promise
         if (!this.current(revision)) return false
-        if (pass.backend === 'webgpu' && !shader.wgsl)
+        if (pass.backend === TerminalBackend.webgpu && !shader.wgsl)
           throw new ShaderAddonError('backend', 'WebGPU requires compiled WGSL output.')
-        if (pass.backend === 'webgl2' && !shader.glsl)
+        if (pass.backend === TerminalBackend.webgl2 && !shader.glsl)
           throw new ShaderAddonError('backend', 'WebGL2 requires compiled GLSL output.')
         await pass.setShader(shader, () => this.current(revision))
         if (!this.current(revision)) return false
@@ -307,7 +309,7 @@ class Controller implements ShaderAddonApi {
 
   frame(): void {
     if (this.#disposed) return
-    if (this.#terminal.diagnostics.rendererBackend === 'dom') {
+    if (this.#terminal.diagnostics.rendererBackend === TerminalBackend.dom) {
       this.fail(
         new ShaderAddonError('backend', 'The terminal renderer no longer publishes canvas images.'),
       )

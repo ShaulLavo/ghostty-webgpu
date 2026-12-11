@@ -29,7 +29,8 @@ type RequiredRendererColorKey = Exclude<RendererColorKey, 'cursorText'>
 
 export type TerminalColor = Readonly<RgbColor>
 
-export type TerminalColorScheme = 'dark' | 'light'
+export const TerminalColorScheme = { dark: 'dark', light: 'light' } as const
+export type TerminalColorScheme = (typeof TerminalColorScheme)[keyof typeof TerminalColorScheme]
 
 export type TerminalRendererTheme = Readonly<
   Omit<RendererTheme, RendererColorKey> &

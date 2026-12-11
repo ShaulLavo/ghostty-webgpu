@@ -3,11 +3,23 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+import { WorkerBackend } from '../../src/worker/protocol.ts'
 
 const prefix = '/__ghostty_worker_chunk__/'
 const workerDistDir = fileURLToPath(new URL('../../dist/worker/', import.meta.url))
 
-type FailureMode = 'all-renderers' | 'none' | 'webgl' | 'webgpu'
+/** Which renderer chunks a scenario makes fail to load. */
+const FailureMode = {
+  allRenderers: 'all-renderers',
+  none: 'none',
+  webgl: WorkerBackend.webgl,
+  webgpu: WorkerBackend.webgpu,
+} as const
+type FailureMode = (typeof FailureMode)[keyof typeof FailureMode]
+
+function isFailureMode(value: unknown): value is FailureMode {
+  return Object.values(FailureMode).some((mode) => mode === value)
+}
 
 interface ScenarioState {
   fail: FailureMode
@@ -23,8 +35,8 @@ function classifyChunk(source: string): 'webgl' | 'webgpu' | 'other' {
 }
 
 function shouldFail(mode: FailureMode, kind: 'webgl' | 'webgpu' | 'other'): boolean {
-  if (mode === 'none' || kind === 'other') return false
-  if (mode === 'all-renderers') return true
+  if (mode === FailureMode.none || kind === 'other') return false
+  if (mode === FailureMode.allRenderers) return true
   return mode === kind
 }
 
@@ -78,7 +90,7 @@ async function handleControl(
     return
   }
   if (request.method === 'GET') {
-    const state = scenarios.get(scenario) ?? { fail: 'none', failed: [], requests: [] }
+    const state = scenarios.get(scenario) ?? { fail: FailureMode.none, failed: [], requests: [] }
     response.setHeader('Content-Type', 'application/json')
     response.end(JSON.stringify(state))
     return
@@ -89,7 +101,7 @@ async function handleControl(
   }
   const body = await readJsonBody(request)
   const fail = body.fail
-  if (fail !== 'all-renderers' && fail !== 'none' && fail !== 'webgl' && fail !== 'webgpu') {
+  if (!isFailureMode(fail)) {
     response.writeHead(400).end()
     return
   }

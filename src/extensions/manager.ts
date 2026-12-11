@@ -15,6 +15,7 @@ import type {
   TerminalInputEvent,
   TerminalInputHandler,
 } from './types.js'
+import { InputDecision } from './types.js'
 
 type EventType = keyof GhosttyWebGpuTerminalEventMap
 type EventHandler = (event: unknown) => unknown
@@ -86,7 +87,7 @@ function dispatch<Handler, Payload>(
     }
     try {
       const result = invoke(node.handler, payload)
-      if (firstClaim && result === 'claim') return true
+      if (firstClaim && result === InputDecision.claim) return true
       observeResult(result, onError, operation)
     } catch (cause) {
       onError(cause, operation)
@@ -105,6 +106,13 @@ interface AttachmentIdentity {
   current?: Attachment
 }
 
+/** Extension attachment lifecycle. */
+const AttachmentState = {
+  setup: 'setup',
+  attached: 'attached',
+  disposed: 'disposed',
+} as const
+
 class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
   api: unknown
   next?: Attachment
@@ -112,7 +120,7 @@ class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
   private controller?: AbortController
   private owned?: (() => void)[]
   private registrations?: (() => void)[]
-  private state: 'setup' | 'attached' | 'disposed' = 'setup'
+  private state: (typeof AttachmentState)[keyof typeof AttachmentState] = AttachmentState.setup
 
   constructor(
     private readonly manager: ExtensionManager,
@@ -126,13 +134,13 @@ class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
   get signal(): AbortSignal {
     if (!this.controller) {
       this.controller = new AbortController()
-      if (this.state === 'disposed') this.controller.abort()
+      if (this.state === AttachmentState.disposed) this.controller.abort()
     }
     return this.controller.signal
   }
 
   get disposed(): boolean {
-    return this.state === 'disposed'
+    return this.state === AttachmentState.disposed
   }
 
   own(cleanup: () => void): void {
@@ -154,12 +162,12 @@ class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
 
   complete(api: unknown): void {
     this.api = api
-    this.state = 'attached'
+    this.state = AttachmentState.attached
   }
 
   readonly dispose = (): void => {
     if (this.disposed) return
-    this.state = 'disposed'
+    this.state = AttachmentState.disposed
     this.manager.detach(this)
     const registrations = this.registrations
     this.registrations = undefined

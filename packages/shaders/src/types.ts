@@ -18,6 +18,14 @@ export type CompiledShader = ShaderBindings &
     | { readonly wgsl?: string; readonly glsl: string }
   )
 
+/** Renderer backends a terminal reports through `diagnostics.rendererBackend`. */
+export const TerminalBackend = {
+  canvas2d: 'canvas2d',
+  dom: 'dom',
+  webgl2: 'webgl2',
+  webgpu: 'webgpu',
+} as const
+
 export interface ShaderAddonOptions {
   readonly backend?: 'webgpu' | 'webgl2'
   readonly paused?: boolean

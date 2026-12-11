@@ -1,13 +1,12 @@
 import { loadBidiMapper } from '../bidi/loader.js'
 import { fontMetricsEqual } from '../term/font-metrics.js'
-import { createGhosttyError } from '../core/error.js'
 import type { SelectionCoordinates, SelectionPoint } from '../core/selection.js'
 import { createExtensionDispatch, ExtensionManager } from '../extensions/manager.js'
-import type {
-  Extension,
-  ExtensionHandle,
-  TerminalInputEvent,
-  TerminalInputHandler,
+import {
+  TerminalInputType,
+  type Extension,
+  type ExtensionHandle,
+  type TerminalInputHandler,
 } from '../extensions/types.js'
 import type {
   ReadLinesOptions,
@@ -29,6 +28,7 @@ import {
   startupCanvas,
   wakeStartupHandoff,
 } from '../render/shared/displayed-frame.js'
+import { TerminalInputRouter } from './terminal-host-input-router.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
@@ -107,6 +107,8 @@ import type {
   TerminalInputConnection,
   TerminalGeneratedInput,
 } from './types.js'
+import { RendererMode } from '../render/shared/types.js'
+import { TerminalLifecycle } from './types.js'
 
 const defaultScrollbarWidth = 12
 
@@ -186,7 +188,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   )
   private generation = 0
   private readonly input: TerminalHostInput
-  private inputOwner?: TerminalInputConnection & { readonly handler: TerminalInputHandler }
+  private readonly inputRouter = new TerminalInputRouter({
+    dispatch: this.extensionDispatch,
+    isOpen: () => this.stateValue === TerminalLifecycle.open,
+    reportError: (cause, operation) => this.reportError(cause, operation),
+  })
   private inactiveCursorStyle?: InactiveCursorStyle
   private lastFrame?: RendererTextFrameSnapshot
   private layoutCommitted = false
@@ -207,7 +213,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private scrollbar?: TerminalScrollbarController
   private readonly scrollbarOptions?: GhosttyWebGpuTerminalScrollbarOptions | false
   private readonly scrollbarWidthValue: number
-  private stateValue: GhosttyWebGpuTerminalLifecycle = 'created'
+  private stateValue: GhosttyWebGpuTerminalLifecycle = TerminalLifecycle.created
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
 
   protected constructor(
@@ -239,11 +245,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       },
       {
         execution,
-        claimKey: this.claimDomKey,
-        claimText: this.claimText,
+        claimKey: this.inputRouter.claimKey,
+        claimText: this.inputRouter.claimText,
         elements: () => this.elementsValue,
         font: () => this.fittedFont,
-        isPresent: () => this.stateValue === 'open' || this.stateValue === 'opening',
+        isPresent: () =>
+          this.stateValue === TerminalLifecycle.open ||
+          this.stateValue === TerminalLifecycle.opening,
         lastFrame: () => this.lastFrame,
         noteInput: () => this.writeQueue.noteInput(),
         onError: (cause, operation) => this.reportError(cause, operation),
@@ -324,21 +332,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       )
     }
     this.ensureActive()
-    if (typeof handler !== 'function')
-      throw createGhosttyError('input.connect', 'Input owner must be a function')
-    if (this.inputOwner)
-      throw createGhosttyError('input.connect', 'Terminal original input already has an owner')
-    const controller = new AbortController()
-    const connection = {
-      handler,
-      signal: controller.signal,
-      dispose: () => {
-        if (this.inputOwner === connection) this.inputOwner = undefined
-        controller.abort()
-      },
-    }
-    this.inputOwner = connection
-    return this.result(connection)
+    return this.result(this.inputRouter.connect(handler))
   }
 
   private extensionManager(): ExtensionManager {
@@ -349,44 +343,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       onError: (cause, operation) => this.events.emitError(cause, operation),
     })
     return this.extensions
-  }
-
-  private claimInput(input: TerminalInputEvent): boolean {
-    const owner = this.inputOwner
-    if (owner) {
-      let claimed = false
-      try {
-        const decision: unknown = owner.handler(input)
-        if (decision !== 'claim' && decision !== 'pass') {
-          void Promise.resolve(decision).catch((cause: unknown) =>
-            this.reportError(cause, 'input.owner'),
-          )
-          throw createGhosttyError(
-            'input.owner',
-            'Input owner must return claim or pass synchronously',
-          )
-        }
-        claimed = decision === 'claim'
-      } catch (cause) {
-        this.reportError(cause, 'input.owner')
-      }
-      if (claimed || owner.signal.aborted || this.stateValue !== 'open') return true
-    }
-    return (this.extensionDispatch.input?.(input) ?? false) || this.stateValue !== 'open'
-  }
-
-  private readonly claimDomKey = (event: KeyboardEvent): boolean => {
-    if (!this.inputOwner && !this.extensionDispatch.input) return false
-    return this.claimInput({ type: 'key', event })
-  }
-
-  private readonly claimText = (
-    type: 'paste' | 'text' | 'composition',
-    data: TerminalInputData,
-  ): boolean => {
-    if (!this.inputOwner && !this.extensionDispatch.input) return false
-    if (type === 'composition') return this.claimInput({ type, text: data as string })
-    return this.claimInput({ type, data })
   }
 
   get inputModes(): TerminalInputModes {
@@ -472,7 +428,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   async open(parent: HTMLElement): Promise<void> {
     this.ensureCreated()
-    this.stateValue = 'opening'
+    this.stateValue = TerminalLifecycle.opening
     const generation = this.nextGeneration()
     let renderer: GhosttyWebGpuRenderer | undefined
     try {
@@ -505,7 +461,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       this.cleanup.add(() => this.pointer.dispose())
       this.pointer.attach(elements, bidiMapper)
       this.replayLastFrame()
-      this.stateValue = 'open'
+      this.stateValue = TerminalLifecycle.open
       this.events.emit('open', elements.root)
       this.events.flushPending()
     } catch (cause) {
@@ -608,7 +564,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const sequence = timing?.output()
     const geometry = this.commands.writeAndReadGeometry(data)
     if (timing) this.markOutputApplied(timing, sequence!)
-    if (this.stateValue !== 'open') return this.result(geometry)
+    if (this.stateValue !== TerminalLifecycle.open) return this.result(geometry)
     this.updateScrollbar()
     this.renderer?.notifyWrite()
     return this.result(geometry)
@@ -702,7 +658,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         ? this.execution.writeOwned(data as Uint8Array)
         : this.commands.write(data)
     if (timing) this.markOutputApplied(timing, sequence!)
-    if (this.stateValue !== 'open') return result
+    if (this.stateValue !== TerminalLifecycle.open) return result
     this.updateScrollbar()
     this.renderer?.notifyWrite()
     return result
@@ -716,7 +672,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const sequence = timing?.output()
     const result = this.commands.writeln(data)
     if (timing) this.markOutputApplied(timing, sequence!)
-    if (this.stateValue !== 'open') return this.result(result)
+    if (this.stateValue !== TerminalLifecycle.open) return this.result(result)
     this.updateScrollbar()
     this.renderer?.notifyWrite()
     return this.result(result)
@@ -732,32 +688,31 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
     this.prepareProgrammaticInput()
-    if (this.claimText('text', data)) return this.emptyInputResult()
+    if (this.inputRouter.claimText(TerminalInputType.text, data)) return this.emptyInputResult()
     return this.result(this.commands.sendInput(data))
   }
 
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
     this.prepareProgrammaticInput()
-    if (this.claimText('paste', data)) return this.emptyInputResult()
+    if (this.inputRouter.claimText(TerminalInputType.paste, data)) return this.emptyInputResult()
     return this.result(this.commands.paste(data))
   }
 
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult> {
     this.prepareProgrammaticInput()
-    if (
-      (this.inputOwner || this.extensionDispatch.input) &&
-      this.claimInput({ type: 'key', input })
-    )
+    if (this.inputRouter.claiming && this.inputRouter.claim({ type: TerminalInputType.key, input }))
       return this.emptyInputResult()
     return this.result(this.commands.key(input))
   }
 
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult> {
     this.prepareProgrammaticInput()
-    if (input.type === 'key') return this.result(this.commands.key(input.input))
-    if (input.type === 'paste') return this.result(this.commands.paste(input.data))
+    if (input.type === TerminalInputType.key) return this.result(this.commands.key(input.input))
+    if (input.type === TerminalInputType.paste) return this.result(this.commands.paste(input.data))
     return this.result(
-      this.commands.sendInput(input.type === 'composition' ? input.text : input.data),
+      this.commands.sendInput(
+        input.type === TerminalInputType.composition ? input.text : input.data,
+      ),
     )
   }
 
@@ -922,9 +877,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   dispose(): TerminalResult<Mode, void> {
-    if (this.stateValue === 'disposed' || this.stateValue === 'disposing')
+    if (
+      this.stateValue === TerminalLifecycle.disposed ||
+      this.stateValue === TerminalLifecycle.disposing
+    )
       return this.result(this.execution.kind === 'async' ? this.execution.dispose() : undefined)
-    this.stateValue = 'disposing'
+    this.stateValue = TerminalLifecycle.disposing
     this.canvasImages.dispose()
     this.writeQueue.dispose()
     this.nextGeneration()
@@ -932,7 +890,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.outputTimingTracker?.dispose()
     this.outputTimingTracker = undefined
     this.timedWorkerWrite = undefined
-    this.inputOwner?.dispose()
+    this.inputRouter.dispose()
     this.extensions?.dispose()
     this.cleanup.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.fit = undefined
@@ -943,7 +901,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.scrollbar = undefined
     this.elementsValue = undefined
     this.workerCanvasSize = undefined
-    this.stateValue = 'disposed'
+    this.stateValue = TerminalLifecycle.disposed
     this.events.dispose()
     return this.result(this.execution.dispose())
   }
@@ -1016,7 +974,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialFit?: TerminalFitResult,
   ): Promise<GhosttyWebGpuRenderer | undefined> {
     if (this.execution.kind === 'async') {
-      if (this.rendererMode && this.rendererMode !== 'auto')
+      if (this.rendererMode && this.rendererMode !== RendererMode.auto)
         throw new TerminalWorkerError({
           code: 'capability',
           operation: 'renderer.create',
@@ -1199,7 +1157,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         this.events.emit('error', error)
         // The opening catch owns cleanup so its rejection retains the actor failure.
         if (
-          this.stateValue === 'open' &&
+          this.stateValue === TerminalLifecycle.open &&
           this.execution.kind === 'async' &&
           this.execution.failed
         ) {
@@ -1333,7 +1291,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private applyFit(result: TerminalFitResult): void {
     if (this.execution.kind === 'async') return
-    if (this.stateValue !== 'open' && this.stateValue !== 'opening') return
+    if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
+      return
     const paddingChanged = this.elementsValue?.setPadding(result.padding) === true
     const scrollbarWidthChanged = this.scrollbar?.setWidth(result.scrollbarWidth) === true
     this.execution.commitLayout(result.font, result.padding)
@@ -1346,14 +1305,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     // Padding can change without native cells changing; submit its new layout with owned rows.
     if (paddingChanged || scrollbarWidthChanged)
       this.renderer?.refreshRows?.(0, result.grid.rows - 1)
-    if (this.stateValue !== 'open') return
+    if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()
   }
 
   private commitFixedFont(font: TerminalFittedFont): void {
     if (this.execution.kind === 'async') return
-    if (this.stateValue !== 'open' && this.stateValue !== 'opening') return
+    if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
+      return
     const grid = this.execution.grid
     this.execution.commitLayout(font, this.elementsValue!.padding)
     this.renderer?.setFont(font)
@@ -1367,7 +1327,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       pixelRatio: font.pixelRatio,
       rows: grid.rows,
     })
-    if (this.stateValue !== 'open') return
+    if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()
   }
@@ -1438,7 +1398,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private setElementVisible(visible: boolean): void {
-    if (this.stateValue === 'disposed' || this.elementVisible === visible) return
+    if (this.stateValue === TerminalLifecycle.disposed || this.elementVisible === visible) return
     this.elementVisible = visible
     this.synchronizeRenderVisibility()
   }
@@ -1503,7 +1463,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private handleFrame(snapshot: RendererTextFrameSnapshot): void {
-    if (this.stateValue !== 'open' && this.stateValue !== 'opening') return
+    if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
+      return
     if (!snapshot.renderHeld) this.noteDrawn()
     this.updateFrameUi(this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot)
     this.events.publishText(this.execution.submittedFrame)
@@ -1540,7 +1501,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private updateScrollbar(snapshot?: Readonly<TerminalScrollbar>): void {
     const scrollbar = this.scrollbar
-    if (!scrollbar || this.stateValue === 'disposed') return
+    if (!scrollbar || this.stateValue === TerminalLifecycle.disposed) return
     scrollbar.update(
       this.execution.submittedFrame?.scrollbar ?? snapshot ?? this.execution.scrollbar,
     )
@@ -1633,21 +1594,25 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private isOpening(generation: number): boolean {
-    return this.stateValue === 'opening' && this.generation === generation
+    return this.stateValue === TerminalLifecycle.opening && this.generation === generation
   }
 
   private ensureCreated(): void {
-    if (this.stateValue === 'created') return
+    if (this.stateValue === TerminalLifecycle.created) return
     throw new Error(`Terminal cannot open while lifecycle is ${this.stateValue}`)
   }
 
   private ensureActive(): void {
-    if (this.stateValue !== 'disposed' && this.stateValue !== 'disposing') return
+    if (
+      this.stateValue !== TerminalLifecycle.disposed &&
+      this.stateValue !== TerminalLifecycle.disposing
+    )
+      return
     throw new Error('Terminal has been disposed')
   }
 
   private ensureOpen(): void {
-    if (this.stateValue === 'open') return
+    if (this.stateValue === TerminalLifecycle.open) return
     throw new Error(`Terminal is not open; lifecycle is ${this.stateValue}`)
   }
 }

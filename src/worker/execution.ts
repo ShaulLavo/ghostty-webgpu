@@ -32,7 +32,7 @@ import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
 import { freezeWorkerValue } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
-import { workerOpenTimeout, workerOperationTimeout } from './protocol.js'
+import { WorkerBackend, workerOpenTimeout, workerOperationTimeout } from './protocol.js'
 import {
   dedicatedWorkerLease,
   leasePooledWorker,
@@ -92,7 +92,11 @@ export class WorkerTerminalExecution {
   private frameListener?: (snapshot: RendererTextFrameSnapshot) => void
 
   private constructor(options: WorkerExecutionOptions) {
-    if (options.backend !== 'auto' && options.backend !== 'webgpu' && options.backend !== 'webgl')
+    if (
+      options.backend !== WorkerBackend.auto &&
+      options.backend !== WorkerBackend.webgpu &&
+      options.backend !== WorkerBackend.webgl
+    )
       throw workerError('capability', 'backend', {
         requestedType: typeof options.backend,
         supported: 'auto|webgpu|webgl',

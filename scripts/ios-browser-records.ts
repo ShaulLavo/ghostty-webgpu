@@ -4,6 +4,7 @@ import type {
   FrameworkUpdate,
   Json,
 } from '@waffle-os/runtime/testing/page-runner/framework-page'
+import { VitestTaskState } from './ios-browser/ios-browser-framework.ts'
 
 export function errorJson(value: unknown, ancestors = new Set<object>()): Json {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
@@ -62,14 +63,14 @@ export function frameworkTasks(
 
 function updateState(state: RunnerTaskResult['state']): FrameworkUpdate['state'] {
   switch (state) {
-    case 'run':
-    case 'pass':
-    case 'fail':
-    case 'skip':
-    case 'todo':
+    case VitestTaskState.run:
+    case VitestTaskState.pass:
+    case VitestTaskState.fail:
+    case VitestTaskState.skip:
+    case VitestTaskState.todo:
       return state
-    case 'only':
-    case 'queued':
+    case VitestTaskState.only:
+    case VitestTaskState.queued:
       throw new Error(`Unsupported installed Vitest update state: ${state}`)
     default: {
       const exhaustive: never = state

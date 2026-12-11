@@ -6,7 +6,7 @@ import type {
   TerminalSessionSubscription,
 } from '../term/types.js'
 import type { RuntimeOptions } from '../core/types.js'
-import { automaticGpuBackends, type GpuBackend } from '../render/shared/backend-order.js'
+import { GpuBackend, automaticGpuBackends } from '../render/shared/backend-order.js'
 import type { DeviceLease, DeviceOwner } from '../render/webgpu/device-owner.js'
 import { LocalTerminalExecution } from '../dom/execution-local.js'
 import {
@@ -18,7 +18,7 @@ import {
 import type { GhosttyWebGpuRenderer } from '../dom/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
 import { workerShared, type SharedFontFace, type WorkerShared } from './worker-shared.js'
-import { type WebGpuTerminalRendererOptions } from '../render/shared/types.js'
+import { RendererBackend, type WebGpuTerminalRendererOptions } from '../render/shared/types.js'
 import type { WebGpuTerminalRenderer } from '../render/webgpu/renderer.js'
 import { WebGpuUnavailableError } from '../render/webgpu/unavailable.js'
 import type { WebGlTerminalRenderer } from '../render/webgl/renderer.js'
@@ -35,7 +35,7 @@ import type {
   WorkerState,
   TerminalOutputMessage,
 } from './protocol.js'
-import { workerCommandNames, workerOperationTimeout } from './protocol.js'
+import { WorkerBackend, workerCommandNames, workerOperationTimeout } from './protocol.js'
 import { RowDeltaEncoder } from './frame-codec.js'
 import {
   serializeWorkerFailure,
@@ -295,7 +295,7 @@ export class TerminalWorkerRuntime {
   // The GPU device starts while the wasm core compiles, not after `open`. Renderer chunks
   // wait for `open`: a failed early import would stay failed in the module map.
   private prewarmRenderer(): void {
-    if (this.plannedBackends()[0] !== 'webgpu') return
+    if (this.plannedBackends()[0] !== GpuBackend.webgpu) return
     this.speculativeLease = this.webGpuOwner().acquire()
     // `open` retries a failed speculative request on its own acquisition path.
     this.speculativeLease.catch(() => undefined)
@@ -315,7 +315,9 @@ export class TerminalWorkerRuntime {
 
   // Terminals in one worker share a device; automatic selection takes only hardware at first.
   private webGpuOwner(): DeviceOwner {
-    return this.shared.deviceOwner(this.initialize.backend === 'auto' ? 'hardware' : 'any')
+    return this.shared.deviceOwner(
+      this.initialize.backend === WorkerBackend.auto ? 'hardware' : 'any',
+    )
   }
 
   private prepareFonts(): SharedFontFace[] {
@@ -493,7 +495,9 @@ export class TerminalWorkerRuntime {
   }
 
   private plannedBackends(): readonly GpuBackend[] {
-    return this.initialize.backend === 'auto' ? automaticGpuBackends() : [this.initialize.backend]
+    return this.initialize.backend === WorkerBackend.auto
+      ? automaticGpuBackends()
+      : [this.initialize.backend]
   }
 
   private async createRenderer(
@@ -505,7 +509,7 @@ export class TerminalWorkerRuntime {
     for (const backend of backends) {
       this.native()
       try {
-        if (backend === 'webgl') return await this.createWebGlRenderer(options)
+        if (backend === GpuBackend.webgl) return await this.createWebGlRenderer(options)
         return await this.createWebGpuRenderer(options)
       } catch (cause) {
         const capabilityFailure =
@@ -898,7 +902,10 @@ export class TerminalWorkerRuntime {
       scrollbar: execution.scrollbar,
       revision: execution.revision,
       mouseTracking: execution.mouseTracking,
-      backend: backend === 'webgpu' || backend === 'webgl2' ? backend : undefined,
+      backend:
+        backend === RendererBackend.webgpu || backend === RendererBackend.webgl2
+          ? backend
+          : undefined,
     }
   }
   private identity() {

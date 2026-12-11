@@ -3,9 +3,16 @@ import type { RenderSchedulerClock } from '../src/render/shared/scheduler.js'
 
 type Frame = { callback: () => void; nativeHandle?: number }
 
+/** Whether queued frames are delivered, held, or dropped. */
+const ClockState = {
+  open: 'open',
+  held: 'held',
+  disposed: 'disposed',
+} as const
+
 // Renderer callbacks already queued before a held write must check the hold at delivery.
 export class HeldRenderClock implements RenderSchedulerClock {
-  private state: 'open' | 'held' | 'disposed' = 'open'
+  private state: (typeof ClockState)[keyof typeof ClockState] = ClockState.open
   private nextHandle = 1
   private readonly frames = new Map<number, Frame>()
   private readonly timers = new Map<number, number>()
@@ -13,13 +20,13 @@ export class HeldRenderClock implements RenderSchedulerClock {
   constructor(private readonly clock: RenderSchedulerClock) {}
 
   hold(): void {
-    this.requireState('open')
-    this.state = 'held'
+    this.requireState(ClockState.open)
+    this.state = ClockState.held
   }
 
   release(): void {
-    this.requireState('held')
-    this.state = 'open'
+    this.requireState(ClockState.held)
+    this.state = ClockState.open
     for (const [handle, frame] of this.frames) {
       if (frame.nativeHandle === undefined) this.arm(handle, frame)
     }
@@ -58,7 +65,7 @@ export class HeldRenderClock implements RenderSchedulerClock {
   }
 
   dispose(): void {
-    this.state = 'disposed'
+    this.state = ClockState.disposed
     for (const handle of this.frames.keys()) this.cancelFrame(handle)
     for (const handle of this.timers.keys()) this.clearTimer(handle)
   }
@@ -67,18 +74,18 @@ export class HeldRenderClock implements RenderSchedulerClock {
     frame.nativeHandle = this.clock.requestFrame(() => {
       if (this.frames.get(handle) !== frame) return
       frame.nativeHandle = undefined
-      if (this.state === 'held') return
+      if (this.state === ClockState.held) return
       this.frames.delete(handle)
       frame.callback()
     })
   }
 
   private requireLive(): void {
-    if (this.state !== 'disposed') return
+    if (this.state !== ClockState.disposed) return
     throw createGhosttyError('held render clock', 'The fixture clock is disposed')
   }
 
-  private requireState(expected: 'open' | 'held'): void {
+  private requireState(expected: typeof ClockState.open | typeof ClockState.held): void {
     if (this.state === expected) return
     throw createGhosttyError('held render clock', `The fixture clock must be ${expected}`)
   }

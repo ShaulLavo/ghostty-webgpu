@@ -1,5 +1,6 @@
 import { createGhosttyError } from '../../core/error.js'
 import type { Canvas2dContext } from '../canvas/painter.js'
+import { RGBA_BYTES_PER_PIXEL } from '../shared/atlas/types.js'
 
 export interface FrameOutput {
   readonly offset: number
@@ -148,7 +149,11 @@ export class PixelFrame {
       this.metrics.generationChanges += Number(old.generation !== output.generation)
     }
     const image = new ImageData(
-      new Uint8ClampedArray(buffer, output.offset, output.width * output.height * 4),
+      new Uint8ClampedArray(
+        buffer,
+        output.offset,
+        output.width * output.height * RGBA_BYTES_PER_PIXEL,
+      ),
       output.width,
       output.height,
     )

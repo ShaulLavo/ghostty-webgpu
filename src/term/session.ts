@@ -96,7 +96,6 @@ import type {
   TerminalClipboardWrite,
   TerminalClipboardWritePolicy,
   TerminalClipboardWriteResult,
-  TerminalColorScheme,
   TerminalCursorSettings,
   TerminalCursorSnapshot,
   TerminalDataEvent,
@@ -126,6 +125,7 @@ import type {
   TerminalSessionSubscription,
   TerminalTheme,
 } from './types.js'
+import { TerminalColorScheme } from './types.js'
 
 const encoder = new TextEncoder()
 // One native write retains at most 2 MiB of custom OSC payloads before publication.
@@ -286,6 +286,14 @@ export function normalizeTerminalMouseInput(input: TerminalMouseInput): {
   }
 }
 
+const EffectType = {
+  customOSC: 'customOSC',
+  data: 'data',
+  error: 'error',
+  bell: 'bell',
+  title: 'title',
+} as const
+
 type PendingEffect =
   | { readonly observation: CustomOscObservation; readonly type: 'customOSC' }
   | { readonly bytes: Uint8Array; readonly type: 'data' }
@@ -340,7 +348,7 @@ type SessionEmitters = {
 }
 
 function nativeColorScheme(value: TerminalColorScheme): ColorScheme {
-  return value === 'dark' ? ColorScheme.Dark : ColorScheme.Light
+  return value === TerminalColorScheme.dark ? ColorScheme.Dark : ColorScheme.Light
 }
 
 function publicClipboardLocation(value: ClipboardLocation): TerminalClipboardLocation {
@@ -1682,7 +1690,7 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private flushEffect(effect: ReadyEffect): void {
-    if (effect.type === 'customOSC') {
+    if (effect.type === EffectType.customOSC) {
       if (this.disposed || this.disposalRequested) return
       if (
         this.customOscSubscriptions.get(effect.observation.number) !== effect.observation.generation
@@ -1691,15 +1699,15 @@ export class TerminalSession<TEvent = unknown> {
       this.emitters.customOSC.emit(effect.observation)
       return
     }
-    if (effect.type === 'data') {
+    if (effect.type === EffectType.data) {
       this.emitters.data.emit({ bytes: effect.bytes, origin: 'reply' })
       return
     }
-    if (effect.type === 'bell') {
+    if (effect.type === EffectType.bell) {
       this.emitters.bell.emit()
       return
     }
-    if (effect.type === 'error') {
+    if (effect.type === EffectType.error) {
       this.emitters.error.emit({ cause: effect.cause, operation: effect.operation })
       return
     }

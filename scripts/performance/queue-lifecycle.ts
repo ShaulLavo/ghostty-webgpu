@@ -12,7 +12,7 @@ import {
   type LifecycleEvent,
   type LifecycleResult,
 } from './queue-lifecycle-types.js'
-import { BrowserName, NodePlatform } from '../platform.ts'
+import { BrowserName, ConsoleMessageType, NodePlatform } from '../platform.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const hardware = process.env.GHOSTTY_BROWSER_HARDWARE === '1'
@@ -97,7 +97,8 @@ async function prepare(page: Page): Promise<void> {
   page.setDefaultTimeout(10_000)
   page.on('pageerror', (error) => problems.push({ kind: 'pageerror', text: error.message }))
   page.on('console', (message) => {
-    if (message.type() === 'error') problems.push({ kind: 'console', text: message.text() })
+    if (message.type() === ConsoleMessageType.error)
+      problems.push({ kind: 'console', text: message.text() })
   })
   await page.route(`${origin}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname
