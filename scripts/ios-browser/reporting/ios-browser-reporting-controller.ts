@@ -195,7 +195,7 @@ export class ReportingFixtureController {
 }
 
 function record(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value)
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 export function parseReportingState(text: string): ReportingState {
   const value: unknown = JSON.parse(text)

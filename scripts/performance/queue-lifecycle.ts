@@ -113,7 +113,7 @@ async function prepare(page: Page): Promise<void> {
     })
   })
   await page.goto(origin)
-  await page.waitForFunction(() => !!window.queueLifecycle)
+  await page.waitForFunction(() => Boolean(window.queueLifecycle))
 }
 
 function event(result: LifecycleResult, device: string, name: string): LifecycleEvent {

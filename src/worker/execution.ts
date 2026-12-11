@@ -259,7 +259,7 @@ export class WorkerTerminalExecution {
     return this.state?.backend
   }
   get failed() {
-    return !!this.failure
+    return Boolean(this.failure)
   }
   get hasPendingRequest() {
     return this.pending.size > 0

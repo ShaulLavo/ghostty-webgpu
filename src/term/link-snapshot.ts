@@ -298,7 +298,7 @@ class HostLinkSession<TEvent> implements ProjectedLinkSession<TEvent> {
   isLinkCurrent(resolution: LinkResolution<TEvent>): boolean {
     if (this.disposed || !this.resolver.isCurrent(resolution)) return false
     const request = this.resolvedRequests.get(resolution)
-    return !!request && this.isCurrentRequest(request.epoch, request.projection)
+    return request !== undefined && this.isCurrentRequest(request.epoch, request.projection)
   }
 
   async activateLink(resolution: LinkResolution<TEvent>, event: TEvent): Promise<boolean> {
