@@ -1747,7 +1747,8 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review correction parity
     terminal.onResize((grid) => events.push({ ...grid, lifecycle: terminal.lifecycle }))
     await terminal.open(container())
     await eventually(
-      () => !!terminal.submittedFrame && terminal.appearance.grid.columns !== initial.columns,
+      () =>
+        Boolean(terminal.submittedFrame) && terminal.appearance.grid.columns !== initial.columns,
     )
     const grid = terminal.appearance.grid
     expect(events[0]).toEqual({ cols: grid.columns, rows: grid.rows, lifecycle: 'open' })
@@ -1849,7 +1850,7 @@ describe.each(['main', 'webgl', 'webgpu'] as const)('%s review correction parity
     expect(resized).toEqual([])
     root.style.display = ''
     await eventually(() => terminal.appearance.grid.columns < grid.columns)
-    await eventually(() => !!terminal.submittedFrame)
+    await eventually(() => Boolean(terminal.submittedFrame))
     expect(resized).toEqual([
       { cols: terminal.appearance.grid.columns, rows: terminal.appearance.grid.rows },
     ])
@@ -2455,7 +2456,7 @@ it.each([1, 2])('commits worker canvas CSS geometry at pixel ratio %s', async (r
     const terminal = await create('webgl')
     await terminal.open(container())
     await terminal.write('geometry')
-    await eventually(() => !!terminal.submittedFrame)
+    await eventually(() => Boolean(terminal.submittedFrame))
     const summary = terminal.submittedFrame!
     expect(summary.font.pixelRatio).toBe(ratio)
     const canvas = terminal.canvas!

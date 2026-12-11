@@ -144,7 +144,7 @@ scope.onmessage = (event) => {
     else if (
       message.type === 'fatal' ||
       (message.type === 'reply' &&
-        (message.id === disposing || (message.id === opening && !!message.failure)))
+        (message.id === disposing || (message.id === opening && Boolean(message.failure))))
     )
       channel.postMessage({ type: 'completed', devices })
     send(message)

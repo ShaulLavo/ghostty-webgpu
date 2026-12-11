@@ -255,7 +255,8 @@ async function reachedFiles(
 }
 
 function installed(base: string, file: string | null | undefined): boolean {
-  return !!file && (!file.startsWith(base) || file.includes('/node_modules/'))
+  if (!file) return false
+  return !file.startsWith(base) || file.includes('/node_modules/')
 }
 
 async function transformed(environment: DevEnvironment, entry: string, url: string) {

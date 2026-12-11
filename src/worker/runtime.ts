@@ -148,7 +148,9 @@ export class TerminalWorkerRuntime {
       )
         return
       if (!this.canvasReplacement || !(request.canvas instanceof OffscreenCanvas)) {
-        this.fail(workerError('protocol', 'renderer.canvas', { pending: !!this.canvasReplacement }))
+        this.fail(
+          workerError('protocol', 'renderer.canvas', { pending: Boolean(this.canvasReplacement) }),
+        )
         return
       }
       this.canvasReplacement.resolve(request.canvas)
@@ -319,7 +321,7 @@ export class TerminalWorkerRuntime {
     if (typeof FontFace === 'undefined' || !scope.fonts)
       throw workerError('capability', 'fonts', {
         fontFace: typeof FontFace,
-        fontSet: !!scope.fonts,
+        fontSet: Boolean(scope.fonts),
       })
     if (this.initialize.faces.length === 0)
       throw workerError('capability', 'fonts', { faceCount: 0 })
@@ -649,7 +651,7 @@ export class TerminalWorkerRuntime {
 
   private validRequest(request: WorkerRequest): boolean {
     return (
-      !!request &&
+      Boolean(request) &&
       request.type === 'request' &&
       request.terminal === this.initialize.terminal &&
       request.generation === this.initialize.generation &&

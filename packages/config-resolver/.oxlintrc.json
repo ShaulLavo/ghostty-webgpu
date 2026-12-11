@@ -3,6 +3,7 @@
     "max-depth": ["error", 3],
     "no-else-return": "error",
     "no-nested-ternary": "error",
+    "no-implicit-coercion": ["error", { "boolean": true, "number": false, "string": false }],
     "no-unused-vars": [
       "warn",
       {
