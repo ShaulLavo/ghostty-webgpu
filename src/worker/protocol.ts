@@ -21,7 +21,8 @@ export const workerOperationTimeout = 15_000
  */
 export const workerOpenTimeout = 60_000
 
-export type WorkerBackend = 'auto' | 'webgpu' | 'webgl'
+export const WorkerBackend = { auto: 'auto', webgpu: 'webgpu', webgl: 'webgl' } as const
+export type WorkerBackend = (typeof WorkerBackend)[keyof typeof WorkerBackend]
 export interface WorkerFontFace {
   readonly family: string
   readonly source: { readonly url: string } | { readonly bytes: Uint8Array }

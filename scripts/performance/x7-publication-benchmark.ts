@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { chromium, type Browser, type CDPSession } from 'playwright'
 import { BrowserName, NodePlatform } from '../platform.ts'
+import { RendererBackend } from '../../src/render/shared/types.ts'
 
 const root = join(import.meta.dirname, '../..')
 const origin = 'http://localhost:41811'
@@ -254,7 +255,7 @@ async function measureBackend(backend: string): Promise<void> {
   ]
   if (!headless && process.platform === NodePlatform.linux && process.env.WAYLAND_DISPLAY)
     args.push('--ozone-platform=wayland')
-  if (process.platform === NodePlatform.linux && backend === 'webgpu')
+  if (process.platform === NodePlatform.linux && backend === RendererBackend.webgpu)
     args.push('--enable-features=Vulkan')
   const browser = await chromium.launch({ channel: BrowserName.chromium, headless, args })
   try {

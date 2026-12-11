@@ -43,11 +43,19 @@ import { RenderScheduler, seedBlinkPhase, type BlinkPhase } from '../shared/sche
 import { WebGlTextPass } from './text-pass.js'
 import { WebGlUnavailableError } from '../shared/webgl-unavailable.js'
 
+/** WebGL context states. */
+const WebGlState = {
+  ready: 'ready',
+  lost: 'lost',
+  unavailable: 'unavailable',
+  disposed: 'disposed',
+} as const
+
 type ContextState =
-  | { readonly kind: 'ready'; readonly pass: WebGlTextPass }
-  | { readonly kind: 'lost' }
-  | { readonly kind: 'unavailable' }
-  | { readonly kind: 'disposed' }
+  | { readonly kind: typeof WebGlState.ready; readonly pass: WebGlTextPass }
+  | { readonly kind: typeof WebGlState.lost }
+  | { readonly kind: typeof WebGlState.unavailable }
+  | { readonly kind: typeof WebGlState.disposed }
 
 export interface WebGlTerminalRendererOptions extends WebGpuTerminalRendererOptions {
   onContextLost?: () => void
@@ -146,7 +154,7 @@ export class WebGlTerminalRenderer {
     this.theme = canonicalRendererTheme(this.themeInput)
     this.frames.resize(this.grid.rows)
     this.resizeCanvas()
-    this.state = { kind: 'ready', pass: this.createTextPass() }
+    this.state = { kind: WebGlState.ready, pass: this.createTextPass() }
     this.rasterizer = acquireGlyphRasterizer(font)
     this.desynchronized = context.getContextAttributes()?.desynchronized === true
     this.scheduler = new RenderScheduler({
@@ -230,7 +238,7 @@ export class WebGlTerminalRenderer {
   notifyWrite(): void {
     this.scheduler.setCursorBlinkEnabled(false)
     this.synchronizeCursorBlink()
-    if (this.state.kind === 'unavailable') {
+    if (this.state.kind === WebGlState.unavailable) {
       this.schedule()
       return
     }
@@ -238,7 +246,7 @@ export class WebGlTerminalRenderer {
   }
 
   paintPending(): boolean {
-    if (this.state.kind === 'unavailable' || !this.scheduler.hasPendingFrame) return false
+    if (this.state.kind === WebGlState.unavailable || !this.scheduler.hasPendingFrame) return false
     this.scheduler.flush()
     return true
   }
@@ -249,7 +257,7 @@ export class WebGlTerminalRenderer {
   }
 
   schedule(): void {
-    if (this.state.kind === 'unavailable') {
+    if (this.state.kind === WebGlState.unavailable) {
       this.scheduler.setDocumentVisible(this.documentVisible)
     }
     this.scheduler.schedule()
@@ -269,7 +277,8 @@ export class WebGlTerminalRenderer {
   setDocumentVisible(visible: boolean): void {
     this.documentVisible = visible
     this.scheduler.setDocumentVisible(
-      visible && (this.state.kind === 'ready' || this.state.kind === 'unavailable'),
+      visible &&
+        (this.state.kind === WebGlState.ready || this.state.kind === WebGlState.unavailable),
     )
   }
 
@@ -314,14 +323,14 @@ export class WebGlTerminalRenderer {
   }
 
   async capturePixels(): Promise<Uint8Array> {
-    if (this.state.kind !== 'ready' || this.context.isContextLost()) {
+    if (this.state.kind !== WebGlState.ready || this.context.isContextLost()) {
       throw new Error('WebGL2 rendering context is unavailable')
     }
     return this.state.pass.capturePixels()
   }
 
   dispose(): void {
-    if (this.state.kind === 'disposed') return
+    if (this.state.kind === WebGlState.disposed) return
     this.frames.dispose()
     this.unsubscribeRenderRequest?.()
     this.scheduler.dispose()
@@ -329,8 +338,8 @@ export class WebGlTerminalRenderer {
     releaseGlyphRasterizer(this.rasterizer)
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost)
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored)
-    if (this.state.kind === 'ready') this.state.pass.destroy()
-    this.state = { kind: 'disposed' }
+    if (this.state.kind === WebGlState.ready) this.state.pass.destroy()
+    this.state = { kind: WebGlState.disposed }
     this.overlayRows.clear()
     this.context.getExtension('WEBGL_lose_context')?.loseContext()
   }
@@ -341,14 +350,14 @@ export class WebGlTerminalRenderer {
   }
 
   private readonly handleContextRestored = (): void => {
-    if (this.state.kind !== 'lost') return
-    this.state = { kind: 'unavailable' }
+    if (this.state.kind !== WebGlState.lost) return
+    this.state = { kind: WebGlState.unavailable }
     this.schedule()
   }
 
   private restoreContext(): void {
     try {
-      this.state = { kind: 'ready', pass: this.createTextPass() }
+      this.state = { kind: WebGlState.ready, pass: this.createTextPass() }
     } catch (cause) {
       this.scheduler.setDocumentVisible(false)
       this.onError?.(cause)
@@ -361,13 +370,13 @@ export class WebGlTerminalRenderer {
 
   private suspendContext(): void {
     this.frames.invalidate()
-    if (this.state.kind === 'disposed' || this.state.kind === 'lost') return
-    if (this.state.kind === 'ready') {
+    if (this.state.kind === WebGlState.disposed || this.state.kind === WebGlState.lost) return
+    if (this.state.kind === WebGlState.ready) {
       this.atlasUploadedBytesOffset += this.state.pass.atlasUploadedBytes
       this.atlasUploadOperationsOffset += this.state.pass.atlasUploadOperations
       this.state.pass.destroy()
     }
-    this.state = { kind: 'lost' }
+    this.state = { kind: WebGlState.lost }
     this.scheduler.setDocumentVisible(false)
     this.onContextLost?.()
   }
@@ -387,7 +396,7 @@ export class WebGlTerminalRenderer {
     // Resizing reallocates both instance buffers empty, so byte-identical records must upload too.
     this.needsFullRebuild = true
     this.resizeCanvas()
-    if (this.state.kind === 'ready') {
+    if (this.state.kind === WebGlState.ready) {
       this.state.pass.resize({
         height: this.canvas.height,
         instanceCount: this.grid.columns * this.grid.rows,
@@ -417,11 +426,11 @@ export class WebGlTerminalRenderer {
   }
 
   private drawFrame(): void {
-    if (this.state.kind === 'unavailable' && this.context.isContextLost()) {
+    if (this.state.kind === WebGlState.unavailable && this.context.isContextLost()) {
       return this.suspendContext()
     }
-    if (this.state.kind === 'unavailable') this.restoreContext()
-    if (this.state.kind !== 'ready') return
+    if (this.state.kind === WebGlState.unavailable) this.restoreContext()
+    if (this.state.kind !== WebGlState.ready) return
     if (this.context.isContextLost()) return this.suspendContext()
     const pass = this.state.pass
     const damage = this.renderState.update()
@@ -575,7 +584,7 @@ export class WebGlTerminalRenderer {
   // present it empty once before repainting.
   private repaintNow(): void {
     this.needsFullRebuild = true
-    if (this.state.kind === 'unavailable') {
+    if (this.state.kind === WebGlState.unavailable) {
       this.scheduler.setDocumentVisible(this.documentVisible)
     }
     this.scheduler.flush()

@@ -9,6 +9,7 @@ import type {
   TerminalModifiers,
 } from '../term/types.js'
 import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
+import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -21,7 +22,7 @@ interface LifecycleSession {
 
 interface DomInputControllerBaseOptions {
   readonly claimKey?: (event: KeyboardEvent) => boolean
-  readonly claimText?: (type: 'paste' | 'text' | 'composition', data: TerminalInputData) => boolean
+  readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
   readonly selectionReadback?: {
     readonly hasSelection: () => boolean
     readonly copy: () => PromiseLike<void> | void
@@ -284,22 +285,47 @@ const pastePressPolicy = Object.freeze({ preventDefault: false, stopPropagation:
 const pasteRepeatPolicy = Object.freeze({ preventDefault: true, stopPropagation: false })
 const refusedKeyPolicy = Object.freeze({ preventDefault: false, stopPropagation: false })
 
-type InputSequence = 'idle' | 'pending' | 'consumed'
+/** Whether the current input sequence has already consumed its first fragment. */
+const InputSequence = {
+  idle: 'idle',
+  pending: 'pending',
+  consumed: 'consumed',
+} as const
+type InputSequence = (typeof InputSequence)[keyof typeof InputSequence]
+
+/** `KeyboardEvent.code` values the controller treats specially. */
+const KeyCode = { tab: 'Tab', space: 'Space' } as const
+
+/** IME composition phases. */
+const CompositionPhase = {
+  idle: 'idle',
+  active: 'active',
+  awaiting: 'awaiting',
+  ended: 'ended',
+  cancelled: 'cancelled',
+} as const
 
 type CompositionState =
-  | { readonly phase: 'idle' }
-  | { readonly phase: 'cancelled' }
-  | { readonly phase: 'active'; readonly value: string; readonly committed: boolean }
-  | { readonly phase: 'awaiting' | 'ended'; readonly value: string }
+  | { readonly phase: typeof CompositionPhase.idle }
+  | { readonly phase: typeof CompositionPhase.cancelled }
+  | {
+      readonly phase: typeof CompositionPhase.active
+      readonly value: string
+      readonly committed: boolean
+    }
+  | {
+      readonly phase: typeof CompositionPhase.awaiting | typeof CompositionPhase.ended
+      readonly value: string
+    }
 
 class BrowserInputController implements DomInputController {
   private readonly abortController = new AbortController()
   private claimedSoftInput = false
-  private composition: CompositionState = { phase: 'idle' }
-  private inputSequence: InputSequence = 'idle'
+  private composition: CompositionState = { phase: CompositionPhase.idle }
+  private inputSequence: InputSequence = InputSequence.idle
 
   private get composing(): boolean {
-    return this.composition.phase === 'active'
+    return this.composition.phase === CompositionPhase.active
   }
   private encodingGeneration = 0
   private readonly composingKeyPresses = new Set<string>()
@@ -350,60 +376,63 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
-      this.inputSequence = 'idle'
+      this.inputSequence = InputSequence.idle
       return
     }
     const inputType = input.inputType ?? ''
     if (this.composing || input.isComposing || inputType.includes('Composition')) {
-      this.inputSequence = 'idle'
+      this.inputSequence = InputSequence.idle
       return
     }
-    if (this.composition.phase === 'ended' || this.composition.phase === 'cancelled') {
-      this.composition = { phase: 'idle' }
+    if (
+      this.composition.phase === CompositionPhase.ended ||
+      this.composition.phase === CompositionPhase.cancelled
+    ) {
+      this.composition = { phase: CompositionPhase.idle }
     }
     // Empty-textarea delete emits beforeinput without a follow-up input event in Chromium.
     if (
-      this.composition.phase === 'idle' &&
+      this.composition.phase === CompositionPhase.idle &&
       this.options.textarea.value.length === 0 &&
       (inputType === 'deleteContentBackward' || inputType === 'deleteContentForward')
     ) {
-      this.inputSequence = 'consumed'
+      this.inputSequence = InputSequence.consumed
       this.encodeSoftControlKey(inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete')
       return
     }
-    this.inputSequence = 'pending'
+    this.inputSequence = InputSequence.pending
   }
 
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
-    this.inputSequence = 'idle'
-    this.composition = { phase: 'active', value: '', committed: false }
+    this.inputSequence = InputSequence.idle
+    this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
 
   private readonly handleCompositionEnd = (event: CompositionEvent): void => {
     if (this.disposed) return
     this.claimedSoftInput = false
-    if (this.composition.phase === 'cancelled') return
-    if (this.composition.phase !== 'active') return
+    if (this.composition.phase === CompositionPhase.cancelled) return
+    if (this.composition.phase !== CompositionPhase.active) return
     const { committed, value } = this.composition
     const data = event.data ?? ''
-    this.composition = { phase: 'idle' }
+    this.composition = { phase: CompositionPhase.idle }
     this.setCompositionValue('')
     if (committed) return
     if (data.length === 0) {
-      this.composition = { phase: 'cancelled' }
+      this.composition = { phase: CompositionPhase.cancelled }
       this.options.textarea.value = ''
       return
     }
     if (value.length === 0 || value !== data) {
-      this.composition = { phase: 'awaiting', value: data }
+      this.composition = { phase: CompositionPhase.awaiting, value: data }
       return
     }
     // Browsers may deliver the same final input after compositionend.
-    this.composition = { phase: 'ended', value }
+    this.composition = { phase: CompositionPhase.ended, value }
     this.options.textarea.value = ''
-    this.invokeSession('composition', value)
+    this.invokeSession(TerminalInputType.composition, value)
   }
 
   private readonly handleInput = (event: Event): void => {
@@ -413,11 +442,12 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     if (
       !compositionInput &&
-      (this.composition.phase === 'ended' || this.composition.phase === 'cancelled')
+      (this.composition.phase === CompositionPhase.ended ||
+        this.composition.phase === CompositionPhase.cancelled)
     ) {
-      this.composition = { phase: 'idle' }
+      this.composition = { phase: CompositionPhase.idle }
     }
-    if (this.composition.phase === 'cancelled') {
+    if (this.composition.phase === CompositionPhase.cancelled) {
       this.options.textarea.value = ''
       return
     }
@@ -426,11 +456,11 @@ class BrowserInputController implements DomInputController {
       return
     }
     // One edit may report several input fragments after its full textarea value was consumed.
-    const firstFragment = this.inputSequence !== 'consumed'
+    const firstFragment = this.inputSequence !== InputSequence.consumed
     const fallback = firstFragment ? input.data : null
-    if (this.inputSequence === 'pending') this.inputSequence = 'consumed'
+    if (this.inputSequence === InputSequence.pending) this.inputSequence = InputSequence.consumed
     const value = this.takeInputValue(fallback)
-    if (this.composition.phase === 'idle' && firstFragment) {
+    if (this.composition.phase === CompositionPhase.idle && firstFragment) {
       const controlKey = softKeyboardControlCode(inputType, value)
       if (controlKey) {
         this.encodeSoftControlKey(controlKey)
@@ -439,37 +469,37 @@ class BrowserInputController implements DomInputController {
     }
     this.claimedSoftInput = false
     if (value.length === 0) return
-    if (this.composition.phase === 'ended') {
+    if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
-      this.composition = { phase: 'idle' }
+      this.composition = { phase: CompositionPhase.idle }
       if (duplicate) return
     }
-    if (this.composition.phase === 'awaiting') {
+    if (this.composition.phase === CompositionPhase.awaiting) {
       const commit = value === this.composition.value || input.data === this.composition.value
-      this.composition = { phase: 'idle' }
+      this.composition = { phase: CompositionPhase.idle }
       if (commit) {
-        this.invokeSession('composition', value)
+        this.invokeSession(TerminalInputType.composition, value)
         return
       }
     }
-    if (this.composition.phase === 'active') {
-      this.composition = { phase: 'active', value: '', committed: true }
+    if (this.composition.phase === CompositionPhase.active) {
+      this.composition = { phase: CompositionPhase.active, value: '', committed: true }
       this.setCompositionValue('')
-      this.invokeSession('composition', value)
+      this.invokeSession(TerminalInputType.composition, value)
       return
     }
-    const operation = isPasteInput(inputType) ? 'paste' : 'text'
+    const operation = isPasteInput(inputType) ? TerminalInputType.paste : TerminalInputType.text
     this.invokeSession(operation, value)
   }
 
   private readonly handlePaste = (event: ClipboardEvent): void => {
     if (this.disposed) return
-    this.inputSequence = 'idle'
+    this.inputSequence = InputSequence.idle
     if (!event.clipboardData) return
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
     this.options.textarea.value = ''
-    this.invokeSession('paste', value)
+    this.invokeSession(TerminalInputType.paste, value)
   }
 
   private readonly handleKey = (event: KeyboardEvent): void => {
@@ -528,7 +558,7 @@ class BrowserInputController implements DomInputController {
   }
 
   private setCompositionValue(value: string): void {
-    if (this.composition.phase === 'active') {
+    if (this.composition.phase === CompositionPhase.active) {
       this.composition = { ...this.composition, value }
     }
     try {
@@ -539,7 +569,7 @@ class BrowserInputController implements DomInputController {
   }
 
   private invokeSession(
-    operation: 'text' | 'paste' | 'composition',
+    operation: TerminalTextInputType,
     value: TerminalInputData,
   ): TerminalInputResult {
     if (this.isInputDisabled()) return new Uint8Array()
@@ -548,11 +578,12 @@ class BrowserInputController implements DomInputController {
     try {
       const encoding = this.options.encoding
       if (encoding) {
-        const result = operation === 'paste' ? encoding.paste(value) : encoding.sendInput(value)
+        const result =
+          operation === TerminalInputType.paste ? encoding.paste(value) : encoding.sendInput(value)
         void result.catch((cause: unknown) => this.options.onError(cause, operation))
         return new Uint8Array()
       }
-      if (operation === 'paste') return this.options.session!.paste(value)
+      if (operation === TerminalInputType.paste) return this.options.session!.paste(value)
       return this.options.session!.sendInput(value)
     } catch (cause) {
       this.options.onError(cause, operation)
@@ -681,7 +712,7 @@ class BrowserInputController implements DomInputController {
 
   private suppressMacHostShortcut(event: KeyboardEvent): boolean {
     if (this.platform !== 'mac' || event.type !== 'keydown' || !event.metaKey) return false
-    if (event.code !== 'Tab' && event.code !== 'Space') return false
+    if (event.code !== KeyCode.tab && event.code !== KeyCode.space) return false
     this.suppressInitialKey(event)
     this.deferredMacCommandPresses.clear()
     return true
@@ -788,9 +819,9 @@ class BrowserInputController implements DomInputController {
   resetTransientState(): void {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
-    this.inputSequence = 'idle'
-    if (this.composition.phase !== 'idle') {
-      this.composition = { phase: 'cancelled' }
+    this.inputSequence = InputSequence.idle
+    if (this.composition.phase !== CompositionPhase.idle) {
+      this.composition = { phase: CompositionPhase.cancelled }
     }
     this.setCompositionValue('')
     this.composingKeyPresses.clear()

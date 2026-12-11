@@ -22,7 +22,14 @@ interface WriteQueueClock {
   clearTimeout(handle: number): void
 }
 
-type EntryState = 'active' | 'cancelled' | 'queued' | 'settled'
+/** Lifecycle of one queued write. */
+const EntryState = {
+  active: 'active',
+  cancelled: 'cancelled',
+  queued: 'queued',
+  settled: 'settled',
+} as const
+type EntryState = (typeof EntryState)[keyof typeof EntryState]
 
 interface WriteEntry<T> {
   state: EntryState
@@ -121,7 +128,7 @@ export class TerminalWriteQueue<T> {
     const result = new Promise<T>((resolve, reject) => {
       const abort = () => this.cancel(entry)
       entry = {
-        state: 'queued',
+        state: EntryState.queued,
         data: owned,
         bytes: owned.byteLength,
         signal: options.signal,
@@ -157,15 +164,15 @@ export class TerminalWriteQueue<T> {
     this.clearTimer()
     const cause = this.disposedError()
     for (const entry of this.entries) {
-      if (entry.state === 'settled' || entry.state === 'cancelled') continue
+      if (entry.state === EntryState.settled || entry.state === EntryState.cancelled) continue
       this.release(entry)
-      entry.state = 'settled'
+      entry.state = EntryState.settled
       entry.reject(cause)
     }
     for (const entry of this.active) {
-      if (entry.state === 'settled' || entry.state === 'cancelled') continue
+      if (entry.state === EntryState.settled || entry.state === EntryState.cancelled) continue
       this.release(entry)
-      entry.state = 'settled'
+      entry.state = EntryState.settled
       entry.reject(cause)
     }
     this.active.clear()
@@ -194,11 +201,11 @@ export class TerminalWriteQueue<T> {
     const started = this.clock.now()
     while (this.offset < this.entries.length) {
       const entry = this.entries[this.offset]!
-      if (entry.state !== 'queued') {
+      if (entry.state !== EntryState.queued) {
         this.offset += 1
         continue
       }
-      entry.state = 'active'
+      entry.state = EntryState.active
       this.active.add(entry)
       const data = entry.data!
       // Advance first so a nested flush starts with the next queued entry.
@@ -225,17 +232,17 @@ export class TerminalWriteQueue<T> {
   }
 
   private cancel(entry: WriteEntry<T>): void {
-    if (entry.state !== 'queued') return
+    if (entry.state !== EntryState.queued) return
     this.release(entry)
-    entry.state = 'cancelled'
+    entry.state = EntryState.cancelled
     entry.reject(entry.signal?.reason)
   }
 
   private settle(entry: WriteEntry<T>, cause: unknown, result?: T): void {
     this.active.delete(entry)
-    if (entry.state === 'settled' || entry.state === 'cancelled') return
+    if (entry.state === EntryState.settled || entry.state === EntryState.cancelled) return
     this.release(entry)
-    entry.state = 'settled'
+    entry.state = EntryState.settled
     if (cause !== undefined) {
       entry.reject(cause)
       return

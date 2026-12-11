@@ -4,7 +4,12 @@ import { isAbsolute, resolve } from 'node:path'
 import { parseHostSummary } from './ios-browser-result.ts'
 import { nativeStage } from './ios-browser-stages.ts'
 import { isNativeStage, type NativeStage } from './ios-browser-options.ts'
-import { FrameworkStatus, FrameworkTraceKind, HostExit } from './ios-browser-framework.ts'
+import {
+  FrameworkStatus,
+  FrameworkTraceKind,
+  HostExit,
+  VitestTaskState,
+} from './ios-browser-framework.ts'
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -103,7 +108,7 @@ export function verifyNativeStage(stage: NativeStage, result: unknown, receipt: 
       actualIds.has(row.actualId) ||
       row.started !== true ||
       !record(row.outcome) ||
-      row.outcome.state !== 'pass' ||
+      row.outcome.state !== VitestTaskState.pass ||
       row.outcome.id !== row.actualId ||
       row.outcome.retryCount !== 0
     )

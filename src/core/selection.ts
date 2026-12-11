@@ -54,7 +54,14 @@ export interface SelectionDragEvent {
   viewport: SelectionPoint
 }
 
-export type SelectionAutoscrollDirection = 'down' | 'none' | 'up'
+/** Which way a drag past the viewport edge scrolls the selection. */
+export const SelectionAutoscrollDirection = {
+  down: 'down',
+  none: 'none',
+  up: 'up',
+} as const
+export type SelectionAutoscrollDirection =
+  (typeof SelectionAutoscrollDirection)[keyof typeof SelectionAutoscrollDirection]
 
 export interface SelectionGestureUpdate {
   autoscroll: SelectionAutoscrollDirection
@@ -732,9 +739,9 @@ export class GhosttySelectionGesture {
 
   private readAutoscroll(): SelectionAutoscrollDirection {
     const value = this.readGestureInt32(SelectionGestureData.Autoscroll, 'AUTOSCROLL')
-    if (value === SelectionGestureAutoscroll.None) return 'none'
-    if (value === SelectionGestureAutoscroll.Up) return 'up'
-    if (value === SelectionGestureAutoscroll.Down) return 'down'
+    if (value === SelectionGestureAutoscroll.None) return SelectionAutoscrollDirection.none
+    if (value === SelectionGestureAutoscroll.Up) return SelectionAutoscrollDirection.up
+    if (value === SelectionGestureAutoscroll.Down) return SelectionAutoscrollDirection.down
     throw createGhosttyError(
       'ghostty_selection_gesture_get(AUTOSCROLL)',
       `Unknown autoscroll direction: ${value}`,

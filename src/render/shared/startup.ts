@@ -15,16 +15,37 @@ import {
 } from './displayed-frame.js'
 import type { RendererTheme } from './instances/types.js'
 import { captureBlinkPhase, seedBlinkPhase } from './scheduler.js'
-import type { RendererGridSize, WebGpuTerminalRendererOptions } from './types.js'
+import {
+  RendererBackend,
+  RendererMode,
+  type RendererGridSize,
+  type WebGpuTerminalRendererOptions,
+} from './types.js'
 
 type RendererOptions = WebGpuTerminalRendererOptions & DisplayedFrameOptions
 type GpuRenderer = WebGlTerminalRenderer | WebGpuTerminalRenderer | FallbackTerminalRenderer
+/** Startup handoff states, from the first canvas paint to the GPU renderer. */
+const StartupState = {
+  canvas: 'canvas',
+  ready: 'ready',
+  painting: 'painting',
+  gpu: 'gpu',
+  disposed: 'disposed',
+} as const
+
 type RendererState =
-  | { kind: 'canvas'; renderer: CanvasTerminalRenderer }
-  | { kind: 'ready'; renderer: CanvasTerminalRenderer; gpu: GpuRenderer }
-  | { kind: 'painting'; renderer: GpuRenderer; previous: CanvasTerminalRenderer }
-  | { kind: 'gpu'; renderer: GpuRenderer }
-  | { kind: 'disposed' }
+  | { kind: typeof StartupState.canvas; renderer: CanvasTerminalRenderer }
+  | { kind: typeof StartupState.ready; renderer: CanvasTerminalRenderer; gpu: GpuRenderer }
+  | { kind: typeof StartupState.painting; renderer: GpuRenderer; previous: CanvasTerminalRenderer }
+  | { kind: typeof StartupState.gpu; renderer: GpuRenderer }
+  | { kind: typeof StartupState.disposed }
+
+/** Whether the GPU renderer has been requested or is starting. */
+const GpuStart = {
+  idle: 'idle',
+  queued: 'queued',
+  running: 'running',
+} as const
 
 interface StartupRendererOptions {
   canvas: HTMLCanvasElement
@@ -34,12 +55,12 @@ interface StartupRendererOptions {
   signal: AbortSignal
 }
 
-type StartupBackend = 'canvas2d' | 'dom' | 'webgl2' | 'webgpu' | undefined
+type StartupBackend = RendererBackend | undefined
 
 export class StartupTerminalRenderer {
   private state: RendererState
   private pendingFrame?: number
-  private gpuStart: 'idle' | 'queued' | 'running' = 'idle'
+  private gpuStart: (typeof GpuStart)[keyof typeof GpuStart] = GpuStart.idle
   private backendSettled = false
   private readonly backendWaiters: Array<(backend: StartupBackend) => void> = []
   private documentVisible = true
@@ -59,7 +80,7 @@ export class StartupTerminalRenderer {
     this.host = config.host
     this.signal = config.signal
     this.createGpu = config.createGpu
-    this.state = { kind: 'canvas', renderer }
+    this.state = { kind: StartupState.canvas, renderer }
     const { canvas: _canvas, ...options } = config.options
     this.options = {
       ...options,
@@ -67,7 +88,7 @@ export class StartupTerminalRenderer {
       font: copyFittedFont(options.font),
     }
     this.unsubscribeRenderRequest = options.renderState.subscribeRenderRequest?.(() => {
-      if (this.state.kind === 'ready') this.scheduleHandoff()
+      if (this.state.kind === StartupState.ready) this.scheduleHandoff()
     })
   }
 
@@ -84,7 +105,7 @@ export class StartupTerminalRenderer {
       signal.throwIfAborted()
       renderer = await CanvasTerminalRenderer.create({
         ...options,
-        rendererMode: 'canvas2d-pixels',
+        rendererMode: RendererMode.canvas2dPixels,
         onRowsChanged: (rows) => {
           options.onRowsChanged?.(rows)
           startup?.afterCanvasFrame()
@@ -102,7 +123,7 @@ export class StartupTerminalRenderer {
   }
 
   private get active() {
-    return this.state.kind === 'disposed' ? undefined : this.state.renderer
+    return this.state.kind === StartupState.disposed ? undefined : this.state.renderer
   }
 
   get backend() {
@@ -128,7 +149,7 @@ export class StartupTerminalRenderer {
   [startupBackend](): Promise<StartupBackend> {
     if (this.backendSettled) return Promise.resolve(this.backend)
     if (!this.documentVisible) {
-      if (this.state.kind === 'ready') return Promise.resolve(this.state.gpu.backend)
+      if (this.state.kind === StartupState.ready) return Promise.resolve(this.state.gpu.backend)
       this.beginGpuStartup()
     }
     return new Promise((resolve) => {
@@ -137,7 +158,7 @@ export class StartupTerminalRenderer {
   }
 
   [wakeStartupHandoff](): void {
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   clearTextureAtlas(): void {
@@ -146,17 +167,17 @@ export class StartupTerminalRenderer {
 
   notifyScroll(): void {
     this.active?.notifyScroll()
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   notifySelectionChange(): void {
     this.active?.notifySelectionChange()
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   notifyWrite(): void {
     this.active?.notifyWrite()
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   paintPending(): boolean {
@@ -166,7 +187,7 @@ export class StartupTerminalRenderer {
 
   refreshRows(startRow: number, endRow: number): void {
     this.active?.refreshRows(startRow, endRow)
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   resize(grid: RendererGridSize): void {
@@ -178,7 +199,7 @@ export class StartupTerminalRenderer {
 
   schedule(): void {
     this.active?.schedule()
-    if (this.state.kind === 'ready') this.scheduleHandoff()
+    if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
   setCursorBlinkEnabled(enabled: boolean): void {
@@ -189,7 +210,7 @@ export class StartupTerminalRenderer {
   setDocumentVisible(visible: boolean): void {
     this.documentVisible = visible
     this.active?.setDocumentVisible(visible)
-    if (visible && this.state.kind === 'ready') this.scheduleHandoff()
+    if (visible && this.state.kind === StartupState.ready) this.scheduleHandoff()
     if (!visible && this.backendWaiters.length > 0) this.resolveHiddenStartupBackend()
   }
 
@@ -221,14 +242,14 @@ export class StartupTerminalRenderer {
 
   dispose(): void {
     const state = this.state
-    if (state.kind === 'disposed') return
-    this.state = { kind: 'disposed' }
+    if (state.kind === StartupState.disposed) return
+    this.state = { kind: StartupState.disposed }
     this.unsubscribeRenderRequest?.()
     this.unsubscribeRenderRequest = undefined
     this.settleStartupBackend(undefined)
     if (this.pendingFrame !== undefined) this.view.cancelAnimationFrame(this.pendingFrame)
-    if (state.kind === 'ready') this.reportDisposal(state.gpu.dispose())
-    if (state.kind === 'painting') state.previous.dispose()
+    if (state.kind === StartupState.ready) this.reportDisposal(state.gpu.dispose())
+    if (state.kind === StartupState.painting) state.previous.dispose()
     this.reportDisposal(state.renderer.dispose())
   }
 
@@ -237,7 +258,7 @@ export class StartupTerminalRenderer {
   }
 
   private resolveHiddenStartupBackend(): void {
-    if (this.state.kind === 'ready') {
+    if (this.state.kind === StartupState.ready) {
       this.resolveBackendWaiters(this.state.gpu.backend)
       return
     }
@@ -245,18 +266,18 @@ export class StartupTerminalRenderer {
   }
 
   private beginGpuStartup(): void {
-    if (this.gpuStart === 'running' || this.state.kind !== 'canvas') return
-    if (this.gpuStart === 'queued' && this.pendingFrame !== undefined) {
+    if (this.gpuStart === GpuStart.running || this.state.kind !== StartupState.canvas) return
+    if (this.gpuStart === GpuStart.queued && this.pendingFrame !== undefined) {
       this.view.cancelAnimationFrame(this.pendingFrame)
       this.pendingFrame = undefined
     }
-    this.gpuStart = 'running'
+    this.gpuStart = GpuStart.running
     void this.startGpu()
   }
 
   private afterCanvasFrame(): void {
-    if (this.gpuStart !== 'idle' || this.state.kind !== 'canvas') return
-    this.gpuStart = 'queued'
+    if (this.gpuStart !== GpuStart.idle || this.state.kind !== StartupState.canvas) return
+    this.gpuStart = GpuStart.queued
     // The current frame must reach the compositor before getContext can block the page.
     this.requestFrame(() => this.beginGpuStartup())
   }
@@ -279,7 +300,7 @@ export class StartupTerminalRenderer {
         canvas,
         replaceCanvas: () => {
           signal.throwIfAborted()
-          if (this.state.kind === 'gpu' && this.options.replaceCanvas)
+          if (this.state.kind === StartupState.gpu && this.options.replaceCanvas)
             return this.options.replaceCanvas()
           canvas = makeCanvas()
           return canvas
@@ -294,22 +315,26 @@ export class StartupTerminalRenderer {
       })
       if (!gpu) {
         this.settleStartupBackend(
-          this.state.kind === 'disposed' || signal.aborted ? undefined : 'canvas2d',
+          this.state.kind === StartupState.disposed || signal.aborted
+            ? undefined
+            : RendererBackend.canvas2d,
         )
         return
       }
-      if (this.state.kind !== 'canvas' || signal.aborted) {
+      if (this.state.kind !== StartupState.canvas || signal.aborted) {
         this.settleStartupBackend(undefined)
         await gpu.dispose()
         return
       }
       gpu.setDocumentVisible(false)
-      this.state = { kind: 'ready', renderer: this.state.renderer, gpu }
+      this.state = { kind: StartupState.ready, renderer: this.state.renderer, gpu }
       if (!this.documentVisible) this.resolveBackendWaiters(gpu.backend)
       this.scheduleHandoff()
     } catch (cause) {
       this.settleStartupBackend(
-        this.state.kind === 'disposed' || signal.aborted ? undefined : 'canvas2d',
+        this.state.kind === StartupState.disposed || signal.aborted
+          ? undefined
+          : RendererBackend.canvas2d,
       )
       this.handleGpuError(cause)
     }
@@ -322,11 +347,11 @@ export class StartupTerminalRenderer {
 
   private paintGpu(): void {
     const state = this.state
-    if (state.kind !== 'ready' || !this.documentVisible) return
+    if (state.kind !== StartupState.ready || !this.documentVisible) return
     if (!this.host.canAdopt() || this.options.renderState.renderHeld) return
     const { renderer: previous, gpu } = state
     previous.setDocumentVisible(false)
-    this.state = { kind: 'painting', renderer: gpu, previous }
+    this.state = { kind: StartupState.painting, renderer: gpu, previous }
     try {
       this.applySettings(gpu)
       gpu[seedBlinkPhase](previous[captureBlinkPhase]())
@@ -342,17 +367,17 @@ export class StartupTerminalRenderer {
     return {
       notify: (isCurrent: () => boolean) => {
         const state = this.state
-        if (state.kind === 'painting') {
+        if (state.kind === StartupState.painting) {
           const canvas = takeCanvas()
           if (!canvas) return
           this.host.adopt(canvas)
-          this.state = { kind: 'gpu', renderer: state.renderer }
+          this.state = { kind: StartupState.gpu, renderer: state.renderer }
           this.unsubscribeRenderRequest?.()
           this.unsubscribeRenderRequest = undefined
           this.settleStartupBackend(state.renderer.backend)
           state.previous.dispose()
         }
-        if (this.state.kind !== 'gpu') return
+        if (this.state.kind !== StartupState.gpu) return
         publisher ??= this.options[attachCanvasImage]?.()
         publisher?.notify(isCurrent)
       },
@@ -361,15 +386,15 @@ export class StartupTerminalRenderer {
   }
 
   private readonly handleGpuError = (cause: unknown): void => {
-    if (this.state.kind === 'disposed' || this.signal.aborted) return
+    if (this.state.kind === StartupState.disposed || this.signal.aborted) return
     this.options.onError?.(cause)
   }
 
   private keepCanvasIfUnpainted(): void {
     const state = this.state
-    if (state.kind !== 'painting') return
-    this.state = { kind: 'canvas', renderer: state.previous }
-    this.settleStartupBackend('canvas2d')
+    if (state.kind !== StartupState.painting) return
+    this.state = { kind: StartupState.canvas, renderer: state.previous }
+    this.settleStartupBackend(RendererBackend.canvas2d)
     this.reportDisposal(state.renderer.dispose())
     state.previous.setDocumentVisible(this.documentVisible)
     state.previous[seedBlinkPhase](state.previous[captureBlinkPhase]())

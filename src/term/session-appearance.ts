@@ -3,20 +3,25 @@ import {
   normalizeScrollbackLimit,
   normalizeTerminalSize,
 } from '../core/terminal.js'
-import { normalizeCellGeometry, type RgbColor, type TerminalSize } from '../core/types.js'
+import {
+  type RgbColor,
+  TerminalCursorStyle,
+  type TerminalSize,
+  normalizeCellGeometry,
+} from '../core/types.js'
 import { normalizeFontMetrics } from './font-metrics.js'
 import { defaultRendererTheme } from './theme.js'
 import type {
   TerminalAppearance,
   TerminalAppearanceOptions,
   TerminalColor,
-  TerminalColorScheme,
   TerminalCursorSettings,
   TerminalFontSettings,
   TerminalGrid,
   TerminalRendererTheme,
   TerminalTheme,
 } from './types.js'
+import { TerminalColorScheme } from './types.js'
 
 const paletteLength = 256
 
@@ -201,14 +206,19 @@ function normalizeCursor(
   const blink = next.blink ?? current.blink
   const style = next.style ?? current.style
   if (typeof blink !== 'boolean') throw new TypeError('cursor.blink must be a boolean')
-  if (style === 'bar' || style === 'block' || style === 'outline' || style === 'underline') {
+  if (
+    style === TerminalCursorStyle.bar ||
+    style === TerminalCursorStyle.block ||
+    style === TerminalCursorStyle.outline ||
+    style === TerminalCursorStyle.underline
+  ) {
     return Object.freeze({ blink, style })
   }
   throw new TypeError(`Unknown cursor style: ${String(style)}`)
 }
 
 export function normalizeColorScheme(value: TerminalColorScheme): TerminalColorScheme {
-  if (value === 'dark' || value === 'light') return value
+  if (value === TerminalColorScheme.dark || value === TerminalColorScheme.light) return value
   throw new TypeError(`Unknown color scheme: ${String(value)}`)
 }
 
@@ -236,7 +246,7 @@ export function createAppearance(
   const theme = options.theme ? copyTheme(options.theme) : createDefaultTheme(terminal)
   return freezeAppearance({
     backgroundOpacity: normalizeBackgroundOpacity(options.backgroundOpacity ?? 1),
-    colorScheme: normalizeColorScheme(options.colorScheme ?? 'dark'),
+    colorScheme: normalizeColorScheme(options.colorScheme ?? TerminalColorScheme.dark),
     cursor: normalizeCursor(
       { blink: terminal.defaultCursorBlink, style: terminal.defaultCursorStyle },
       options.cursor,

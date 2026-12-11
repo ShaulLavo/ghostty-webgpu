@@ -4,10 +4,16 @@ import { chromium, type Page } from 'playwright'
 import { displayedInk } from './displayed-ink'
 import { swiftShaderArgs, swiftShaderEnv } from './swiftshader-launch.mjs'
 import { BrowserName, NodePlatform } from '../platform.ts'
+import { RendererBackend, RendererMode } from '../../src/render/shared/types.ts'
 
 const root = process.env.GHOSTTY_PACKAGE_ROOT ?? join(import.meta.dirname, '../..')
 const origin = 'http://127.0.0.1:41799'
-const backends = ['webgpu', 'webgl2', 'canvas2d', 'canvas2d-pixels'] as const
+const backends = [
+  RendererBackend.webgpu,
+  RendererBackend.webgl2,
+  RendererBackend.canvas2d,
+  RendererMode.canvas2dPixels,
+] as const
 const requested = process.argv.slice(2)
 for (const backend of requested) {
   assert(
@@ -74,7 +80,7 @@ try {
   for (const backend of selected) {
     await checkBackend(backend, false)
     await checkBackend(backend, true)
-    if (backend !== 'webgpu' && backend !== 'webgl2') continue
+    if (backend !== RendererBackend.webgpu && backend !== RendererBackend.webgl2) continue
     await checkBackend(backend, false, true)
     await checkBackend(backend, true, true)
   }
@@ -131,19 +137,23 @@ async function checkBackend(
       contentType: path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript',
     })
   })
-  await page.addInitScript((selected) => {
-    if (selected === 'webgpu') return
-    Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined })
-    if (selected === 'webgl2') return
-    const original = HTMLCanvasElement.prototype.getContext
-    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
-      configurable: true,
-      value(this: HTMLCanvasElement, kind: string, options?: object): unknown {
-        if (kind === 'webgl2') return null
-        return Reflect.apply(original, this, [kind, options])
-      },
-    })
-  }, backend)
+  // Runs in the page, so the backend names travel with the argument.
+  await page.addInitScript(
+    ({ selected, webgpu, webgl2 }) => {
+      if (selected === webgpu) return
+      Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined })
+      if (selected === webgl2) return
+      const original = HTMLCanvasElement.prototype.getContext
+      Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+        configurable: true,
+        value(this: HTMLCanvasElement, kind: string, options?: object): unknown {
+          if (kind === 'webgl2') return null
+          return Reflect.apply(original, this, [kind, options])
+        },
+      })
+    },
+    { selected: backend, webgpu: RendererBackend.webgpu, webgl2: RendererBackend.webgl2 },
+  )
   try {
     await page.goto(origin)
     const result: unknown = await page.evaluate(
@@ -151,7 +161,10 @@ async function checkBackend(
     )
     assert(result && typeof result === 'object')
     assert('backend' in result && 'text' in result)
-    assert.equal(result.backend, backend === 'canvas2d-pixels' ? 'canvas2d' : backend)
+    assert.equal(
+      result.backend,
+      backend === RendererMode.canvas2dPixels ? RendererBackend.canvas2d : backend,
+    )
     assert.equal(composeRequests.length, worker ? 0 : 1)
     assert.equal(typeof result.text, 'string')
     assert(String(result.text).includes('built-fallback-ok'))

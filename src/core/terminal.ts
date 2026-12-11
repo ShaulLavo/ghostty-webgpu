@@ -51,7 +51,6 @@ import type {
   TerminalLogicalLine,
   CustomOscObservation,
   TerminalCursor,
-  TerminalCursorStyle,
   TerminalEffects,
   TerminalOptions,
   TerminalPoint,
@@ -60,6 +59,7 @@ import type {
   TerminalSize,
   TerminalWorkingDirectory,
 } from './types.js'
+import { TerminalCursorStyle } from './types.js'
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -241,10 +241,10 @@ function decodeSafeUint64(view: DataView, pointer: number, name: string): number
 }
 
 function nativeCursorStyle(style: TerminalCursorStyle): NativeTerminalCursorStyle {
-  if (style === 'bar') return NativeTerminalCursorStyle.Bar
-  if (style === 'block') return NativeTerminalCursorStyle.Block
-  if (style === 'underline') return NativeTerminalCursorStyle.Underline
-  if (style === 'outline') return NativeTerminalCursorStyle.BlockHollow
+  if (style === TerminalCursorStyle.bar) return NativeTerminalCursorStyle.Bar
+  if (style === TerminalCursorStyle.block) return NativeTerminalCursorStyle.Block
+  if (style === TerminalCursorStyle.underline) return NativeTerminalCursorStyle.Underline
+  if (style === TerminalCursorStyle.outline) return NativeTerminalCursorStyle.BlockHollow
   throw createGhosttyError(
     'ghostty_terminal_set(DEFAULT_CURSOR_STYLE)',
     `Unknown cursor style: ${String(style)}`,
@@ -277,7 +277,7 @@ export class GhosttyTerminal {
   private readonly resources: TerminalResources
   private readonly effects: TerminalEffects
   private defaultCursorBlinkValue = false
-  private defaultCursorStyleValue: TerminalCursorStyle = 'block'
+  private defaultCursorStyleValue: TerminalCursorStyle = TerminalCursorStyle.block
   private readonly renderHoldListeners = new Set<(held: boolean) => void>()
   private renderHoldTimer?: ReturnType<typeof setTimeout>
   private disposed = false
@@ -900,7 +900,7 @@ export class GhosttyTerminal {
     this.ensureActive()
     if (style === undefined) {
       this.setNullOption(TerminalOption.DefaultCursorStyle, 'DEFAULT_CURSOR_STYLE')
-      this.defaultCursorStyleValue = 'block'
+      this.defaultCursorStyleValue = TerminalCursorStyle.block
       return
     }
     const value = nativeCursorStyle(style)

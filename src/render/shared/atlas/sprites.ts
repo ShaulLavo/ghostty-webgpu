@@ -377,6 +377,12 @@ function braille(context: Context, cp: number, width: number, height: number): v
   }
 }
 
+/** Left-facing powerline glyphs, drawn as their right-facing twins mirrored. */
+const POWERLINE_LEFT_HARD_DIVIDER = 0xe0b2
+const POWERLINE_LEFT_SOFT_DIVIDER = 0xe0b3
+const POWERLINE_LEFT_HALF_CIRCLE = 0xe0b6
+const POWERLINE_LEFT_HALF_CIRCLE_THIN = 0xe0b7
+
 function powerline(context: Context, cp: number, width: number, m: Metrics): void {
   const { height, thickness } = m
   if (cp >= 0xe0b8) {
@@ -390,7 +396,11 @@ function powerline(context: Context, cp: number, width: number, m: Metrics): voi
     context.fill()
     return
   }
-  const flipped = cp === 0xe0b2 || cp === 0xe0b3 || cp === 0xe0b6 || cp === 0xe0b7
+  const flipped =
+    cp === POWERLINE_LEFT_HARD_DIVIDER ||
+    cp === POWERLINE_LEFT_SOFT_DIVIDER ||
+    cp === POWERLINE_LEFT_HALF_CIRCLE ||
+    cp === POWERLINE_LEFT_HALF_CIRCLE_THIN
   context.save()
   if (flipped) {
     context.translate(width, 0)

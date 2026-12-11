@@ -1,4 +1,3 @@
-import type { GpuBackend } from './backend-order.js'
 import type { DomTerminalRenderer } from '../dom/renderer.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import type { CanvasTerminalRenderer } from '../canvas/renderer.js'
@@ -15,15 +14,33 @@ import type { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
 import type { RendererGridSize, RendererMetrics, WebGpuTerminalRendererOptions } from './types.js'
 import type { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import { seedBlinkPhase, type BlinkPhase } from './scheduler.js'
+import { RendererBackend } from './types.js'
+import { GpuBackend } from './backend-order.js'
 
 type ReplacementRenderer = CanvasTerminalRenderer | DomTerminalRenderer | WebGpuTerminalRenderer
 
+/** Fallback states that are not a settled replacement backend. */
+const FallbackPhase = {
+  switching: 'switching',
+  failed: 'failed',
+  disposed: 'disposed',
+} as const
+
 type FallbackState =
-  | { kind: 'webgl2'; renderer: WebGlTerminalRenderer }
-  | { kind: 'switching' | 'failed'; renderer: WebGlTerminalRenderer }
-  | { kind: 'canvas2d' | 'dom' | 'webgpu'; renderer: ReplacementRenderer }
+  | { kind: typeof RendererBackend.webgl2; renderer: WebGlTerminalRenderer }
   | {
-      kind: 'disposed'
+      kind: typeof FallbackPhase.switching | typeof FallbackPhase.failed
+      renderer: WebGlTerminalRenderer
+    }
+  | {
+      kind:
+        | typeof RendererBackend.canvas2d
+        | typeof RendererBackend.dom
+        | typeof RendererBackend.webgpu
+      renderer: ReplacementRenderer
+    }
+  | {
+      kind: typeof FallbackPhase.disposed
       renderer: ReplacementRenderer | WebGlTerminalRenderer
     }
 
@@ -42,7 +59,7 @@ export class FallbackTerminalRenderer {
     private readonly remainingBackends: readonly GpuBackend[] = [],
   ) {
     this.options = options
-    this.state = { kind: 'webgl2', renderer }
+    this.state = { kind: RendererBackend.webgl2, renderer }
     signal?.addEventListener('abort', this.handleAbort, { once: true })
   }
 
@@ -82,7 +99,7 @@ export class FallbackTerminalRenderer {
     return fallback
   }
 
-  get backend(): 'canvas2d' | 'dom' | 'webgl2' | 'webgpu' {
+  get backend(): RendererBackend {
     return this.state.renderer.backend
   }
 
@@ -188,19 +205,19 @@ export class FallbackTerminalRenderer {
   }
 
   dispose(): void | Promise<void> {
-    if (this.state.kind === 'disposed') return
+    if (this.state.kind === FallbackPhase.disposed) return
     const renderer = this.state.renderer
-    this.state = { kind: 'disposed', renderer }
+    this.state = { kind: FallbackPhase.disposed, renderer }
     this.signal?.removeEventListener('abort', this.handleAbort)
     return renderer.dispose()
   }
 
   private get activeRenderer(): ReplacementRenderer | WebGlTerminalRenderer | undefined {
     if (
-      this.state.kind === 'webgl2' ||
-      this.state.kind === 'canvas2d' ||
-      this.state.kind === 'dom' ||
-      this.state.kind === 'webgpu'
+      this.state.kind === RendererBackend.webgl2 ||
+      this.state.kind === RendererBackend.canvas2d ||
+      this.state.kind === RendererBackend.dom ||
+      this.state.kind === RendererBackend.webgpu
     )
       return this.state.renderer
     return undefined
@@ -215,13 +232,13 @@ export class FallbackTerminalRenderer {
   }
 
   private switchRenderer(): void {
-    if (this.state.kind !== 'webgl2') return
+    if (this.state.kind !== RendererBackend.webgl2) return
     const renderer = this.state.renderer
-    this.state = { kind: 'switching', renderer }
+    this.state = { kind: FallbackPhase.switching, renderer }
     this.reportDisposal(renderer.dispose())
     void this.createReplacement().catch((cause: unknown) => {
-      if (this.state.kind === 'disposed') return
-      this.state = { kind: 'failed', renderer }
+      if (this.state.kind === FallbackPhase.disposed) return
+      this.state = { kind: FallbackPhase.failed, renderer }
       this.options.onError?.(cause)
     })
   }
@@ -229,11 +246,11 @@ export class FallbackTerminalRenderer {
   private async createReplacement(): Promise<void> {
     this.signal?.throwIfAborted()
     const canvas = this.replaceCanvas()
-    if (this.state.kind === 'disposed') return
+    if (this.state.kind === FallbackPhase.disposed) return
     this.options.canvas = canvas
     const renderer = await this.createReplacementRenderer(canvas)
     if (!renderer) return
-    if (this.state.kind !== 'switching') {
+    if (this.state.kind !== FallbackPhase.switching) {
       await renderer.dispose()
       return
     }
@@ -250,7 +267,7 @@ export class FallbackTerminalRenderer {
     canvas: HTMLCanvasElement | OffscreenCanvas,
   ): Promise<ReplacementRenderer | undefined> {
     for (const backend of this.remainingBackends) {
-      if (backend !== 'webgpu') continue
+      if (backend !== GpuBackend.webgpu) continue
       if (!this.canReplace()) return
       const { WebGpuTerminalRenderer, WebGpuUnavailableError } =
         await import('../webgpu/renderer.js')
@@ -281,7 +298,7 @@ export class FallbackTerminalRenderer {
 
   private canReplace(): boolean {
     this.signal?.throwIfAborted()
-    return this.state.kind === 'switching'
+    return this.state.kind === FallbackPhase.switching
   }
 
   private applySettings(renderer: ReplacementRenderer): void {

@@ -6,6 +6,8 @@ import {
   type TerminalHotkeyRegistration,
 } from './focus.js'
 import type { TerminalClipboard, TerminalCommandId } from './commands.js'
+import { TerminalLifecycle } from '../../dom/types.js'
+import { InputDecision, TerminalInputType } from '../types.js'
 
 export type TerminalHotkeysOptions = TerminalHotkeyOwnership & {
   readonly clipboard?: TerminalClipboard
@@ -37,8 +39,8 @@ export function attachTerminalHotkeys(
   readState()
   let registration: TerminalHotkeyRegistration | undefined
   const connection = terminal.connectInput((input) => {
-    if (input.type !== 'key' || !('event' in input)) return 'pass'
-    return registration?.claim(input.event) ?? 'pass'
+    if (input.type !== TerminalInputType.key || !('event' in input)) return InputDecision.pass
+    return registration?.claim(input.event) ?? InputDecision.pass
   })
   let opened: GhosttyWebGpuTerminalSubscription | undefined
   connection.signal.addEventListener('abort', () => opened?.dispose(), { once: true })
@@ -64,7 +66,7 @@ export function attachTerminalHotkeys(
   try {
     opened = terminal.on('open', attach)
     if (connection.signal.aborted) opened.dispose()
-    if (terminal.element && terminal.lifecycle === 'open') attach(terminal.element)
+    if (terminal.element && terminal.lifecycle === TerminalLifecycle.open) attach(terminal.element)
   } catch (cause) {
     connection.dispose()
     throw cause

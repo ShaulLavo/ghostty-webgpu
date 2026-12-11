@@ -19,3 +19,8 @@ export const BrowserName = {
   firefox: 'firefox',
   webkit: 'webkit',
 } as const
+
+/** Playwright console message types. */
+export const ConsoleMessageType = {
+  error: 'error',
+} as const

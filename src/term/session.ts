@@ -96,7 +96,6 @@ import type {
   TerminalClipboardWrite,
   TerminalClipboardWritePolicy,
   TerminalClipboardWriteResult,
-  TerminalColorScheme,
   TerminalCursorSettings,
   TerminalCursorSnapshot,
   TerminalDataEvent,
@@ -126,6 +125,7 @@ import type {
   TerminalSessionSubscription,
   TerminalTheme,
 } from './types.js'
+import { TerminalColorScheme } from './types.js'
 
 const encoder = new TextEncoder()
 // One native write retains at most 2 MiB of custom OSC payloads before publication.
@@ -286,16 +286,24 @@ export function normalizeTerminalMouseInput(input: TerminalMouseInput): {
   }
 }
 
+const EffectType = {
+  customOSC: 'customOSC',
+  data: 'data',
+  error: 'error',
+  bell: 'bell',
+  title: 'title',
+} as const
+
 type PendingEffect =
-  | { readonly observation: CustomOscObservation; readonly type: 'customOSC' }
-  | { readonly bytes: Uint8Array; readonly type: 'data' }
-  | { readonly cause: unknown; readonly operation: string; readonly type: 'error' }
-  | { readonly type: 'bell' }
-  | { readonly type: 'title' }
+  | { readonly observation: CustomOscObservation; readonly type: typeof EffectType.customOSC }
+  | { readonly bytes: Uint8Array; readonly type: typeof EffectType.data }
+  | { readonly cause: unknown; readonly operation: string; readonly type: typeof EffectType.error }
+  | { readonly type: typeof EffectType.bell }
+  | { readonly type: typeof EffectType.title }
 
 type ReadyEffect =
-  | Exclude<PendingEffect, { readonly type: 'title' }>
-  | { readonly title: string; readonly type: 'title' }
+  | Exclude<PendingEffect, { readonly type: typeof EffectType.title }>
+  | { readonly title: string; readonly type: typeof EffectType.title }
 
 interface EffectState {
   readonly effects: TerminalEffects
@@ -340,7 +348,7 @@ type SessionEmitters = {
 }
 
 function nativeColorScheme(value: TerminalColorScheme): ColorScheme {
-  return value === 'dark' ? ColorScheme.Dark : ColorScheme.Light
+  return value === TerminalColorScheme.dark ? ColorScheme.Dark : ColorScheme.Light
 }
 
 function publicClipboardLocation(value: ClipboardLocation): TerminalClipboardLocation {
@@ -376,7 +384,7 @@ function handleClipboardWrite(state: EffectState, write: ClipboardWrite): Clipbo
   try {
     return nativeClipboardResult(policy(copyClipboardWrite(write)))
   } catch (cause) {
-    state.pending.push({ cause, operation: 'clipboardWrite', type: 'error' })
+    state.pending.push({ cause, operation: 'clipboardWrite', type: EffectType.error })
     return ClipboardWriteResult.IoError
   }
 }
@@ -391,12 +399,12 @@ function createEffectState(
     pending: [] as PendingEffect[],
     vtWriteActive: false,
   }
-  state.effects.bell = () => state.pending.push({ type: 'bell' })
+  state.effects.bell = () => state.pending.push({ type: EffectType.bell })
   state.effects.clipboardWrite = (write) => handleClipboardWrite(state, write)
   state.effects.colorScheme = nativeColorScheme(colorScheme)
-  state.effects.titleChanged = () => state.pending.push({ type: 'title' })
+  state.effects.titleChanged = () => state.pending.push({ type: EffectType.title })
   state.effects.writePty = (bytes) => {
-    state.pending.push({ bytes: Uint8Array.from(bytes), type: 'data' })
+    state.pending.push({ bytes: Uint8Array.from(bytes), type: EffectType.data })
   }
   return state
 }
@@ -594,10 +602,10 @@ function appendLineEnding(data: TerminalInputData): TerminalInputData {
 function coalesceTitleEffects(effects: readonly PendingEffect[]): readonly PendingEffect[] {
   let lastTitle = -1
   for (let index = 0; index < effects.length; index += 1) {
-    if (effects[index]!.type === 'title') lastTitle = index
+    if (effects[index]!.type === EffectType.title) lastTitle = index
   }
   if (lastTitle < 0) return effects
-  return effects.filter((effect, index) => effect.type !== 'title' || index === lastTitle)
+  return effects.filter((effect, index) => effect.type !== EffectType.title || index === lastTitle)
 }
 
 function reportLinkError<TEvent>(
@@ -700,7 +708,9 @@ export class TerminalSession<TEvent = unknown> {
       const lease = await acquireRuntime(options.runtime)
       partial.runtime = lease.runtime
       ownedRuntime = lease.owned
-      const colorScheme = normalizeColorScheme(options.appearance?.colorScheme ?? 'dark')
+      const colorScheme = normalizeColorScheme(
+        options.appearance?.colorScheme ?? TerminalColorScheme.dark,
+      )
       const effectState = createEffectState(colorScheme, options.clipboardWrite)
       const terminal = lease.runtime.createTerminal(
         nativeTerminalOptions(options, effectState.effects),
@@ -937,7 +947,7 @@ export class TerminalSession<TEvent = unknown> {
     const unsubscribe = this.terminal.subscribeCustomOsc(
       number,
       generation,
-      (observation) => this.effectState.pending.push({ observation, type: 'customOSC' }),
+      (observation) => this.effectState.pending.push({ observation, type: EffectType.customOSC }),
       () => this.reserveCustomOscObservation(),
     )
     this.customOscGeneration = generation
@@ -1415,7 +1425,7 @@ export class TerminalSession<TEvent = unknown> {
         limit: customOscObservationLimit,
       }),
       operation: 'customOSC.capture',
-      type: 'error',
+      type: EffectType.error,
     })
   }
 
@@ -1465,7 +1475,7 @@ export class TerminalSession<TEvent = unknown> {
         { limit: pendingClearLimitBytes },
       ),
       operation: 'terminal.clear',
-      type: 'error',
+      type: EffectType.error,
     })
   }
 
@@ -1673,16 +1683,16 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private materializeEffect(effect: PendingEffect): ReadyEffect {
-    if (effect.type !== 'title') return effect
+    if (effect.type !== EffectType.title) return effect
     try {
-      return { title: this.terminal.title.slice(), type: 'title' }
+      return { title: this.terminal.title.slice(), type: EffectType.title }
     } catch (cause) {
-      return { cause, operation: 'title.read', type: 'error' }
+      return { cause, operation: 'title.read', type: EffectType.error }
     }
   }
 
   private flushEffect(effect: ReadyEffect): void {
-    if (effect.type === 'customOSC') {
+    if (effect.type === EffectType.customOSC) {
       if (this.disposed || this.disposalRequested) return
       if (
         this.customOscSubscriptions.get(effect.observation.number) !== effect.observation.generation
@@ -1691,15 +1701,15 @@ export class TerminalSession<TEvent = unknown> {
       this.emitters.customOSC.emit(effect.observation)
       return
     }
-    if (effect.type === 'data') {
+    if (effect.type === EffectType.data) {
       this.emitters.data.emit({ bytes: effect.bytes, origin: 'reply' })
       return
     }
-    if (effect.type === 'bell') {
+    if (effect.type === EffectType.bell) {
       this.emitters.bell.emit()
       return
     }
-    if (effect.type === 'error') {
+    if (effect.type === EffectType.error) {
       this.emitters.error.emit({ cause: effect.cause, operation: effect.operation })
       return
     }

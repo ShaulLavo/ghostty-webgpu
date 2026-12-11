@@ -1,25 +1,25 @@
 import type { TerminalApi } from 'ghostty-webgpu'
-import { ShaderAddonError } from './types.js'
+import { ShaderAddonError, TerminalBackend } from './types.js'
 
 const observeCanvasImage = Symbol.for('ghostty-webgpu.observeCanvasImage')
 const observeStartupBackend = Symbol.for('ghostty-webgpu.resolveStartupBackend')
 
-type TerminalBackend = TerminalApi['diagnostics']['rendererBackend']
+type RendererBackendName = TerminalApi['diagnostics']['rendererBackend']
 
-function isTerminalBackend(value: unknown): value is TerminalBackend {
+function isTerminalBackend(value: unknown): value is RendererBackendName {
   return (
     value === undefined ||
-    value === 'canvas2d' ||
-    value === 'dom' ||
-    value === 'webgl2' ||
-    value === 'webgpu'
+    value === TerminalBackend.canvas2d ||
+    value === TerminalBackend.dom ||
+    value === TerminalBackend.webgl2 ||
+    value === TerminalBackend.webgpu
   )
 }
 
 export async function resolveStartupBackend(
   terminal: object,
-  fallback: TerminalBackend,
-): Promise<TerminalBackend> {
+  fallback: RendererBackendName,
+): Promise<RendererBackendName> {
   const binding: unknown = Reflect.get(terminal, observeStartupBackend)
   if (typeof binding !== 'function') return fallback
   const result: unknown = await binding.call(terminal)

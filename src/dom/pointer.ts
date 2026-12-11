@@ -61,7 +61,13 @@ export interface TerminalPointerControllerOptions {
   readonly signal?: AbortSignal
 }
 
-export type TerminalPointerOwner = 'mouse' | 'none' | 'selection'
+/** Which gesture owns the active pointer sequence. */
+export const TerminalPointerOwner = {
+  mouse: 'mouse',
+  none: 'none',
+  selection: 'selection',
+} as const
+export type TerminalPointerOwner = (typeof TerminalPointerOwner)[keyof typeof TerminalPointerOwner]
 
 export interface TerminalPointerController {
   readonly owner: TerminalPointerOwner
@@ -73,7 +79,12 @@ export interface TerminalPointerController {
   dispose(): void
 }
 
-type WheelOwner = 'mouse' | 'viewport'
+/** Where wheel input goes: mouse reporting or viewport scrolling. */
+const WheelOwner = {
+  mouse: TerminalPointerOwner.mouse,
+  viewport: 'viewport',
+} as const
+type WheelOwner = (typeof WheelOwner)[keyof typeof WheelOwner]
 
 const buttonByDomButton: readonly TerminalMouseButton[] = [
   'left',
@@ -259,7 +270,7 @@ class PointerRoutingController implements TerminalPointerController {
   private lastProjection: TerminalPointerProjection | undefined
   private readonly onError?: (cause: unknown, operation: string) => void
   private readonly onOwnerChange?: (owner: TerminalPointerOwner) => void
-  private ownerValue: TerminalPointerOwner = 'none'
+  private ownerValue: TerminalPointerOwner = TerminalPointerOwner.none
   private readonly pressedButtons = new Set<TerminalMouseButton>()
   private readonly selection: TerminalSelectionController
   private readonly session: TerminalPointerSession
@@ -307,10 +318,10 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   cancelSelection(): void {
-    if (this.disposed || this.ownerValue !== 'selection') return
+    if (this.disposed || this.ownerValue !== TerminalPointerOwner.selection) return
     const pointerId = this.activePointerId
     this.activePointerId = undefined
-    this.setOwner('none')
+    this.setOwner(TerminalPointerOwner.none)
     try {
       this.selection.cancel()
     } catch (cause) {
@@ -374,12 +385,12 @@ class PointerRoutingController implements TerminalPointerController {
     }
     const projection = this.projectionFor(event)
     if (!projection || !this.canUsePointer(event.pointerId)) return
-    if (this.ownerValue === 'mouse') {
+    if (this.ownerValue === TerminalPointerOwner.mouse) {
       this.moveMouseOwner(event, projection)
       event.preventDefault()
       return
     }
-    if (this.ownerValue === 'selection') {
+    if (this.ownerValue === TerminalPointerOwner.selection) {
       this.moveSelectionOwner(event, projection)
       event.preventDefault()
       return
@@ -400,8 +411,8 @@ class PointerRoutingController implements TerminalPointerController {
       this.cancel()
       return
     }
-    if (this.ownerValue === 'mouse') this.releaseMouseButton(event, projection)
-    if (this.ownerValue === 'selection') this.releaseSelection(projection)
+    if (this.ownerValue === TerminalPointerOwner.mouse) this.releaseMouseButton(event, projection)
+    if (this.ownerValue === TerminalPointerOwner.selection) this.releaseSelection(projection)
     event.preventDefault()
   }
 
@@ -410,7 +421,7 @@ class PointerRoutingController implements TerminalPointerController {
     const layout = this.getLayout()
     if (!layout) return
     const projection = projectPointerPosition(event, layout)
-    const owner: WheelOwner = this.routesToMouse(event) ? 'mouse' : 'viewport'
+    const owner: WheelOwner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
     this.alignActiveOwnerForWheel(owner)
     this.prepareWheelOwner(owner, layout, event.deltaY === 0)
     const total = this.wheelResidualValue + wheelLineDelta(event, layout)
@@ -451,7 +462,7 @@ class PointerRoutingController implements TerminalPointerController {
       this.lastModifiers = terminalModifiers(event)
       return projection
     }
-    if (this.ownerValue !== 'none') this.cancel()
+    if (this.ownerValue !== TerminalPointerOwner.none) this.cancel()
     return undefined
   }
 
@@ -468,8 +479,8 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private beginMousePress(event: PointerEvent, projection: TerminalPointerProjection): void {
-    if (this.ownerValue === 'selection') this.endSelectionForOwnerChange()
-    this.setOwner('mouse')
+    if (this.ownerValue === TerminalPointerOwner.selection) this.endSelectionForOwnerChange()
+    this.setOwner(TerminalPointerOwner.mouse)
     this.activePointerId = event.pointerId
     const button = terminalButton(event.button)
     this.pressedButtons.add(button)
@@ -478,10 +489,10 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private beginSelection(event: PointerEvent, projection: TerminalPointerProjection): void {
-    if (this.ownerValue === 'mouse') {
+    if (this.ownerValue === TerminalPointerOwner.mouse) {
       this.endMouseForOwnerChange(projection, terminalModifiers(event))
     }
-    this.setOwner('selection')
+    this.setOwner(TerminalPointerOwner.selection)
     this.activePointerId = event.pointerId
     this.capture(event.pointerId)
     this.selection.press(projection.selection)
@@ -520,13 +531,13 @@ class PointerRoutingController implements TerminalPointerController {
       this.finishPointer(event.pointerId)
       return
     }
-    this.setOwner('selection')
+    this.setOwner(TerminalPointerOwner.selection)
     this.selection.press(projection.selection)
   }
 
   private changeSelectionToMouse(event: PointerEvent, projection: TerminalPointerProjection): void {
     this.endSelectionForOwnerChange()
-    this.setOwner('mouse')
+    this.setOwner(TerminalPointerOwner.mouse)
     this.pressedButtons.add('left')
     this.emitMouse('press', 'left', projection, terminalModifiers(event))
   }
@@ -537,13 +548,13 @@ class PointerRoutingController implements TerminalPointerController {
   ): void {
     this.synthesizeMouseReleases(projection, modifiers)
     this.observe(this.session.resetMouseTracking(), 'pointer.mouseReset')
-    this.setOwner('none')
+    this.setOwner(TerminalPointerOwner.none)
   }
 
   private endSelectionForOwnerChange(): void {
     this.selection.cancel()
     this.observe(this.session.resetMouseTracking(), 'pointer.mouseReset')
-    this.setOwner('none')
+    this.setOwner(TerminalPointerOwner.none)
   }
 
   private releaseMissingMouseButtons(
@@ -612,7 +623,7 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = this.lastProjection
     const modifiers = this.lastModifiers
     this.activePointerId = undefined
-    this.setOwner('none')
+    this.setOwner(TerminalPointerOwner.none)
     this.resetWheelState()
     try {
       this.synthesizeMouseReleases(projection, modifiers)
@@ -693,8 +704,10 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private alignActiveOwnerForWheel(owner: WheelOwner): void {
-    if (owner === 'mouse' && this.ownerValue === 'selection') this.cancel()
-    if (owner === 'viewport' && this.ownerValue === 'mouse') this.cancel()
+    if (owner === WheelOwner.mouse && this.ownerValue === TerminalPointerOwner.selection)
+      this.cancel()
+    if (owner === WheelOwner.viewport && this.ownerValue === TerminalPointerOwner.mouse)
+      this.cancel()
   }
 
   private routeWheelLines(
@@ -704,7 +717,7 @@ class PointerRoutingController implements TerminalPointerController {
     modifiers: TerminalModifiers | undefined,
     horizontal: boolean,
   ): void {
-    if (owner === 'viewport') {
+    if (owner === WheelOwner.viewport) {
       this.observe(this.session.scrollWheel(lines, horizontal), 'pointer.scroll')
       return
     }
@@ -722,7 +735,7 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private finishPointer(pointerId: number | undefined): void {
-    this.setOwner('none')
+    this.setOwner(TerminalPointerOwner.none)
     this.activePointerId = undefined
     this.releaseCapture(pointerId)
   }

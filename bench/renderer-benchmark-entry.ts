@@ -15,6 +15,7 @@ import type {
   BenchmarkResult,
 } from './renderer-benchmark-types.js'
 import { TerminalLibrary } from './terminal-library.js'
+import { RendererBackend, RendererMode } from '../src/render/shared/types.js'
 
 const parameters = new URL(location.href).searchParams
 const columns = Number(parameters.get('columns') ?? 200)
@@ -22,7 +23,7 @@ const rows = Number(parameters.get('rows') ?? 50)
 const terminalCount = Number(parameters.get('count') ?? 1)
 const gpuRenderers: WebGpuTerminalRenderer[] = []
 const backend = parseBenchmarkBackend(
-  new URL(location.href).searchParams.get('backend') ?? 'webgpu',
+  new URL(location.href).searchParams.get('backend') ?? RendererBackend.webgpu,
 )
 const terminalVisibility = new URL(location.href).searchParams.get('terminals') === '16'
 const mount = document.querySelector('main')
@@ -188,7 +189,7 @@ async function createNativeDriver(): Promise<Driver> {
   adapterInfo = created.adapter
   rendererPath = created.path
   const renderer = created.renderer
-  if (renderer.backend === 'webgpu') gpuRenderers.push(renderer)
+  if (renderer.backend === RendererBackend.webgpu) gpuRenderers.push(renderer)
   renderer.setCursorBlinkEnabled(false)
   renderer.setFocused(false)
   return {
@@ -360,7 +361,7 @@ async function createDriver(): Promise<Driver> {
 const driver = await createDriver()
 
 function assertSelectedRendererPath(): void {
-  if (backend === 'canvas2d-pixels' && rendererPath !== 'pixels')
+  if (backend === RendererMode.canvas2dPixels && rendererPath !== 'pixels')
     throw new Error('Canvas pixel benchmark arm selected a different paint mode')
 }
 

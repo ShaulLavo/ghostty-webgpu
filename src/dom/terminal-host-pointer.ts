@@ -6,10 +6,11 @@ import { owningWindow, type TerminalElements } from './elements.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import { createDomLinkController, type DomLinkController } from './links.js'
 import {
-  createTerminalPointerController,
-  projectPointerPosition,
   type CommittedPointerLayout,
   type TerminalPointerController,
+  TerminalPointerOwner,
+  createTerminalPointerController,
+  projectPointerPosition,
 } from './pointer.js'
 import {
   createTerminalSelectionController,
@@ -62,7 +63,7 @@ export class TerminalHostPointer {
   ) {}
 
   get owner() {
-    return this.pointer?.owner ?? 'none'
+    return this.pointer?.owner ?? TerminalPointerOwner.none
   }
 
   get pressedButtonCount(): number {
@@ -82,7 +83,7 @@ export class TerminalHostPointer {
   }
 
   get canAdoptCanvas(): boolean {
-    return this.owner === 'none' && !this.links?.hasActivePointerActivation
+    return this.owner === TerminalPointerOwner.none && !this.links?.hasActivePointerActivation
   }
 
   attach(elements: TerminalElements, bidiMapper: RowBidiMapper | undefined): void {
@@ -140,7 +141,7 @@ export class TerminalHostPointer {
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
         onOwnerChange: (owner) => {
-          if (owner === 'none') this.source.wakeHandoff()
+          if (owner === TerminalPointerOwner.none) this.source.wakeHandoff()
         },
         selection,
         session: this.source.execution.pointer,

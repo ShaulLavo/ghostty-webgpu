@@ -199,7 +199,13 @@ export interface TerminalColors {
   palette: readonly RgbColor[]
 }
 
-export type TerminalCursorStyle = 'bar' | 'block' | 'outline' | 'underline'
+export const TerminalCursorStyle = {
+  bar: 'bar',
+  block: 'block',
+  outline: 'outline',
+  underline: 'underline',
+} as const
+export type TerminalCursorStyle = (typeof TerminalCursorStyle)[keyof typeof TerminalCursorStyle]
 
 export type TerminalPointTag = 'active' | 'history' | 'screen' | 'viewport'
 
@@ -209,8 +215,13 @@ export interface TerminalPoint {
   y: number
 }
 
+/** Text formats a selection can be copied as. */
+export const TerminalSelectionFormat = { html: 'html', plain: 'plain', vt: 'vt' } as const
+export type TerminalSelectionFormat =
+  (typeof TerminalSelectionFormat)[keyof typeof TerminalSelectionFormat]
+
 export interface TerminalSelectionFormatOptions {
-  format?: 'html' | 'plain' | 'vt'
+  format?: TerminalSelectionFormat
   trim?: boolean
   unwrap?: boolean
 }

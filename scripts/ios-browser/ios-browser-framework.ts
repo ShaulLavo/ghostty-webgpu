@@ -22,6 +22,17 @@ export const FrameworkTraceKind = {
   tester: 'tester',
 } as const
 
+/** Vitest task result states, which the framework forwards in its task updates. */
+export const VitestTaskState = {
+  run: 'run',
+  pass: 'pass',
+  fail: 'fail',
+  skip: 'skip',
+  todo: 'todo',
+  only: 'only',
+  queued: 'queued',
+} as const
+
 /** Host exit codes; see docs/ios-framework-runner.md. */
 export const HostExit = {
   testFailure: 1,

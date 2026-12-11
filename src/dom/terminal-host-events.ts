@@ -9,6 +9,7 @@ import type {
   GhosttyWebGpuTerminalListener,
   GhosttyWebGpuTerminalSubscription,
 } from './types.js'
+import { TerminalLifecycle } from './types.js'
 
 type HostEmitters = {
   -readonly [TType in GhosttyWebGpuTerminalEventType]: EventEmitter<
@@ -97,7 +98,7 @@ export class TerminalHostEvents {
   }
 
   reportError(cause: unknown, operation: string): void {
-    if (this.source.lifecycle() === 'disposed') return
+    if (this.source.lifecycle() === TerminalLifecycle.disposed) return
     this.emit('error', { cause, operation })
   }
 
@@ -134,16 +135,16 @@ export class TerminalHostEvents {
   }
 
   private emitText(text: TerminalSubmittedText): void {
-    if (this.source.lifecycle() === 'opening') {
+    if (this.source.lifecycle() === TerminalLifecycle.opening) {
       this.pendingEvents.push(() => this.emitText(text))
       return
     }
-    if (this.source.lifecycle() !== 'open') return
+    if (this.source.lifecycle() !== TerminalLifecycle.open) return
     this.pendingText.push(text)
     if (this.deliveringText) return
     this.deliveringText = true
     try {
-      while (this.pendingText.length > 0 && this.source.lifecycle() === 'open') {
+      while (this.pendingText.length > 0 && this.source.lifecycle() === TerminalLifecycle.open) {
         this.textSubscribers.emit(this.pendingText.shift()!)
       }
     } finally {
@@ -157,7 +158,7 @@ export class TerminalHostEvents {
     event: GhosttyWebGpuTerminalEventMap[TType],
   ): void {
     const emitter = this.emitters[type]
-    if (this.source.lifecycle() === 'open') {
+    if (this.source.lifecycle() === TerminalLifecycle.open) {
       if (type === 'appearance') {
         this.pendingAppearance = undefined
         this.pendingAppearanceToken += 1
@@ -167,10 +168,11 @@ export class TerminalHostEvents {
         this.pendingResizeToken += 1
       }
       emitter.emit(event)
-      if (this.source.lifecycle() === 'open') this.extensionDispatch.events[type]?.(event)
+      if (this.source.lifecycle() === TerminalLifecycle.open)
+        this.extensionDispatch.events[type]?.(event)
       return
     }
-    if (this.source.lifecycle() !== 'opening') return
+    if (this.source.lifecycle() !== TerminalLifecycle.opening) return
     if (type === 'appearance') {
       this.pendingAppearance = event as GhosttyWebGpuTerminalEventMap['appearance']
       const token = ++this.pendingAppearanceToken
@@ -207,7 +209,7 @@ export class TerminalHostEvents {
   flushPending(): void {
     const events = this.pendingEvents.splice(0)
     for (const emit of events) {
-      if (this.source.lifecycle() !== 'open') return
+      if (this.source.lifecycle() !== TerminalLifecycle.open) return
       emit()
     }
   }

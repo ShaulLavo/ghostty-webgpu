@@ -4,6 +4,7 @@ import type { GhosttyTerminal } from '../src/core/terminal.js'
 import type { WebGlTerminalRenderer } from '../src/render/webgl/renderer.js'
 import type { RowTerminalRenderer } from '../src/render/shared/row-renderer.js'
 import type { WebGpuTerminalRenderer } from '../src/render/webgpu/renderer.js'
+import { RendererBackend } from '../src/render/shared/types.js'
 
 type Category = 'parse' | 'snapshot' | 'damage' | 'instances' | 'upload' | 'commands' | 'js'
 interface Span {
@@ -194,7 +195,7 @@ export class ComparisonTracing {
     this.gpuOwners.set(renderer, { renderer, terminal })
     this.ownership.push({
       terminal,
-      backend: 'webgpu',
+      backend: RendererBackend.webgpu,
       scheduler: this.identity(field(renderer, 'scheduler')),
       device: this.identity(device),
       queue: this.identity(field(device, 'queue')),
@@ -314,7 +315,7 @@ export class ComparisonTracing {
       scheduler: this.identity(field(renderer, 'scheduler')),
     })
     this.wrap(renderer, 'notifyWrite', terminal, 'js')
-    if (backend === 'webgl2') {
+    if (backend === RendererBackend.webgl2) {
       this.traceGpuFrames(terminal, renderer)
       const pass = field(field(renderer, 'state'), 'pass')
       this.wrap(renderer, 'rowsToRebuild', terminal, 'damage')
@@ -332,7 +333,7 @@ export class ComparisonTracing {
     this.wrap(renderer, 'drawFrame', terminal, 'js', () => this.count(terminal, 'frames'))
     this.wrap(renderer, 'rowsToPaint', terminal, 'damage')
     const surface = field(renderer, 'surface')
-    if (backend === 'canvas2d') {
+    if (backend === RendererBackend.canvas2d) {
       this.wrap(surface, 'paint', terminal, 'commands', () => this.count(terminal, 'rowsPainted'))
       return
     }
