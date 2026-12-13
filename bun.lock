@@ -71,7 +71,7 @@
     },
     "packages/line-editor": {
       "name": "@ghostty-webgpu/line-editor",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "devDependencies": {
         "typescript": "7.0.2",
         "vitest": "5.0.2",
