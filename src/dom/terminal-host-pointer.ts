@@ -33,6 +33,7 @@ interface PointerSource {
   elements(): TerminalElements | undefined
   layoutCommitted(): boolean
   onError(cause: unknown, operation: string): void
+  onTouchScroll(): void
   wakeHandoff(): void
 }
 
@@ -140,6 +141,12 @@ export class TerminalHostPointer {
         canvas: elements.canvas,
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
+        onTouchScroll: this.source.onTouchScroll,
+        onTouchTap: () => {
+          const pending = this.links?.pendingTouchLink
+          elements.textarea.focus({ preventScroll: true })
+          return pending
+        },
         onOwnerChange: (owner) => {
           if (owner === TerminalPointerOwner.none) this.source.wakeHandoff()
         },
@@ -162,6 +169,7 @@ export class TerminalHostPointer {
         this.source.execution.linkProjection ? this.source.execution.textFrame() : undefined,
       getProjection: () => this.source.execution.linkProjection,
       activationModifier: this.linkActivationModifier,
+      isTouchTap: (event) => this.pointer?.isTouchTap(event) === true,
       canvas: elements.canvas,
       getLayout: () => this.committedPointerLayout(),
       onActivationChange: (active) => {

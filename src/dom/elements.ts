@@ -1,3 +1,5 @@
+import { terminalTouchAction } from './touch.js'
+
 export interface TerminalElementPadding {
   readonly bottom: number
   readonly left: number
@@ -87,6 +89,8 @@ function applyRootStyles(root: HTMLDivElement): void {
 function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {
   canvas.style.boxSizing = 'content-box'
   canvas.style.display = 'block'
+  // Keep pinch zoom native while the terminal handles pans and held selection drags.
+  canvas.style.touchAction = terminalTouchAction
   canvas.style.paddingBottom = `${padding.bottom}px`
   canvas.style.paddingLeft = `${padding.left}px`
   canvas.style.paddingRight = `${padding.right}px`
@@ -106,6 +110,8 @@ function applyTextareaStyles(textarea: HTMLTextAreaElement): void {
   textarea.style.border = '0'
   textarea.style.caretColor = 'transparent'
   textarea.style.color = 'transparent'
+  // Smaller editable text triggers focus zoom in iOS Safari. The grid positions the IME.
+  textarea.style.fontSize = '16px'
   textarea.style.height = '1px'
   textarea.style.left = '0'
   textarea.style.margin = '0'

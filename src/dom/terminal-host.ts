@@ -30,6 +30,7 @@ import {
 } from '../render/shared/displayed-frame.js'
 import { TerminalInputRouter } from './terminal-host-input-router.js'
 import { TerminalHostInput } from './terminal-host-input.js'
+import { isTouch } from './touch.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
 import { observeTerminalVisibility } from './terminal-visibility.js'
@@ -268,6 +269,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
+        onTouchScroll: () => this.scrollbar?.notifyActivity(),
         wakeHandoff: () => this.wakeStartupHandoff(),
       },
       options.linkActivationModifier,
@@ -1521,7 +1523,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) return
-    if (this.scrollbar?.consumePointerDown(event)) return
+    if (this.scrollbar?.consumePointerDown(event) || isTouch(event)) return
     const elements = this.elementsValue
     if (!elements || event.target !== elements.canvas) return
     elements.textarea.focus({ preventScroll: true })
