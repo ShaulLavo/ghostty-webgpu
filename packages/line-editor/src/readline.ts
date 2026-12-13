@@ -16,6 +16,7 @@ import {
   type SessionEvent,
   type SessionOptions,
 } from './session.js'
+import { createLineEditorError } from './structured-errors.js'
 
 const ansiEscape = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\))/g
 const textDecoder = new TextDecoder()
@@ -203,6 +204,7 @@ export class ReadlineRenderer {
   private rendered: RenderedLine | undefined
   private prompt: Prompt | undefined
   private disposed = false
+  private releaseRead: (() => void) | undefined
 
   constructor(
     private readonly terminal: ReadlineTerminal,
@@ -210,9 +212,30 @@ export class ReadlineRenderer {
     private readonly onError: ReadlineOptions['onError'],
   ) {}
 
+  async read(options: ReadOptions): Promise<ReadResult> {
+    // The session stops taking input before the terminal has finished with its prompt.
+    if (this.releaseRead && !this.disposed)
+      throw createLineEditorError('READ_PENDING', { state: 'reading' })
+    const pending = this.session.read(options)
+    if (!this.session.active) return pending
+
+    const disposed = new Promise<void>((resolve) => {
+      this.releaseRead = resolve
+    })
+    let result: ReadResult = { kind: ReadResultKind.interrupt }
+    try {
+      result = await pending
+      return result
+    } finally {
+      await Promise.race([this.finish(result), disposed])
+      this.releaseRead = undefined
+    }
+  }
+
   handle(event: SessionEvent): void {
     if (this.disposed) return
     if (event.kind === SessionEventKind.change) {
+      this.prompt ??= this.session.prompt
       this.enqueue(() => this.render())
       return
     }
@@ -229,30 +252,31 @@ export class ReadlineRenderer {
     }
   }
 
-  finish(result: ReadResult): void {
-    if (this.disposed) return
+  finish(result: ReadResult): Promise<void> {
+    if (this.disposed) return Promise.resolve()
     this.enqueue(async () => {
+      let text = this.clearPrefix()
       if (result.kind === ReadResultKind.submit && this.prompt) {
         const display = displayText(this.prompt, result.text, result.text.length)
-        await this.write(`${this.clearPrefix()}${display.content}\r\n`)
-      } else if (result.kind === ReadResultKind.end) {
-        await this.write(`${this.clearPrefix()}\r\n`)
-      } else {
-        await this.write(this.clearPrefix())
+        text += `${display.content}\r\n`
       }
-      if (this.disposed) return
+      if (result.kind === ReadResultKind.end) text += '\r\n'
       this.rendered = undefined
       this.prompt = undefined
+      if (text) await this.write(text)
     })
+    return this.queue
   }
 
   print(text: string): void {
     if (this.disposed) return
-    this.enqueue(() => this.printNow(text))
+    const redraw = this.session.active
+    this.enqueue(() => this.printNow(text, redraw))
   }
 
   dispose(): void {
     this.disposed = true
+    this.releaseRead?.()
     this.rendered = undefined
     this.prompt = undefined
   }
@@ -266,9 +290,8 @@ export class ReadlineRenderer {
   }
 
   private async render(): Promise<void> {
-    const prompt = this.session.prompt
-    if (!prompt) return
-    this.prompt = prompt
+    const prompt = this.prompt
+    if (!prompt || !this.session.active) return
     const snapshot = this.session.model.snapshot
     const display = displayText(prompt, snapshot.text, snapshot.cursor)
     const lines = display.visible.split('\n')
@@ -297,11 +320,11 @@ export class ReadlineRenderer {
     await this.render()
   }
 
-  private async printNow(text: string): Promise<void> {
+  private async printNow(text: string, redraw = true): Promise<void> {
     await this.write(`${this.clearPrefix()}${normalizedPrint(text)}`)
     if (this.disposed) return
     this.rendered = undefined
-    await this.render()
+    if (redraw) await this.render()
   }
 
   private clearPrefix(): string {
@@ -321,11 +344,10 @@ export function readline(options: ReadlineOptions = {}): Extension<ReadlineApi> 
   return {
     name: 'readline',
     setup(scope) {
-      let renderer: ReadlineRenderer | undefined
-      const session = new ReadSession(options, (event) => renderer?.handle(event))
-      renderer = new ReadlineRenderer(scope.terminal, session, options.onError)
+      const session = new ReadSession(options, (event) => renderer.handle(event))
+      const renderer = new ReadlineRenderer(scope.terminal, session, options.onError)
       scope.own(() => {
-        renderer?.dispose()
+        renderer.dispose()
         session.dispose()
       })
 
@@ -337,17 +359,10 @@ export function readline(options: ReadlineOptions = {}): Extension<ReadlineApi> 
           return session.model.history
         },
         read(readOptions) {
-          const pending = session.read(readOptions)
-          void pending.then(
-            (result) => renderer?.finish(result),
-            () => {
-              if (!session.active) renderer?.finish({ kind: ReadResultKind.interrupt })
-            },
-          )
-          return pending
+          return renderer.read(readOptions)
         },
         print(text) {
-          renderer?.print(text)
+          renderer.print(text)
         },
       }
 
