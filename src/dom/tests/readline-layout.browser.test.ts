@@ -82,10 +82,12 @@ it('renders and submits logical LF and prints above an active multiline edit thr
 
   const beforeSubmit = terminal.geometry().revision
   terminal.key({ action: 'press', code: 'Enter', text: '\r', composing: false })
-  await expect(pending).resolves.toEqual({ kind: 'submit', text: 'ab\ncd' })
+  const result = await pending
+  terminal.write('done')
+  expect(result).toEqual({ kind: 'submit', text: 'ab\ncd' })
   await settled(terminal, beforeSubmit)
-  expectRows(terminal, ['KEEP', 'output', '$ ab', '> cd', ''])
-  expect(terminal.geometry().cursor).toMatchObject({ x: 0, y: 4, pendingWrap: false })
+  expectRows(terminal, ['KEEP', 'output', '$ ab', '> cd', 'done'])
+  expect(terminal.geometry().cursor).toMatchObject({ x: 4, y: 4, pendingWrap: false })
   expect(handle.api.active).toBe(false)
   expect(errors).toEqual([])
 })

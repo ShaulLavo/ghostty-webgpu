@@ -1,45 +1,8 @@
-import type {
-  TerminalGeometry,
-  TerminalMutationResult,
-  TerminalTextMeasurement,
-} from 'ghostty-webgpu'
+import type { TerminalMutationResult, TerminalTextMeasurement } from 'ghostty-webgpu'
 import { expect, test, vi } from 'vitest'
 import { ReadSession } from '../session.js'
-import { ReadlineRenderer, type ReadlineTerminal } from '../readline.js'
-
-const geometry: TerminalGeometry = {
-  revision: 1,
-  columns: 80,
-  rows: 24,
-  cellWidth: 8,
-  cellHeight: 16,
-  cursor: { pendingWrap: false, visible: true, x: 0, y: 0 },
-  scrollbar: { length: 24, offset: 0, total: 24 },
-  graphemeClustering: true,
-  autowrap: true,
-}
-
-function measureTexts(texts: readonly string[]): TerminalTextMeasurement {
-  return {
-    geometry,
-    texts: texts.map((text) => ({
-      cells: text.length,
-      units: Array.from(text, (_, index) => ({ start: index, end: index + 1, cells: 1 })),
-    })),
-  }
-}
-
-function fakeTerminal(writes: string[]): ReadlineTerminal {
-  const write = (data: string | Uint8Array): TerminalMutationResult => {
-    writes.push(typeof data === 'string' ? data : new TextDecoder().decode(data))
-    return { revision: writes.length }
-  }
-  return { geometry: () => geometry, measureTexts, write } satisfies ReadlineTerminal
-}
-
-async function settle(): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 0))
-}
+import { ReadlineRenderer } from '../readline.js'
+import { deferred, fakeTerminal, measureTexts, settle } from './terminal.js'
 
 function fixture() {
   const writes: string[] = []
@@ -57,16 +20,6 @@ function fixture() {
   return { writes, write, measure, onError, session, renderer, dispose }
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (cause: unknown) => void
-  const promise = new Promise<T>((done, fail) => {
-    resolve = done
-    reject = fail
-  })
-  return { promise, resolve, reject }
-}
-
 test('renders a read and leaves the submitted line above the next cursor', async () => {
   const { writes, session, renderer, dispose } = fixture()
   try {
@@ -77,9 +30,8 @@ test('renders a read and leaves the submitted line above the next cursor', async
     await settle()
     await session.dispatch({ kind: 'submit' })
     const result = await pending
-    renderer.finish(result)
+    await renderer.finish(result)
     expect(result).toEqual({ kind: 'submit', text: 'echo hi' })
-    await settle()
 
     expect(writes.join('')).toContain('$ echo hi\r\n')
   } finally {
@@ -126,9 +78,9 @@ test('drops queued prints and finishes when disposed before execution', async ()
   const { write, renderer, dispose } = fixture()
   try {
     renderer.print('abandoned queued output')
-    renderer.finish({ kind: 'end' })
+    const finished = renderer.finish({ kind: 'end' })
     dispose()
-    await settle()
+    await finished
 
     expect(write).not.toHaveBeenCalled()
   } finally {
@@ -231,11 +183,11 @@ test.each(['resolve', 'reject'])(
       renderer.print('issued output')
       await entered.promise
       renderer.print('abandoned later output')
-      renderer.finish({ kind: 'end' })
+      const finished = renderer.finish({ kind: 'end' })
       renderer.dispose()
       if (outcome === 'resolve') mutation.resolve({ revision: 2 })
       if (outcome === 'reject') mutation.reject(cause)
-      await settle()
+      await finished
 
       expect(write).toHaveBeenCalledExactlyOnceWith('\r\u001b[Jissued output\r\n')
       expect(measure).not.toHaveBeenCalled()
@@ -261,11 +213,11 @@ test('keeps queued prints and finish in FIFO order while the renderer is active'
   try {
     renderer.print('first')
     renderer.print('second')
-    renderer.finish({ kind: 'end' })
+    const finished = renderer.finish({ kind: 'end' })
     await entered.promise
     expect(write.mock.calls).toEqual([['first\r\n']])
     mutation.resolve({ revision: 1 })
-    await settle()
+    await finished
 
     expect(write.mock.calls).toEqual([['first\r\n'], ['second\r\n'], ['\r\n']])
     expect(onError).not.toHaveBeenCalled()
@@ -287,8 +239,7 @@ test('emits CRLF for model newlines in live and submitted content', async () => 
     expect(session.model.snapshot.text).toBe('ab\ncd')
     await session.dispatch({ kind: 'submit' })
     const result = await pending
-    renderer.finish(result)
-    await settle()
+    await renderer.finish(result)
     expect(result).toEqual({ kind: 'submit', text: 'ab\ncd' })
     expect(writes.at(-1)).toContain('$ ab\r\n> cd\r\n')
   } finally {
