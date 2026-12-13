@@ -54,7 +54,7 @@ export const nativeSourceHashes = {
   'font-fixture': '486c29aff0129d653623f7c2e648a3af9dff54633d5839c9cf2b8b9dc2a92086',
   'module-mock': '1c86b14a70f1e4fd5ddd9b34fb1d15e568658f7c6ad5d0af79acef4c510d1d0c',
   history: '79041b297947dd29b15db47c309c67824920e4fa4f6e4d188d0a190237b5073e',
-  'readline-layout': '82b959f19906832b2c71ab3c54992f064b050f28b951d71bc32acba948c3c6ae',
+  'readline-layout': 'b09104ac19853588c111f2b3543650a465d39eea0a4da178aed904b1a1be0d46',
   'write-queue': 'd0276b105cc6414a1f221d8017f7c55ac20b5ea5f0870d567edcff3d02ed5af6',
   presentation: 'c298b38e2c193579eefcca66bc88d56d967321c3baec1170a50388d7813ae5b8',
   'scrollbar-async': '63867dff72e6830ff35678be8748489cd57b49a9f41cec42e1d38e94802d4031',

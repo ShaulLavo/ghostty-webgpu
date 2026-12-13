@@ -65,7 +65,7 @@ export const readlineLayoutCases = [
     file: readlineLayoutFile,
     fullName:
       'preserves earlier output and pending wrap across exact-width edits through the built addon',
-    sourceKey: 'src/dom/tests/readline-layout.browser.test.ts:93:0',
+    sourceKey: 'src/dom/tests/readline-layout.browser.test.ts:95:0',
     timeoutMs: 15000,
     retries: 0,
   },

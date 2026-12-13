@@ -227,8 +227,11 @@ export class ReadlineRenderer {
       result = await pending
       return result
     } finally {
-      await Promise.race([this.finish(result), disposed])
-      this.releaseRead = undefined
+      try {
+        await Promise.race([this.finish(result), disposed])
+      } finally {
+        this.releaseRead = undefined
+      }
     }
   }
 
