@@ -49,6 +49,7 @@ export interface DomLinkController {
   readonly currentHit: LinkHit<Event> | undefined
   readonly hasActivePointerActivation: boolean
   readonly hasPendingResolution: boolean
+  readonly pendingTouchLink: Promise<boolean> | undefined
   dispose(): void
   focusNextLink(): Promise<boolean>
   invalidate(): void
@@ -88,16 +89,21 @@ export interface FrameLinkCell extends LinkDiscoveryCell {
 }
 
 interface PointerLinkActivation {
+  readonly touch: boolean
   readonly pointerId: number
   readonly sequence: number
   readonly frameRevision: number
   readonly projection: LinkProjection | undefined
-  readonly target: PointerLinkTarget | Promise<PointerLinkTarget | undefined>
+  target: PointerLinkTarget | Promise<PointerLinkTarget | undefined>
 }
 
 interface PointerLinkTarget {
   readonly hit: LinkHit<Event>
   readonly resolution?: LinkResolution<Event>
+}
+
+function linkTarget(resolution: LinkResolution<Event>): PointerLinkTarget | undefined {
+  return resolution.hit ? { hit: resolution.hit, resolution } : undefined
 }
 
 function isApplePlatform(view: Window): boolean {
@@ -302,6 +308,14 @@ class BrowserLinkController implements DomLinkController {
     return this.pendingGeneration !== undefined || this.pointerSequence !== undefined
   }
 
+  get pendingTouchLink(): Promise<boolean> | undefined {
+    const claimed = this.claimedClick
+    if (!claimed?.touch || !(claimed.target instanceof Promise)) return undefined
+    return claimed.target.then(
+      (target) => target !== undefined || claimed.sequence !== this.activationSequence,
+    )
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
@@ -470,18 +484,29 @@ class BrowserLinkController implements DomLinkController {
       (!displayed || !cellInsideHit(cell, displayed.hit))
     )
       return
-    if (!isTouch(event) && !this.captureActivationPointer(event.pointerId)) return
-    this.pointerSequence = this.activationSequence
+    const sequence = this.activationSequence
     const target = this.initialPointerTarget(cell)
+    if (!target || this.disposed || sequence !== this.activationSequence) return
+    const touch = isTouch(event)
+    if (!touch && !this.captureActivationPointer(event.pointerId)) return
+    this.pointerSequence = sequence
     this.activation = {
+      touch,
       pointerId: event.pointerId,
-      sequence: this.activationSequence,
+      sequence,
       frameRevision: this.frameRevision,
       projection,
       target,
     }
+    if (target instanceof Promise) {
+      void target.then((resolved) => {
+        if (this.activation?.sequence !== sequence) return
+        if (!resolved) return this.finishActivationGesture()
+        this.activation.target = resolved
+      })
+    }
     this.syncActivationState()
-    if (!isTouch(event)) this.consumeActivationEvent(event)
+    if (!touch) this.consumeActivationEvent(event)
   }
 
   private readonly handleActivationPointerMove = (event: PointerEvent): void => {
@@ -497,13 +522,13 @@ class BrowserLinkController implements DomLinkController {
       this.finishActivationGesture()
       return
     }
-    this.lastPoint = { clientX: event.clientX, clientY: event.clientY }
     const claimed = this.activation
+    this.lastPoint = claimed.touch ? undefined : { clientX: event.clientX, clientY: event.clientY }
     this.claimedClick = claimed
-    if (isTouch(event)) event.preventDefault()
-    else this.consumeActivationEvent(event)
+    if (!claimed.touch) this.consumeActivationEvent(event)
+    else if (!(claimed.target instanceof Promise)) event.preventDefault()
     this.finishActivationGesture(true)
-    if (claimed) this.scheduleClaimedClickExpiry(claimed)
+    this.scheduleClaimedClickExpiry(claimed)
   }
 
   private readonly handleLostPointerCapture = (event: PointerEvent): void => {
@@ -580,20 +605,26 @@ class BrowserLinkController implements DomLinkController {
     }
   }
 
-  private async pointerTarget(cell: ResolvedCell): Promise<PointerLinkTarget | undefined> {
+  private pointerTarget(cell: ResolvedCell): PointerLinkActivation['target'] | undefined {
     try {
       const snapshot = this.options.getFrame ? this.options.getFrame() : this.readFrame()
       const row = snapshot && frameRow(snapshot, cell.row)
       if (!row) return undefined
-      const resolution = await this.options.session.resolveLink({
+      const resolution = this.options.session.resolveLink({
         ...cell,
         line: linkCellsForRow(row),
       })
-      return resolution.hit ? { hit: resolution.hit, resolution } : undefined
+      if (resolution instanceof Promise)
+        return resolution.then(linkTarget, (cause: unknown) => this.pointerTargetError(cause))
+      return linkTarget(resolution)
     } catch (cause) {
-      if (!this.disposed) this.options.onError?.(cause, 'resolve')
-      return undefined
+      return this.pointerTargetError(cause)
     }
+  }
+
+  private pointerTargetError(cause: unknown): undefined {
+    if (!this.disposed) this.options.onError?.(cause, 'resolve')
+    return undefined
   }
 
   private pointerCurrent(
@@ -613,9 +644,7 @@ class BrowserLinkController implements DomLinkController {
     )
   }
 
-  private initialPointerTarget(
-    cell: ResolvedCell,
-  ): PointerLinkTarget | Promise<PointerLinkTarget | undefined> {
+  private initialPointerTarget(cell: ResolvedCell): PointerLinkActivation['target'] | undefined {
     const resolution = this.currentResolution
     const scope = this.currentScope
     if (
@@ -642,9 +671,10 @@ class BrowserLinkController implements DomLinkController {
     if (original.resolution && activation.frameRevision === this.frameRevision && sameProjection)
       return original.resolution
     if (original.hit.source === 'provider') return undefined
-    return this.pointerTarget(cell).then((current) =>
-      sameUriHit(original.hit, current?.hit) ? current?.resolution : undefined,
-    )
+    const match = (current: PointerLinkTarget | undefined) =>
+      sameUriHit(original.hit, current?.hit) ? current?.resolution : undefined
+    const target = this.pointerTarget(cell)
+    return target instanceof Promise ? target.then(match) : match(target)
   }
 
   private async activatePointer(
@@ -731,7 +761,8 @@ class BrowserLinkController implements DomLinkController {
   }
 
   private finishActivationGesture(preserveClick = false): void {
-    const pointerId = this.activation?.pointerId
+    // Touch capture belongs to the pointer router even when a link lookup misses.
+    const pointerId = this.activation?.touch ? undefined : this.activation?.pointerId
     this.activation = undefined
     if (!preserveClick) this.clearClaimedClickTimer()
     if (!preserveClick && this.pointerSequence !== undefined) {
@@ -759,7 +790,12 @@ class BrowserLinkController implements DomLinkController {
     // Expire the claim if the embedding page suppresses click after pointerup.
     this.claimedClickTimer = this.view.setTimeout(() => {
       this.claimedClickTimer = undefined
-      if (this.claimedClick === claimed) this.finishActivationGesture()
+      if (this.claimedClick !== claimed) return
+      if (!claimed.touch || !(claimed.target instanceof Promise))
+        return this.finishActivationGesture()
+      // Release the click, but let the pending hit test decide whether the app gets a tap.
+      this.claimedClick = undefined
+      void claimed.target.then(() => this.releasePointerActivation(claimed))
     }, 0)
   }
 

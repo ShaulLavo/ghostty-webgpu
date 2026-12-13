@@ -269,6 +269,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
+        onTouchScroll: () => this.scrollbar?.notifyActivity(),
         wakeHandoff: () => this.wakeStartupHandoff(),
       },
       options.linkActivationModifier,
