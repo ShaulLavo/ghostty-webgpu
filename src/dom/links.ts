@@ -1,3 +1,4 @@
+import { isTouch } from './touch.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot, RendererTextFrameRow } from '../render/shared/types.js'
 import type {
@@ -34,6 +35,7 @@ export interface DomLinkControllerOptions {
   readonly getFrame?: () => RendererTextFrameSnapshot | undefined
   readonly getLayout: () => CommittedPointerLayout | undefined
   readonly getProjection?: () => LinkProjection | undefined
+  readonly isTouchTap?: (event: PointerEvent) => boolean
   readonly onActivationChange?: (active: boolean) => void
   readonly onError?: (cause: unknown, operation: string) => void
   readonly onHitChange?: (hit: LinkHit<Event> | undefined) => void
@@ -445,7 +447,7 @@ class BrowserLinkController implements DomLinkController {
 
   private readonly handleActivationPointerCancel = (event: PointerEvent): void => {
     if (event.pointerId !== this.activation?.pointerId) return
-    this.consumeActivationEvent(event)
+    if (!isTouch(event)) this.consumeActivationEvent(event)
     this.finishActivationGesture()
   }
 
@@ -453,6 +455,7 @@ class BrowserLinkController implements DomLinkController {
     this.claimedClick = undefined
     this.activationSequence += 1
     this.finishActivationGesture()
+    if (isTouch(event) && !event.isPrimary) return
     if (!this.isActivationGesture(event)) return
     const cell = this.cellAt(event)
     const currentProjection = this.readProjection()
@@ -467,7 +470,7 @@ class BrowserLinkController implements DomLinkController {
       (!displayed || !cellInsideHit(cell, displayed.hit))
     )
       return
-    if (!this.captureActivationPointer(event.pointerId)) return
+    if (!isTouch(event) && !this.captureActivationPointer(event.pointerId)) return
     this.pointerSequence = this.activationSequence
     const target = this.initialPointerTarget(cell)
     this.activation = {
@@ -478,10 +481,11 @@ class BrowserLinkController implements DomLinkController {
       target,
     }
     this.syncActivationState()
-    this.consumeActivationEvent(event)
+    if (!isTouch(event)) this.consumeActivationEvent(event)
   }
 
   private readonly handleActivationPointerMove = (event: PointerEvent): void => {
+    if (isTouch(event)) return
     if (event.pointerId !== this.activation?.pointerId) return
     this.lastPoint = { clientX: event.clientX, clientY: event.clientY }
     this.consumeActivationEvent(event)
@@ -489,10 +493,15 @@ class BrowserLinkController implements DomLinkController {
 
   private readonly handleActivationPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.activation?.pointerId) return
+    if (isTouch(event) && !this.options.isTouchTap?.(event)) {
+      this.finishActivationGesture()
+      return
+    }
     this.lastPoint = { clientX: event.clientX, clientY: event.clientY }
     const claimed = this.activation
     this.claimedClick = claimed
-    this.consumeActivationEvent(event)
+    if (isTouch(event)) event.preventDefault()
+    else this.consumeActivationEvent(event)
     this.finishActivationGesture(true)
     if (claimed) this.scheduleClaimedClickExpiry(claimed)
   }
@@ -541,6 +550,7 @@ class BrowserLinkController implements DomLinkController {
   }
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
+    if (isTouch(event)) return
     // Click follows pointerup in the same task; a later move means it never arrived.
     if (this.claimedClick) this.finishActivationGesture()
     const point = { clientX: event.clientX, clientY: event.clientY }

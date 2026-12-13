@@ -140,6 +140,7 @@ export class TerminalHostPointer {
         canvas: elements.canvas,
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
+        onTouchTap: () => elements.textarea.focus({ preventScroll: true }),
         onOwnerChange: (owner) => {
           if (owner === TerminalPointerOwner.none) this.source.wakeHandoff()
         },
@@ -162,6 +163,7 @@ export class TerminalHostPointer {
         this.source.execution.linkProjection ? this.source.execution.textFrame() : undefined,
       getProjection: () => this.source.execution.linkProjection,
       activationModifier: this.linkActivationModifier,
+      isTouchTap: (event) => this.pointer?.isTouchTap(event) === true,
       canvas: elements.canvas,
       getLayout: () => this.committedPointerLayout(),
       onActivationChange: (active) => {

@@ -1,4 +1,5 @@
 import type { TerminalScrollbar } from '../core/types.js'
+import { isTouch, terminalTouchAction } from './touch.js'
 
 interface TerminalScrollbarActions {
   scrollBy(delta: number): unknown
@@ -113,7 +114,7 @@ function applyTrackStyles(element: HTMLDivElement, width: number): void {
   element.style.position = 'absolute'
   element.style.right = '0'
   element.style.top = '0'
-  element.style.touchAction = 'none'
+  element.style.touchAction = terminalTouchAction
   element.style.userSelect = 'none'
   element.style.width = `${width}px`
   element.style.zIndex = '2'
@@ -224,6 +225,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
   }
 
   consumePointerDown(event: PointerEvent): boolean {
+    if (isTouch(event) && !event.isPrimary) return false
     if (this.disposed || !this.hitTest(event)) return false
     consumeEvent(event)
     this.element.focus({ preventScroll: true })
