@@ -1183,7 +1183,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private installScrollbar(elements: TerminalElements, initialWidth?: number): void {
     const options = this.scrollbarOptions
-    // These capture listeners also focus input on canvas presses, so they stay without a scrollbar.
+    // These capture listeners also focus input on surface presses, so they stay without a scrollbar.
     if (options === false) return this.installScrollbarFirstRefusal(elements)
     const scrollbar = createTerminalScrollbar({
       actions: this.execution.scroll,
@@ -1208,6 +1208,9 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     elements.root.addEventListener('pointermove', this.handleScrollbarPointerMove, options)
     elements.root.addEventListener('pointerup', this.handleScrollbarPointerUp, options)
     elements.root.addEventListener('pointercancel', this.handleScrollbarPointerUp, options)
+    elements.root.addEventListener('lostpointercapture', this.handleRootLostPointerCapture, {
+      signal: elements.signal,
+    })
     elements.root.addEventListener('wheel', this.handleScrollbarWheel, {
       ...options,
       passive: false,
@@ -1515,28 +1518,55 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     }
   }
 
+  private isSurfaceTarget(target: EventTarget | null): boolean {
+    const elements = this.elementsValue
+    return elements !== undefined && (target === elements.canvas || target === elements.root)
+  }
+
   private readonly handleCanvasMouseDown = (event: MouseEvent): void => {
-    if (event.target !== this.elementsValue?.canvas) return
+    if (!this.isSurfaceTarget(event.target)) return
     // iOS sends compatibility mousedown after a cancelled touch pointerdown; its default blurs input.
     event.preventDefault()
   }
 
   private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) return
-    if (this.scrollbar?.consumePointerDown(event) || isTouch(event)) return
+    if (this.scrollbar?.consumePointerDown(event)) return
     const elements = this.elementsValue
-    if (!elements || event.target !== elements.canvas) return
+    if (!elements) return
+    if (isTouch(event)) {
+      if (event.target === elements.root) this.pointer.handleRootTouchDown(event)
+      return
+    }
+    if (!this.isSurfaceTarget(event.target)) return
     elements.textarea.focus({ preventScroll: true })
   }
 
   private readonly handleScrollbarPointerMove = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) return
-    this.scrollbar?.consumePointerMove(event)
+    if (this.blockRejectedPointerEvent(event)) {
+      this.pointer.cancelRootTouch(event.pointerId)
+      return
+    }
+    if (this.scrollbar?.consumePointerMove(event)) return
+    this.pointer.handleRootTouchMove(event)
   }
 
   private readonly handleScrollbarPointerUp = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) return
-    this.scrollbar?.consumePointerUp(event)
+    if (this.blockRejectedPointerEvent(event)) {
+      this.pointer.cancelRootTouch(event.pointerId)
+      return
+    }
+    if (this.scrollbar?.consumePointerUp(event)) return
+    if (event.type === 'pointercancel') {
+      this.pointer.cancelRootTouch(event.pointerId)
+      return
+    }
+    this.pointer.handleRootTouchUp(event)
+  }
+
+  private readonly handleRootLostPointerCapture = (event: PointerEvent): void => {
+    if (event.target !== this.elementsValue?.root) return
+    this.pointer.cancelRootTouch(event.pointerId)
   }
 
   private readonly handleScrollbarWheel = (event: WheelEvent): void => {

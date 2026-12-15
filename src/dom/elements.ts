@@ -83,6 +83,8 @@ function applyRootStyles(root: HTMLDivElement): void {
   root.style.height = '100%'
   root.style.overflow = 'hidden'
   root.style.position = 'relative'
+  // Keep pinch zoom native across the snapped canvas and its remainder strip.
+  root.style.touchAction = terminalTouchAction
   root.style.width = '100%'
 }
 

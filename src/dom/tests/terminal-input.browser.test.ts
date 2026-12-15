@@ -21,6 +21,12 @@ import type { TerminalFittedFont, TerminalKeyInput } from '../../term/types.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { createTerminalElements } from '../elements.js'
 import { createDomInputController } from '../input.js'
+import {
+  createTerminalPointerController,
+  type CommittedPointerLayout,
+  type TerminalPointerSession,
+} from '../pointer.js'
+import { createTerminalSelectionController } from '../selection.js'
 import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 import type {
   GhosttyWebGpuRenderer,
@@ -472,13 +478,14 @@ describe('Terminal DOM host', () => {
     observer.disconnect()
   })
 
-  it('cancels compatibility mouse focus changes only on the retained canvas', async () => {
+  it('cancels compatibility mouse focus changes on the terminal surface only', async () => {
     const terminal = await trackedTerminal({
       rendererFactory: recordingRendererFactory({}),
     })
     await terminal.open(trackedHost())
     terminal.focus()
     const canvas = terminal.canvas!
+    const root = terminal.element!
     const mouseDown = () => new MouseEvent('mousedown', { bubbles: true, cancelable: true })
     const compatibilityMouse = mouseDown()
 
@@ -486,15 +493,190 @@ describe('Terminal DOM host', () => {
     expect(compatibilityMouse.defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(terminal.textarea)
 
+    const rootMouse = mouseDown()
+    expect(root.dispatchEvent(rootMouse)).toBe(false)
+    expect(rootMouse.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(terminal.textarea)
+
     const inputMouse = mouseDown()
     expect(terminal.textarea!.dispatchEvent(inputMouse)).toBe(true)
     expect(inputMouse.defaultPrevented).toBe(false)
-    const rootMouse = mouseDown()
-    expect(terminal.element!.dispatchEvent(rootMouse)).toBe(true)
-    expect(rootMouse.defaultPrevented).toBe(false)
+
+    const childButton = document.createElement('button')
+    root.append(childButton)
+    const childMouse = mouseDown()
+    expect(childButton.dispatchEvent(childMouse)).toBe(true)
+    expect(childMouse.defaultPrevented).toBe(false)
 
     terminal.dispose()
     expect(canvas.dispatchEvent(mouseDown())).toBe(true)
+    expect(root.dispatchEvent(mouseDown())).toBe(true)
+  })
+
+  it('gates root-strip focus and touch taps through allowPointerEvent and capture loss', async () => {
+    const host = trackedHost(320, 140)
+    const session = await TerminalSession.create<Event>({
+      appearance: { grid: { columns: 17, rows: 4 } },
+      runtime: { kind: 'borrowed', runtime },
+    })
+    let allowPointer = false
+    const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+      autoFit: false,
+      pointerHooks: { allowPointerEvent: () => allowPointer },
+      rendererFactory: recordingRendererFactory({}),
+    })
+    terminals.push(terminal)
+    await terminal.open(host)
+
+    const root = terminal.element!
+    const point = {
+      bubbles: true,
+      cancelable: true,
+      clientX: root.getBoundingClientRect().left + 12,
+      clientY: root.getBoundingClientRect().bottom - 4,
+      pointerId: 1,
+    }
+    const dispatchRootPointer = (
+      type: string,
+      pointerType: 'mouse' | 'pen' | 'touch',
+      extra: PointerEventInit = {},
+    ) => {
+      const event = new PointerEvent(type, {
+        ...point,
+        pointerType,
+        isPrimary: true,
+        buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+        ...extra,
+      })
+      root.dispatchEvent(event)
+      return event
+    }
+
+    dispatchRootPointer('pointerdown', 'mouse')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+    dispatchRootPointer('pointerdown', 'touch')
+    dispatchRootPointer('pointerup', 'touch')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+
+    allowPointer = true
+    dispatchRootPointer('pointerdown', 'pen')
+    expect(document.activeElement).toBe(terminal.textarea)
+
+    terminal.blur()
+    dispatchRootPointer('pointerdown', 'touch')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+    allowPointer = false
+    dispatchRootPointer('pointerup', 'touch')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+
+    allowPointer = true
+    dispatchRootPointer('pointerdown', 'touch')
+    root.dispatchEvent(new PointerEvent('lostpointercapture', { pointerId: 1 }))
+    dispatchRootPointer('pointerup', 'touch')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+
+    dispatchRootPointer('pointerdown', 'touch')
+    dispatchRootPointer('pointerup', 'touch')
+    expect(document.activeElement).toBe(terminal.textarea)
+  })
+
+  it('routes root touch gestures through pointer capture on root without mouse reporting', async () => {
+    const host = trackedHost(320, 140)
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'display:block;width:160px;height:60px'
+    host.append(canvas)
+    const captured = new Set<number>()
+    Object.defineProperties(host, {
+      hasPointerCapture: { configurable: true, value: (id: number) => captured.has(id) },
+      releasePointerCapture: { configurable: true, value: (id: number) => captured.delete(id) },
+      setPointerCapture: { configurable: true, value: (id: number) => captured.add(id) },
+    })
+    const layout: CommittedPointerLayout = Object.freeze({
+      canvas,
+      grid: Object.freeze({ cellHeight: 20, cellWidth: 10, columns: 16, pixelRatio: 1, rows: 3 }),
+      physical: Object.freeze({
+        deviceCellHeight: 20,
+        deviceCellWidth: 10,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        paddingRight: 0,
+        paddingTop: 0,
+        screenHeight: 60,
+        screenWidth: 160,
+      }),
+    })
+    const session = await TerminalSession.create<Event>({
+      appearance: { grid: layout.grid },
+      runtime: { kind: 'borrowed', runtime },
+    })
+    const data: string[] = []
+    session.on('data', ({ bytes }) => data.push(decoder.decode(bytes)))
+    session.write('\u001b[?1000h\u001b[?1006h')
+    const selection = createTerminalSelectionController({ session, view: window })
+    let taps = 0
+    let allowed = true
+    const pointer = createTerminalPointerController({
+      allowEvent: () => allowed,
+      canvas,
+      getLayout: () => layout,
+      onTouchTap: () => {
+        taps += 1
+        return undefined
+      },
+      root: host,
+      selection,
+      session: {
+        mouse: (input) => session.mouse(input),
+        mouseTracking: () => session.mouseTracking,
+        resetMouseTracking: () => session.resetMouseTracking(),
+        scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+      } satisfies TerminalPointerSession,
+    })
+    try {
+      const touchEvent = (type: string, x: number, y: number) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'touch',
+          isPrimary: true,
+          buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+        })
+
+      pointer.handleRootTouchDown(touchEvent('pointerdown', 10, 80))
+      expect(pointer.owner).toBe('touch')
+      expect(captured.has(1)).toBe(true)
+      expect(taps).toBe(0)
+
+      pointer.handleRootTouchUp(touchEvent('pointerup', 12, 81))
+      expect(pointer.owner).toBe('none')
+      expect(captured.size).toBe(0)
+      expect(taps).toBe(1)
+      expect(data).toEqual([])
+
+      pointer.handleRootTouchDown(touchEvent('pointerdown', 10, 80))
+      pointer.handleRootTouchMove(touchEvent('pointermove', 30, 80))
+      pointer.handleRootTouchUp(touchEvent('pointerup', 10, 80))
+      expect(taps).toBe(1)
+
+      pointer.handleRootTouchDown(touchEvent('pointerdown', 10, 80))
+      pointer.cancelRootTouch(1)
+      expect(pointer.owner).toBe('none')
+      expect(captured.size).toBe(0)
+      pointer.handleRootTouchUp(touchEvent('pointerup', 10, 80))
+      expect(taps).toBe(1)
+
+      pointer.handleRootTouchDown(touchEvent('pointerdown', 10, 80))
+      allowed = false
+      pointer.handleRootTouchUp(touchEvent('pointerup', 10, 80))
+      expect(pointer.owner).toBe('none')
+      expect(taps).toBe(1)
+    } finally {
+      pointer.dispose()
+      session.dispose()
+    }
   })
 
   it('adopts a synchronous DOM shell and keeps fixed-grid geometry current without auto-fit', async () => {

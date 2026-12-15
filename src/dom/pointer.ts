@@ -60,6 +60,7 @@ export interface TerminalPointerControllerOptions {
   readonly onTouchScroll?: () => void
   /** A pending link claim delays mouse reporting until the hit test settles. */
   readonly onTouchTap?: () => Promise<boolean> | undefined
+  readonly root?: HTMLElement
   readonly selection: TerminalSelectionController
   readonly session: TerminalPointerSession
   readonly signal?: AbortSignal
@@ -79,6 +80,10 @@ export interface TerminalPointerController {
   readonly pressedButtonCount: number
   readonly wheelResidual: number
   isTouchTap(event: PointerEvent): boolean
+  handleRootTouchDown(event: PointerEvent): void
+  handleRootTouchMove(event: PointerEvent): void
+  handleRootTouchUp(event: PointerEvent): void
+  cancelRootTouch(pointerId: number): void
   cancel(): void
   /** Ends only a selection drag; mouse reporting and held buttons are left alone. */
   cancelSelection(): void
@@ -270,6 +275,7 @@ class PointerRoutingController implements TerminalPointerController {
   private activePointerId: number | undefined
   private readonly allowEvent?: (event: PointerEvent | WheelEvent) => boolean
   private readonly canvas: HTMLCanvasElement
+  private captureTarget: Element | undefined
   private disposed = false
   private readonly getLayout: () => CommittedPointerLayout | undefined
   private lastModifiers: TerminalModifiers | undefined
@@ -283,6 +289,7 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly signal?: AbortSignal
   private readonly onTouchScroll?: () => void
   private readonly onTouchTap?: () => Promise<boolean> | undefined
+  private readonly root?: HTMLElement
   private touch?: TouchGesture
   private readonly view: Window
   private wheelLayout = ''
@@ -300,6 +307,7 @@ class PointerRoutingController implements TerminalPointerController {
     this.onOwnerChange = options.onOwnerChange
     this.onTouchScroll = options.onTouchScroll
     this.onTouchTap = options.onTouchTap
+    this.root = options.root
     this.selection = options.selection
     this.session = options.session
     this.signal = options.signal
@@ -321,6 +329,42 @@ class PointerRoutingController implements TerminalPointerController {
 
   isTouchTap(event: PointerEvent): boolean {
     return this.touch?.isTap(event) === true
+  }
+
+  handleRootTouchDown(event: PointerEvent): void {
+    if (this.disposed || !this.root) return
+    const root = this.root
+    this.runDomHandler('pointer.pointerdown', () => {
+      if (!this.eventAllowed(event) || !isTouch(event)) return
+      this.beginTouch(event, root)
+    })
+  }
+
+  handleRootTouchMove(event: PointerEvent): void {
+    if (this.disposed || !this.isRootTouch(event.pointerId)) return
+    this.runDomHandler('pointer.pointermove', () => {
+      if (!this.eventAllowed(event)) {
+        this.cancel()
+        return
+      }
+      if (isTouch(event)) this.moveTouch(event)
+    })
+  }
+
+  handleRootTouchUp(event: PointerEvent): void {
+    if (this.disposed || !this.isRootTouch(event.pointerId)) return
+    this.runDomHandler('pointer.pointerup', () => {
+      if (!this.eventAllowed(event)) {
+        this.cancel()
+        return
+      }
+      this.endTouch(event)
+    })
+  }
+
+  cancelRootTouch(pointerId: number): void {
+    if (this.disposed || !this.isRootTouch(pointerId)) return
+    this.cancelSafely('pointer.pointercancel')
   }
 
   get wheelResidual(): number {
@@ -356,12 +400,12 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly handleBlur = (): void => this.cancel()
 
   private readonly handleLostPointerCapture = (event: PointerEvent): void => {
-    if (event.pointerId !== this.activePointerId) return
+    if (event.pointerId !== this.activePointerId || this.isRootTouch(event.pointerId)) return
     this.cancelSafely('pointer.lostpointercapture')
   }
 
   private readonly handlePointerCancel = (event: PointerEvent): void => {
-    if (event.pointerId !== this.activePointerId) return
+    if (event.pointerId !== this.activePointerId || this.isRootTouch(event.pointerId)) return
     this.cancelSafely('pointer.pointercancel')
   }
 
@@ -382,16 +426,23 @@ class PointerRoutingController implements TerminalPointerController {
     if (isTouch(event) && event.pointerId !== this.activePointerId) this.cancel()
   }
 
-  private beginTouch(event: PointerEvent): void {
+  private isRootTouch(pointerId?: number): boolean {
+    if (this.root === undefined || this.captureTarget !== this.root) return false
+    if (this.ownerValue !== TerminalPointerOwner.touch) return false
+    return pointerId === undefined || pointerId === this.activePointerId
+  }
+
+  private beginTouch(event: PointerEvent, target: Element = this.canvas): void {
     if (!event.isPrimary || this.activePointerId !== undefined) return
     this.touch = new TouchGesture(event)
     this.activePointerId = event.pointerId
+    this.captureTarget = target
     this.setOwner(TerminalPointerOwner.touch)
     this.view.addEventListener('pointerdown', this.handleAdditionalTouch, {
       capture: true,
       passive: true,
     })
-    this.capture(event.pointerId)
+    this.capture(event.pointerId, target)
   }
 
   private clearTouch(): void {
@@ -403,9 +454,11 @@ class PointerRoutingController implements TerminalPointerController {
   private moveTouch(event: PointerEvent): void {
     const touch = this.touch
     if (!touch || event.pointerId !== this.activePointerId) return
+    const rootTouch = this.isRootTouch(event.pointerId)
+    const beganDrag = touch.beginDrag(event)
     const layout = this.getLayout()
     if (!layout) return
-    if (touch.beginDrag(event) && touch.held(event) && !this.routesToMouse(event)) {
+    if (!rootTouch && beganDrag && touch.held(event) && !this.routesToMouse(event)) {
       this.beginSelection(touch.start, projectPointerPosition(touch.start, layout))
     }
     if (this.ownerValue !== TerminalPointerOwner.touch) {
@@ -430,10 +483,11 @@ class PointerRoutingController implements TerminalPointerController {
 
   private endTouch(event: PointerEvent): void {
     const tap = this.isTouchTap(event)
+    const rootTouch = this.isRootTouch(event.pointerId)
     this.finishPointer(event.pointerId)
     if (!tap) return
     const pendingLink = this.onTouchTap?.()
-    if (this.disposed || event.defaultPrevented || !this.routesToMouse(event)) return
+    if (rootTouch || this.disposed || event.defaultPrevented || !this.routesToMouse(event)) return
     const projection = this.projectionFor(event)
     if (!projection) return
     const report = (claimed: boolean) => {
@@ -463,6 +517,7 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private pointerMove(event: PointerEvent): void {
+    if (this.isRootTouch(event.pointerId)) return
     if (!this.eventAllowed(event)) {
       if (event.pointerId === this.activePointerId) this.cancel()
       return
@@ -487,7 +542,7 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private pointerUp(event: PointerEvent): void {
-    if (event.pointerId !== this.activePointerId) return
+    if (event.pointerId !== this.activePointerId || this.isRootTouch(event.pointerId)) return
     if (!this.eventAllowed(event)) {
       this.cancel()
       return
@@ -837,26 +892,31 @@ class PointerRoutingController implements TerminalPointerController {
     this.wheelResidualValue = 0
   }
 
-  private capture(pointerId: number): void {
+  private capture(pointerId: number, target: Element = this.canvas): void {
+    this.captureTarget = target
     try {
-      this.canvas.setPointerCapture(pointerId)
+      target.setPointerCapture(pointerId)
     } catch {
       return
     }
   }
 
   private hasCapture(pointerId: number): boolean {
+    const target = this.captureTarget ?? this.canvas
     try {
-      return this.canvas.hasPointerCapture(pointerId)
+      return target.hasPointerCapture(pointerId)
     } catch {
       return false
     }
   }
 
   private releaseCapture(pointerId: number | undefined): void {
-    if (pointerId === undefined || !this.hasCapture(pointerId)) return
+    const target = this.captureTarget ?? this.canvas
+    this.captureTarget = undefined
+    if (pointerId === undefined) return
     try {
-      this.canvas.releasePointerCapture(pointerId)
+      if (!target.hasPointerCapture(pointerId)) return
+      target.releasePointerCapture(pointerId)
     } catch {
       return
     }
