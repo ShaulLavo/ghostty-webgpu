@@ -101,6 +101,22 @@ export class TerminalHostPointer {
     this.pointer?.cancelSelection()
   }
 
+  handleRootTouchDown(event: PointerEvent): void {
+    this.pointer?.handleRootTouchDown(event)
+  }
+
+  handleRootTouchMove(event: PointerEvent): void {
+    this.pointer?.handleRootTouchMove(event)
+  }
+
+  handleRootTouchUp(event: PointerEvent): void {
+    this.pointer?.handleRootTouchUp(event)
+  }
+
+  cancelRootTouch(pointerId: number): void {
+    this.pointer?.cancelRootTouch(pointerId)
+  }
+
   focusNextLink(): Promise<boolean> {
     return this.links?.focusNextLink() ?? Promise.resolve(false)
   }
@@ -150,6 +166,7 @@ export class TerminalHostPointer {
         onOwnerChange: (owner) => {
           if (owner === TerminalPointerOwner.none) this.source.wakeHandoff()
         },
+        root: elements.root,
         selection,
         session: this.source.execution.pointer,
         signal: elements.signal,

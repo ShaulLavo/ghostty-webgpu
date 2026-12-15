@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { Terminal } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
@@ -11,13 +12,17 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
 })
 
-async function open(activateUri?: (uri: string) => void) {
+async function open(
+  activateUri?: (uri: string) => void,
+  options: { readonly scrollbar?: false } = {},
+) {
   const terminal = await Terminal.create({
     appearance: { font: { family: 'monospace', size: 12 }, cursor: { blink: false } },
     fitEnvironment: { getPixelRatio: () => 2 },
     rendererMode: 'canvas2d-fill-text',
     links: { activateUri },
     linkActivationModifier: activateUri ? () => true : undefined,
+    scrollbar: options.scrollbar,
   })
   return mount(terminal)
 }
@@ -54,7 +59,51 @@ async function mount<T extends TerminalApi>(terminal: T) {
     canvas.dispatchEvent(event)
     return event
   }
-  return { terminal, canvas, height, data, offsets, bottom: frame.scrollbar.offset, touch }
+  return { host, terminal, canvas, height, data, offsets, bottom: frame.scrollbar.offset, touch }
+}
+
+function dispatchPointTouch(
+  target: Element,
+  type: string,
+  clientX: number,
+  clientY: number,
+  id = 1,
+  time = 100,
+): PointerEvent {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: id,
+    pointerType: 'touch',
+    isPrimary: id === 1,
+    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
+    clientX,
+    clientY,
+  })
+  Object.defineProperty(event, 'timeStamp', { value: time })
+  target.dispatchEvent(event)
+  return event
+}
+
+async function exposeBottomStrip(host: HTMLDivElement, terminal: TerminalApi) {
+  const frame = terminal.submittedFrame!
+  const cellHeight = frame.grid.cellHeight
+  const remainder = Math.max(6, Math.floor(cellHeight * 0.6))
+  host.style.height = `${Math.ceil(frame.grid.rows * cellHeight + remainder)}px`
+  await expect
+    .poll(() => {
+      const rootRect = terminal.element!.getBoundingClientRect()
+      const canvasRect = terminal.canvas!.getBoundingClientRect()
+      return rootRect.bottom - canvasRect.bottom
+    })
+    .toBeGreaterThanOrEqual(4)
+  const rootRect = terminal.element!.getBoundingClientRect()
+  const canvasRect = terminal.canvas!.getBoundingClientRect()
+  const x = canvasRect.left + Math.min(24, canvasRect.width / 2)
+  const y = canvasRect.bottom + (rootRect.bottom - canvasRect.bottom) / 2
+  const hit = document.elementFromPoint(x, y)
+  expect(hit).toBe(terminal.element)
+  return { rootRect, x, y, hit: hit! }
 }
 
 it('keeps the input large enough for Safari independently of the terminal font', async () => {
@@ -276,4 +325,154 @@ it('reports a tap as one click and discards cancelled or disposed touches', asyn
   terminal.dispose()
   expect(touch('pointerup', 0).defaultPrevented).toBe(false)
   expect(data).toHaveLength(2)
+})
+
+it('focuses on mouse clicks and touch taps in the exposed root strip without blurring on mousedown', async () => {
+  const { host, terminal, data } = await open()
+  const strip = await exposeBottomStrip(host, terminal)
+  expect(getComputedStyle(terminal.element!).touchAction).toContain('pinch-zoom')
+
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  await userEvent.click(terminal.element!, {
+    position: { x: strip.x - strip.rootRect.left, y: strip.y - strip.rootRect.top },
+  })
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  await userEvent.click(terminal.element!, {
+    position: { x: strip.x - strip.rootRect.left, y: strip.y - strip.rootRect.top },
+  })
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  const compatMouseDown = new MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+    clientX: strip.x,
+    clientY: strip.y,
+  })
+  expect(strip.hit.dispatchEvent(compatMouseDown)).toBe(false)
+  expect(compatMouseDown.defaultPrevented).toBe(true)
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  terminal.blur()
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(strip.hit, 'pointermove', strip.x, strip.y + 2)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y + 2)
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  const postTapMouseDown = new MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+    clientX: strip.x,
+    clientY: strip.y + 2,
+  })
+  expect(strip.hit.dispatchEvent(postTapMouseDown)).toBe(false)
+  expect(postTapMouseDown.defaultPrevented).toBe(true)
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  terminal.write('\x1b[?1000h\x1b[?1006h')
+  terminal.blur()
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y)
+  expect(document.activeElement).toBe(terminal.textarea)
+  expect(data).toEqual([])
+})
+
+it('does not focus on touch pans, cancellations, or multi-touch in the exposed root strip', async () => {
+  const { host, terminal, height, offsets } = await open()
+  const strip = await exposeBottomStrip(host, terminal)
+
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(strip.hit, 'pointermove', strip.x, strip.y + height * 1.5)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y + height * 1.5)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  expect(offsets.length).toBeGreaterThan(0)
+  expect(terminal.getSelection()).toBeUndefined()
+
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y)
+  dispatchPointTouch(strip.hit, 'pointermove', strip.x + 20, strip.y)
+  dispatchPointTouch(strip.hit, 'pointermove', strip.x, strip.y)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y)
+  dispatchPointTouch(strip.hit, 'pointercancel', strip.x, strip.y)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y, 1)
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x + 12, strip.y, 2)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x + 12, strip.y, 2)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x, strip.y, 1)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+
+  dispatchPointTouch(strip.hit, 'pointerdown', strip.x, strip.y, 1, 100)
+  dispatchPointTouch(strip.hit, 'pointermove', strip.x + 40, strip.y, 1, 900)
+  dispatchPointTouch(strip.hit, 'pointerup', strip.x + 40, strip.y, 1, 910)
+  expect(terminal.getSelection()).toBeUndefined()
+  expect(document.activeElement).not.toBe(terminal.textarea)
+})
+
+it('keeps scrollbar controls and interactive root children working beside the root strip', async () => {
+  const { host, terminal } = await open(undefined, { scrollbar: false })
+  const frame = terminal.submittedFrame!
+  const extraWidth = Math.max(6, Math.floor(frame.grid.cellWidth * 0.6))
+  host.style.width = `${Math.ceil(frame.grid.columns * frame.grid.cellWidth + extraWidth)}px`
+  await expect
+    .poll(() => {
+      const rootRect = terminal.element!.getBoundingClientRect()
+      const canvasRect = terminal.canvas!.getBoundingClientRect()
+      return rootRect.right - canvasRect.right
+    })
+    .toBeGreaterThanOrEqual(4)
+  const rootRect = terminal.element!.getBoundingClientRect()
+  const canvasRect = terminal.canvas!.getBoundingClientRect()
+  const rightX = canvasRect.right + (rootRect.right - canvasRect.right) / 2
+  const rightY = canvasRect.top + Math.min(20, canvasRect.height / 2)
+  const rightHit = document.elementFromPoint(rightX, rightY)
+  expect(rightHit).toBe(terminal.element)
+
+  dispatchPointTouch(rightHit!, 'pointerdown', rightX, rightY)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+  dispatchPointTouch(rightHit!, 'pointerup', rightX, rightY)
+  expect(document.activeElement).toBe(terminal.textarea)
+
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = 'Action'
+  button.style.cssText = 'position:absolute;left:4px;top:4px;z-index:5'
+  terminal.element!.append(button)
+  const buttonRect = button.getBoundingClientRect()
+  const buttonX = buttonRect.left + buttonRect.width / 2
+  const buttonY = buttonRect.top + buttonRect.height / 2
+  expect(document.elementFromPoint(buttonX, buttonY)).toBe(button)
+
+  terminal.blur()
+  const buttonMouseDown = new MouseEvent('mousedown', {
+    bubbles: true,
+    cancelable: true,
+    clientX: buttonX,
+    clientY: buttonY,
+  })
+  expect(button.dispatchEvent(buttonMouseDown)).toBe(true)
+  expect(buttonMouseDown.defaultPrevented).toBe(false)
+  dispatchPointTouch(button, 'pointerdown', buttonX, buttonY)
+  dispatchPointTouch(button, 'pointerup', buttonX, buttonY)
+  expect(document.activeElement).not.toBe(terminal.textarea)
+
+  const withScrollbar = await open()
+  const track = withScrollbar.terminal.element!.querySelector<HTMLElement>('[role="scrollbar"]')!
+  const trackRect = track.getBoundingClientRect()
+  const trackX = trackRect.left + trackRect.width / 2
+  const trackY = trackRect.top + 4
+  const trackHit = document.elementFromPoint(trackX, trackY)
+  expect(trackHit && track.contains(trackHit)).toBe(true)
+  withScrollbar.terminal.focus()
+  dispatchPointTouch(trackHit!, 'pointerdown', trackX, trackY)
+  dispatchPointTouch(trackHit!, 'pointerup', trackX, trackY)
+  expect(document.activeElement).toBe(track)
 })
