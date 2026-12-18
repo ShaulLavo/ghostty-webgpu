@@ -748,8 +748,8 @@ class BrowserInputController implements DomInputController {
   }
 
   private isControlKeyForwarded(code: SoftControlKeyCode): boolean {
-    if (this.forwardedKeyPresses.has(code)) return true
-    if (code === 'Enter') return this.forwardedKeyPresses.has('NumpadEnter')
+    // Compare `key`: the number pad has its own codes for Enter and Delete.
+    for (const press of this.forwardedKeyPresses.values()) if (press.key === code) return true
     return false
   }
 

@@ -24,6 +24,29 @@ it('sends each typed key once while the browser also types it for a screen reade
   expect(input.textarea.value).toBe('')
 })
 
+it.each([
+  { key: 'Enter', code: 'NumpadEnter', inputType: 'insertLineBreak', value: '\n', sent: '\r' },
+  {
+    key: 'Delete',
+    code: 'NumpadDecimal',
+    inputType: 'deleteContentForward',
+    value: '',
+    sent: '\x1b[3~',
+  },
+])('sends number pad $key once', async ({ key, code, inputType, value, sent }) => {
+  using input = await inputFixture(runtime, 'linux', { screenReaderMode: () => true })
+  for (const repeat of [false, true]) {
+    expect(input.key('keydown', { key, code, repeat }).defaultPrevented).toBe(false)
+    // The browser then edits the textarea itself.
+    input.textarea.dispatchEvent(new InputEvent('beforeinput', { inputType }))
+    input.textarea.value = value
+    input.textarea.dispatchEvent(new InputEvent('input', { inputType }))
+  }
+  input.key('keyup', { key, code })
+
+  expect(input.output).toEqual([sent, sent])
+})
+
 it('still sends text that no key typed', async () => {
   using input = await inputFixture(runtime, 'linux', { screenReaderMode: () => true })
   input.textarea.focus()

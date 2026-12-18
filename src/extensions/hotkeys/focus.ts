@@ -38,6 +38,7 @@ export type TerminalHotkeyRegistrationOptions = TerminalHotkeyOwnership &
   Omit<TerminalCommandOptions, 'sendKeystroke'> & {
     readonly element: HTMLElement
     readonly readState: () => TerminalKeyContextState
+    readonly macOptionIsMeta?: () => boolean
   }
 
 export interface TerminalHotkeyRegistration {
@@ -51,6 +52,8 @@ export function registerTerminalHotkeys(
 ): TerminalHotkeyRegistration {
   const platform = options.platform ?? detectPlatform()
   const defaults: readonly KeymapEntry[] = ghosttyKeymap[platform]
+  const keyFromEvent = (event: KeyboardEvent) =>
+    terminalKeyFromEvent(event, platform, options.macOptionIsMeta?.() === true)
   const lifetime = new AbortController()
   let disposed = false
   const nativePresses = new Map<
@@ -71,7 +74,7 @@ export function registerTerminalHotkeys(
         send(() =>
           options.terminal.sendGeneratedInput({
             type: 'key',
-            input: terminalKeyFromEvent(event, platform),
+            input: keyFromEvent(event),
           }),
         ),
     })
@@ -93,7 +96,7 @@ export function registerTerminalHotkeys(
       if (!stroke) return false
       const source = event.source
       if (source && areHotkeysEqual(stroke, parseHotkey(source, platform), platform)) {
-        const input = terminalKeyFromEvent(source, platform)
+        const input = keyFromEvent(source)
         nativePresses.set(source.code, { input, sourceRelease: true })
         nativeSent.add(source)
         send(() => options.terminal.sendGeneratedInput({ type: 'key', input }))
@@ -135,7 +138,7 @@ export function registerTerminalHotkeys(
     const input =
       mapped && !mapped.sourceRelease
         ? { ...mapped.input, action: 'release' as const }
-        : terminalKeyFromEvent(event, platform)
+        : keyFromEvent(event)
     // The shared dispatcher swallows claimed releases at document capture.
     nativeSent.add(event)
     send(() => options.terminal.sendGeneratedInput({ type: 'key', input }))

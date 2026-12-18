@@ -15,24 +15,26 @@ it.each([
   { code: 'Numpad2', key: 'ArrowDown', legacy: '\x1b[B', kitty: 57420 },
   { code: 'Numpad6', key: 'ArrowRight', legacy: '\x1b[C', kitty: 57418 },
   { code: 'Numpad4', key: 'ArrowLeft', legacy: '\x1b[D', kitty: 57417 },
-  { code: 'Numpad5', key: 'Clear', legacy: '\x1b[E', kitty: 57427 },
+  { code: 'Numpad5', key: 'Clear', keyCode: 12, legacy: '\x1b[E', kitty: 57427 },
+  // Firefox on Linux.
+  { code: 'Numpad5', key: 'Unidentified', keyCode: 12, legacy: '\x1b[E', kitty: 57427 },
   { code: 'Numpad7', key: 'Home', legacy: '\x1b[H', kitty: 57423 },
   { code: 'Numpad1', key: 'End', legacy: '\x1b[F', kitty: 57424 },
   { code: 'Numpad0', key: 'Insert', legacy: '\x1b[2~', kitty: 57425 },
   { code: 'NumpadDecimal', key: 'Delete', legacy: '\x1b[3~', kitty: 57426 },
   { code: 'Numpad9', key: 'PageUp', legacy: '\x1b[5~', kitty: 57421 },
   { code: 'Numpad3', key: 'PageDown', legacy: '\x1b[6~', kitty: 57422 },
-])('sends $key for $code with NumLock off', async ({ code, key, legacy, kitty }) => {
+])('sends $key for $code with NumLock off', async ({ legacy, kitty, ...init }) => {
   using pad = await inputFixture(runtime, 'linux')
-  expect(pad.key('keydown', { code, key }).defaultPrevented).toBe(true)
-  pad.key('keydown', { code, key, repeat: true })
-  pad.key('keyup', { code, key })
+  expect(pad.key('keydown', init).defaultPrevented).toBe(true)
+  pad.key('keydown', { ...init, repeat: true })
+  pad.key('keyup', init)
   expect(pad.output).toEqual([legacy, legacy])
 
   pad.output.length = 0
   pad.session.write('\x1b[>11u')
-  pad.key('keydown', { code, key })
-  pad.key('keyup', { code, key })
+  pad.key('keydown', init)
+  pad.key('keyup', init)
   expect(pad.output).toEqual([`\x1b[${kitty}u`, `\x1b[${kitty};1:3u`])
 })
 

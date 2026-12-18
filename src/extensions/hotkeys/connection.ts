@@ -17,6 +17,8 @@ export type TerminalHotkeysOptions = TerminalHotkeyOwnership & {
    */
   readonly clear?: () => unknown
   readonly screenReaderMode?: () => boolean
+  /** Pass the host's `inputHooks.macOptionIsMeta`, so a key sent on after a chord matches. */
+  readonly macOptionIsMeta?: () => boolean
   readonly onError?: (cause: unknown, operation: TerminalCommandId) => void
 }
 

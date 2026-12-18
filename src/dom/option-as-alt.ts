@@ -1,7 +1,10 @@
 /** The `keyCode` of a key taken by an input method or starting a dead key. */
 export const composingKeyCode = 229
 
-/** Plain and shifted characters of the keys whose `keyCode` is not a letter, on a US layout. */
+/**
+ * Plain and shifted characters of the keys whose `keyCode` is not a letter, on a US layout.
+ * Firefox has its own codes, 59, 61 and 173, for the keys others number 186, 187 and 189.
+ */
 const charactersByKeyCode: Readonly<Record<number, readonly [plain: string, shifted: string]>> = {
   32: [' ', ' '],
   48: ['0', ')'],
@@ -14,6 +17,9 @@ const charactersByKeyCode: Readonly<Record<number, readonly [plain: string, shif
   55: ['7', '&'],
   56: ['8', '*'],
   57: ['9', '('],
+  59: [';', ':'],
+  61: ['=', '+'],
+  173: ['-', '_'],
   186: [';', ':'],
   187: ['=', '+'],
   188: [',', '<'],

@@ -6,6 +6,7 @@ import {
   type ValidatedStroke,
 } from '@shaulavo/hotkeys'
 import { terminalKeyCode } from '../../dom/numpad-codes.js'
+import { textWithoutOption } from '../../dom/option-as-alt.js'
 import { isSupportedTerminalKeyCode } from '../../term/key-codes.js'
 import type { TerminalKeyInput } from '../../term/types.js'
 
@@ -101,17 +102,32 @@ function normalizeTerminalKeystroke(keys: string): string {
   )
 }
 
-export function terminalKeyFromEvent(event: KeyboardEvent, platform: Platform): TerminalKeyInput {
+/** What the key types; `consumed` says that Option went into composing it, so it is not Alt. */
+function eventText(event: KeyboardEvent, platform: Platform, macOptionIsMeta: boolean) {
+  const option = platform === 'mac' && event.altKey
+  const plain = option && macOptionIsMeta ? textWithoutOption(event) : undefined
+  if (plain !== undefined) return { text: plain, consumed: false }
+  const text = Array.from(event.key).length === 1 ? event.key : ''
+  return { text, consumed: option && !macOptionIsMeta && text.length > 0 }
+}
+
+export function terminalKeyFromEvent(
+  event: KeyboardEvent,
+  platform: Platform,
+  macOptionIsMeta = false,
+): TerminalKeyInput {
   const input = keyInputFromKeyboardEvent(event, platform)
   let action: TerminalKeyInput['action'] = 'press'
   if (input.repeat) action = 'repeat'
   if (input.type === 'keyup') action = 'release'
+  const { text, consumed } = eventText(event, platform, macOptionIsMeta)
   return {
     action,
     code: terminalKeyCode(event),
     composing: input.composing,
     ...(platform === 'mac' && { macos: true }),
-    text: Array.from(event.key).length === 1 ? event.key : '',
+    text,
+    ...(consumed && { consumedModifiers: { alt: 'unknown' } }),
     modifiers: {
       capsLock: event.getModifierState('CapsLock'),
       numLock: event.getModifierState('NumLock'),

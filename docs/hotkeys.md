@@ -53,6 +53,8 @@ attachTerminalHotkeys(terminal, {
 
 For screen-reader integration, pass `screenReaderMode: () => enabled`. Share the same predicate with `inputHooks.screenReaderMode` when constructing a host from a session. The five Mac text bindings match only while that predicate is false. Core then sends the same text and leaves Cmd chords to the browser too. Browser defaults remain governed by core's screen-reader input hook.
 
+If the host sets `inputHooks.macOptionIsMeta`, pass the same predicate as `macOptionIsMeta`. An unfinished chord that began with Option then sends the same bytes as without the add-on.
+
 ## Share a host dispatcher
 
 ```ts
