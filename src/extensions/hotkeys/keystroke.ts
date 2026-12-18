@@ -5,10 +5,11 @@ import {
   type Platform,
   type ValidatedStroke,
 } from '@shaulavo/hotkeys'
+import { consumedModifiers } from '../../dom/consumed-modifiers.js'
 import { terminalKeyCode } from '../../dom/numpad-codes.js'
 import { textWithoutOption } from '../../dom/option-as-alt.js'
 import { isSupportedTerminalKeyCode } from '../../term/key-codes.js'
-import type { TerminalKeyInput } from '../../term/types.js'
+import type { TerminalKeyInput, TerminalModifiers } from '../../term/types.js'
 
 const punctuationCodes: Readonly<Record<string, string>> = {
   ' ': 'Space',
@@ -102,13 +103,11 @@ function normalizeTerminalKeystroke(keys: string): string {
   )
 }
 
-/** What the key types; `consumed` says that Option went into composing it, so it is not Alt. */
-function eventText(event: KeyboardEvent, platform: Platform, macOptionIsMeta: boolean) {
-  const option = platform === 'mac' && event.altKey
-  const plain = option && macOptionIsMeta ? textWithoutOption(event) : undefined
-  if (plain !== undefined) return { text: plain, consumed: false }
-  const text = Array.from(event.key).length === 1 ? event.key : ''
-  return { text, consumed: option && !macOptionIsMeta && text.length > 0 }
+/** What the key types; with Option as Alt, the text it has without Option. */
+function eventText(event: KeyboardEvent, optionIsAlt: boolean): string {
+  const plain = optionIsAlt && event.altKey ? textWithoutOption(event) : undefined
+  if (plain !== undefined) return plain
+  return Array.from(event.key).length === 1 ? event.key : ''
 }
 
 export function terminalKeyFromEvent(
@@ -120,21 +119,24 @@ export function terminalKeyFromEvent(
   let action: TerminalKeyInput['action'] = 'press'
   if (input.repeat) action = 'repeat'
   if (input.type === 'keyup') action = 'release'
-  const { text, consumed } = eventText(event, platform, macOptionIsMeta)
+  const mac = platform === 'mac'
+  const text = eventText(event, mac && macOptionIsMeta)
+  const modifiers: TerminalModifiers = {
+    capsLock: event.getModifierState('CapsLock'),
+    numLock: event.getModifierState('NumLock'),
+    ...(input.modifiers.ctrl && { control: 'unknown' }),
+    ...(input.modifiers.alt && { alt: 'unknown' }),
+    ...(input.modifiers.shift && { shift: 'unknown' }),
+    ...(input.modifiers.meta && { super: 'unknown' }),
+  }
+  const consumed = consumedModifiers(event, modifiers, text, mac, macOptionIsMeta)
   return {
     action,
     code: terminalKeyCode(event),
     composing: input.composing,
-    ...(platform === 'mac' && { macos: true }),
+    ...(mac && { macos: true }),
     text,
-    ...(consumed && { consumedModifiers: { alt: 'unknown' } }),
-    modifiers: {
-      capsLock: event.getModifierState('CapsLock'),
-      numLock: event.getModifierState('NumLock'),
-      ...(input.modifiers.ctrl && { control: 'unknown' }),
-      ...(input.modifiers.alt && { alt: 'unknown' }),
-      ...(input.modifiers.shift && { shift: 'unknown' }),
-      ...(input.modifiers.meta && { super: 'unknown' }),
-    },
+    ...(consumed && { consumedModifiers: consumed }),
+    modifiers,
   }
 }
