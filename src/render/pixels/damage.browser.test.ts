@@ -10,6 +10,17 @@ function expectPixels(actual: Uint8ClampedArray, expected: Uint8ClampedArray): v
   expect(actual.findIndex((value, index) => value !== expected[index])).toBe(-1)
 }
 
+/** Copies each submitted framebuffer. Another painter can grow their memory, which empties the original. */
+function recordUploads(context: CanvasRenderingContext2D) {
+  const submit = context.putImageData.bind(context)
+  let pixels = new Uint8ClampedArray()
+  const spy = vi.spyOn(context, 'putImageData').mockImplementation((...args: unknown[]) => {
+    pixels = (args[0] as ImageData).data.slice()
+    Reflect.apply(submit, context, args)
+  })
+  return { spy, lastPixels: () => pixels }
+}
+
 const cleanups: (() => void)[] = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).toReversed()) cleanup()
@@ -61,7 +72,8 @@ it.each([1, 1.25, 1.5, 2])(
       renderer.notifyWrite()
       clock.flushFrame()
     }
-    const upload = vi.spyOn(canvas.getContext('2d')!, 'putImageData')
+    const uploads = recordUploads(canvas.getContext('2d')!)
+    const upload = uploads.spy
     const copy = vi.spyOn(canvas.getContext('2d')!, 'drawImage')
     terminal.write('\x1b[1;10HZ')
     renderer.notifyWrite()
@@ -76,14 +88,14 @@ it.each([1, 1.25, 1.5, 2])(
       schedulerClock: referenceClock,
     })
     cleanups.push(() => reference.dispose())
-    const referenceUpload = vi.spyOn(referenceCanvas.getContext('2d')!, 'putImageData')
+    const referenceUploads = recordUploads(referenceCanvas.getContext('2d')!)
     referenceClock.flushFrame()
     const rgba = () => canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
     expectPixels(
       rgba(),
       referenceCanvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data,
     )
-    expectPixels(upload.mock.lastCall![0].data, referenceUpload.mock.lastCall![0].data)
+    expectPixels(uploads.lastPixels(), referenceUploads.lastPixels())
     const packing: (boolean | undefined)[] = []
     for (const content of [
       '\x1b[1;9H\x1b[?25h',
@@ -112,7 +124,7 @@ it.each([1, 1.25, 1.5, 2])(
         rgba(),
         referenceCanvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data,
       )
-      expectPixels(upload.mock.lastCall![0].data, referenceUpload.mock.lastCall![0].data)
+      expectPixels(uploads.lastPixels(), referenceUploads.lastPixels())
     }
     expect(packing.every((packed) => packed === true)).toBe(true)
     const styled = paint.mock.calls.filter(
@@ -143,7 +155,7 @@ it.each([1, 1.25, 1.5, 2])(
       rgba(),
       referenceCanvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data,
     )
-    expectPixels(upload.mock.lastCall![0].data, referenceUpload.mock.lastCall![0].data)
+    expectPixels(uploads.lastPixels(), referenceUploads.lastPixels())
   },
 )
 

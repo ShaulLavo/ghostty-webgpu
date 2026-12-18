@@ -3,10 +3,27 @@ const builtin = @import("builtin");
 const simd = std.Target.wasm.featureSetHas(builtin.cpu.features, .simd128);
 
 extern var __heap_base: u8;
+/// 2 GiB, so that every offset stays positive in JavaScript. The build sets the same maximum.
+const max_memory: u32 = 1 << 31;
+const max_allocation: u32 = (1 << 28) - block_bytes;
+
+/// Blocks fill the heap in address order. Free blocks never touch each other or the heap's end.
+const Block = extern struct {
+    bytes: u32,
+    /// The block just below, or 0.
+    below: u32,
+    /// Neighbours in the list of free blocks of this size class, or 0. `in_use` in both otherwise.
+    newer: u32,
+    older: u32,
+};
+const block_bytes = @sizeOf(Block);
+const in_use: u32 = std.math.maxInt(u32);
+
 var heap_start: u32 = 0;
 var heap_end: u32 = 0;
-const Block = extern struct { bytes: u32, live: u32, reserved0: u32, reserved1: u32 };
-const block_bytes = @sizeOf(Block);
+var top_block: u32 = 0;
+/// Free blocks by the power of two at or below their size, newest first.
+var free_blocks: [32]u32 = @splat(0);
 
 fn memoryBytes() u32 {
     return @as(u32, @intCast(@wasmMemorySize(0))) * 65536;
@@ -21,72 +38,117 @@ fn blockAt(ptr: u32) *Block {
     return @ptrFromInt(ptr);
 }
 
-fn reuseBlock(ptr: u32, bytes: u32) u32 {
+fn sizeClass(bytes: u32) usize {
+    return 31 - @clz(bytes);
+}
+
+fn addFree(ptr: u32) void {
+    const list = &free_blocks[sizeClass(blockAt(ptr).bytes)];
+    blockAt(ptr).newer = 0;
+    blockAt(ptr).older = list.*;
+    if (list.* != 0) blockAt(list.*).newer = ptr;
+    list.* = ptr;
+}
+
+fn removeFree(ptr: u32) void {
     const block = blockAt(ptr);
-    if (block.live != 0 or block.bytes < bytes) return 0;
+    if (block.older != 0) blockAt(block.older).newer = block.newer;
+    if (block.newer != 0) blockAt(block.newer).older = block.older;
+    if (block.newer == 0) free_blocks[sizeClass(block.bytes)] = block.older;
+}
+
+fn findFree(bytes: u32) u32 {
+    for (free_blocks[sizeClass(bytes)..]) |newest| {
+        var ptr = newest;
+        // Only the first class can hold blocks that are too small.
+        while (ptr != 0) : (ptr = blockAt(ptr).older) if (blockAt(ptr).bytes >= bytes) return ptr;
+    }
+    return 0;
+}
+
+fn reuseBlock(ptr: u32, bytes: u32) u32 {
+    removeFree(ptr);
+    const block = blockAt(ptr);
     const spare = block.bytes - bytes;
     if (spare >= block_bytes + 16) {
-        blockAt(ptr + block_bytes + bytes).* = .{ .bytes = spare - block_bytes, .live = 0, .reserved0 = 0, .reserved1 = 0 };
+        const rest = ptr + block_bytes + bytes;
+        blockAt(rest + spare).below = rest;
+        blockAt(rest).* = .{ .bytes = spare - block_bytes, .below = ptr, .newer = 0, .older = 0 };
+        addFree(rest);
         block.bytes = bytes;
     }
-    block.live = 1;
+    block.newer = in_use;
+    block.older = in_use;
     return ptr + block_bytes;
 }
 
-export fn compose_alloc(requested: u32) u32 {
-    if (requested == 0 or requested > 268435440) return 0;
-    const bytes = (requested + 15) & ~@as(u32, 15);
+fn appendBlock(bytes: u32) u32 {
     if (heap_start == 0) {
         heap_start = (@as(u32, @intCast(@intFromPtr(&__heap_base))) + 15) & ~@as(u32, 15);
         heap_end = heap_start;
     }
-    var ptr = heap_start;
-    while (ptr < heap_end) : (ptr += block_bytes + blockAt(ptr).bytes) {
-        const reused = reuseBlock(ptr, bytes);
-        if (reused != 0) return reused;
-    }
     const next = @as(u64, heap_end) + block_bytes + bytes;
-    if (next > 268435456) return 0;
+    if (next > max_memory) return 0;
     const available = memoryBytes();
     if (next > available and @wasmMemoryGrow(0, @intCast((next - available + 65535) / 65536)) == -1) return 0;
-    blockAt(heap_end).* = .{ .bytes = bytes, .live = 1, .reserved0 = 0, .reserved1 = 0 };
-    const result = heap_end + block_bytes;
+    blockAt(heap_end).* = .{ .bytes = bytes, .below = top_block, .newer = in_use, .older = in_use };
+    top_block = heap_end;
     heap_end = @intCast(next);
-    return result;
+    return top_block + block_bytes;
 }
 
-fn coalesce(ptr: u32) void {
-    const block = blockAt(ptr);
-    var next = ptr + block_bytes + block.bytes;
-    while (next < heap_end) {
-        const after = blockAt(next);
-        if (after.live != 0) break;
-        block.bytes += block_bytes + after.bytes;
-        next = ptr + block_bytes + block.bytes;
-    }
+export fn compose_alloc(requested: u32) u32 {
+    if (requested == 0 or requested > max_allocation) return 0;
+    const bytes = (requested + 15) & ~@as(u32, 15);
+    const free = findFree(bytes);
+    if (free != 0) return reuseBlock(free, bytes);
+    return appendBlock(bytes);
 }
 
-fn freeBlock(ptr: u32, previous: u32) i32 {
+/// The block in use whose memory starts at `offset`, or 0.
+fn usedBlock(offset: u32) u32 {
+    if (offset % 16 != 0 or offset < heap_start + block_bytes or offset >= heap_end) return 0;
+    const ptr = offset - block_bytes;
     const block = blockAt(ptr);
-    if (block.live == 0) return 0;
-    block.live = 0;
-    var combined = ptr;
-    if (previous != 0 and blockAt(previous).live == 0) {
-        blockAt(previous).bytes += block_bytes + block.bytes;
-        combined = previous;
-    }
-    coalesce(combined);
-    return 1;
+    if (block.newer != in_use or block.older != in_use) return 0;
+    if (ptr == top_block) return ptr;
+    const above = @as(u64, offset) + block.bytes;
+    if (above >= heap_end or above % 16 != 0 or blockAt(@intCast(above)).below != ptr) return 0;
+    return ptr;
+}
+
+fn isFree(ptr: u32) bool {
+    return blockAt(ptr).newer != in_use;
+}
+
+fn join(lower: u32, upper: u32) void {
+    blockAt(lower).bytes += block_bytes + blockAt(upper).bytes;
 }
 
 export fn compose_free(offset: u32) i32 {
-    var previous: u32 = 0;
-    var ptr = heap_start;
-    while (ptr < heap_end) : (ptr += block_bytes + blockAt(ptr).bytes) {
-        if (ptr + block_bytes == offset) return freeBlock(ptr, previous);
-        previous = ptr;
+    var ptr = usedBlock(offset);
+    if (ptr == 0) return 0;
+    blockAt(ptr).newer = 0;
+    const above = offset + blockAt(ptr).bytes;
+    if (above < heap_end and isFree(above)) {
+        removeFree(above);
+        join(ptr, above);
     }
-    return 0;
+    const below = blockAt(ptr).below;
+    if (below != 0 and isFree(below)) {
+        removeFree(below);
+        join(below, ptr);
+        ptr = below;
+    }
+    const end = ptr + block_bytes + blockAt(ptr).bytes;
+    if (end == heap_end) {
+        heap_end = ptr;
+        top_block = blockAt(ptr).below;
+        return 1;
+    }
+    blockAt(end).below = ptr;
+    addFree(ptr);
+    return 1;
 }
 
 fn validFrame(ptr: u32, width: u32, height: u32) bool {

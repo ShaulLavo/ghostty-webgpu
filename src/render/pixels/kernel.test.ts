@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runtimeWasmAssets } from '../../core/assets.js'
-import { canvasWasmAssets, ComposeKernel, type ComposeExports } from './kernel.js'
+import {
+  canvasWasmAssets,
+  ComposeKernel,
+  sharedComposeKernel,
+  type ComposeExports,
+} from './kernel.js'
 import { requestUrl } from '../../tests/request-url.js'
 
 const root = resolve(import.meta.dirname, '../../..')
@@ -77,7 +82,7 @@ function buildOracle(output: string, scalar: boolean): void {
         '-Wl,--export-memory',
         '-Wl,-z,stack-size=65536',
         '-Wl,--initial-memory=131072',
-        '-Wl,--max-memory=268435456',
+        '-Wl,--max-memory=2147483648',
         '-Wl,--strip-all',
       ],
       ['alloc', 'free', 'clear', 'fill', 'stamp', 'move'].map(
@@ -192,6 +197,34 @@ function verifyMemoryEndMoves(kernel: ComposeKernel, width: number): void {
   }
 }
 
+function verifyRandomBlocks(kernel: ComposeKernel): void {
+  let seed = 0x51cafe
+  const random = (limit: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return (seed >>> 8) % limit
+  }
+  const start = kernel.allocate(16)
+  kernel.release(start)
+  const blocks: { offset: number; bytes: number; tag: number }[] = []
+  for (let step = 0; step < 4000; step++) {
+    if (blocks.length < 200 || random(2) === 0) {
+      const bytes = 1 + random(random(20) === 0 ? 40_000 : 600)
+      const block = { offset: kernel.allocate(bytes), bytes, tag: random(256) }
+      view(kernel, block.offset, bytes).fill(block.tag)
+      blocks.push(block)
+      continue
+    }
+    const [block] = blocks.splice(random(blocks.length), 1)
+    const { offset, bytes, tag } = block!
+    expect(view(kernel, offset, bytes).every((byte) => byte === tag)).toBe(true)
+    kernel.release(offset)
+    expect(kernel.exports.compose_free(offset)).toBe(0)
+  }
+  for (const { offset } of blocks) kernel.release(offset)
+  expect(kernel.allocate(16)).toBe(start)
+  kernel.release(start)
+}
+
 describe('compositor asset loading', () => {
   it('declares the same compositor files as the package asset manifest', () => {
     expect(canvasWasmAssets.canvasCompose.href).toBe(runtimeWasmAssets.canvasCompose.href)
@@ -223,16 +256,42 @@ describe('compositor asset loading', () => {
     expect(requestUrl(fetchMock.mock.calls[1]![0])).toContain('canvas-compose-scalar.wasm')
     expect(kernel.memory.buffer.byteLength).toBe(131072)
   })
+
+  it('shares one kernel per asset between painters that start together or later', async () => {
+    const bytes = readFileSync(resolve(root, 'canvas-compose.wasm'))
+    const fetchMock = vi.fn(async () => new Response(bytes))
+    vi.stubGlobal('fetch', fetchMock)
+    const asset = 'https://assets.test/shared.wasm'
+    const [first, second] = await Promise.all([
+      sharedComposeKernel(asset),
+      sharedComposeKernel(new URL(asset)),
+    ])
+    expect(second).toBe(first)
+    expect(await sharedComposeKernel(asset)).toBe(first)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(await sharedComposeKernel('https://assets.test/other.wasm')).not.toBe(first)
+  })
+
+  it('loads the shared kernel again after a failed download', async () => {
+    const bytes = readFileSync(resolve(root, 'canvas-compose.wasm'))
+    const fetchMock = vi
+      .fn(async () => new Response(bytes))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const asset = 'https://assets.test/retried.wasm'
+    await expect(sharedComposeKernel(asset)).rejects.toThrow('composition is unavailable')
+    await expect(sharedComposeKernel(asset)).resolves.toBeInstanceOf(ComposeKernel)
+  })
 })
 
 describe.skipIf(!compilerAvailable)(
   'C and Zig scalar/SIMD composition (requires Zig compiler and bundled Clang)',
   () => {
-    it('keeps ordinary unshared memory and the original initial size and growth ceiling', () => {
+    it('keeps ordinary unshared memory and a 2 GiB growth ceiling', () => {
       for (const arm of arms) {
         expect(arm.memory.buffer).toBeInstanceOf(ArrayBuffer)
         expect(arm.memory.buffer.byteLength).toBe(131072)
-        expect(() => arm.memory.grow(4096)).toThrow(RangeError)
+        expect(() => arm.memory.grow(32768)).toThrow(RangeError)
       }
     })
 
@@ -537,6 +596,10 @@ describe.skipIf(!compilerAvailable)(
           arm.release(guard)
         }
       }
+    })
+
+    it('keeps every block intact while blocks of many sizes come and go', () => {
+      for (const kernel of arms) verifyRandomBlocks(kernel)
     })
 
     it('recycles allocations and refreshes offset views after growth', () => {

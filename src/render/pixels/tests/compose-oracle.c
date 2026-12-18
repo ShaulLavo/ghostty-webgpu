@@ -32,7 +32,7 @@ uint32_t compose_alloc(uint32_t bytes) {
     ptr += sizeof(Block) + block->bytes;
   }
   uint64_t next = (uint64_t)heap_end + sizeof(Block) + bytes;
-  if (next > 268435456u) return 0;
+  if (next > 2147483648u) return 0;
   uint32_t available = memory_bytes();
   if (next > available && __builtin_wasm_memory_grow(0, (next - available + 65535u) / 65536u) == (size_t)-1) return 0;
   Block *block = (Block *)(uintptr_t)heap_end;
