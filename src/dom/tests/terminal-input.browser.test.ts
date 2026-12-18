@@ -34,6 +34,7 @@ import type {
   GhosttyWebGpuTerminalOptions,
 } from '../types.js'
 import { deferred } from '../../tests/deferred.js'
+import { emptied } from './input-fixture.js'
 
 declare module 'vitest/internal/browser' {
   interface BrowserCommands {
@@ -1081,6 +1082,7 @@ describe('Terminal DOM host', () => {
     // Chromium emits no later non-composing input when this value is final.
     dispatchComposition(textarea, 'compositionend', '日本')
     expect(decodedOutput(output)).toEqual(['日本'])
+    await emptied(textarea)
 
     dispatchComposition(textarea, 'compositionstart')
     dispatchInput(textarea, 'nihao', {
@@ -1090,15 +1092,18 @@ describe('Terminal DOM host', () => {
     })
     dispatchComposition(textarea, 'compositionend', '你好')
     dispatchInput(textarea, '你好', { data: '你好', inputType: 'insertText', isComposing: false })
+    await emptied(textarea)
 
     dispatchComposition(textarea, 'compositionstart')
     dispatchInput(textarea, '😀', { data: '😀', inputType: 'insertText', isComposing: false })
     dispatchComposition(textarea, 'compositionend', '😀')
+    await emptied(textarea)
 
     const dead = dispatchKey(textarea, 'keydown', { code: 'Quote', key: 'Dead' })
     dispatchComposition(textarea, 'compositionstart')
     dispatchComposition(textarea, 'compositionend', 'é')
     dispatchInput(textarea, 'é', { data: 'é', inputType: 'insertText', isComposing: false })
+    await emptied(textarea)
 
     dispatchComposition(textarea, 'compositionstart')
     dispatchInput(textarea, 'cancel', {
@@ -1119,7 +1124,9 @@ describe('Terminal DOM host', () => {
       inputType: 'insertReplacementText',
       isComposing: false,
     })
+    await emptied(textarea)
     dispatchInput(textarea, 'same', { data: 'same', inputType: 'insertText' })
+    await emptied(textarea)
     dispatchInput(textarea, 'same', { data: 'same', inputType: 'insertText' })
 
     expect(dead.defaultPrevented).toBe(false)
@@ -1132,7 +1139,7 @@ describe('Terminal DOM host', () => {
       'same',
       'same',
     ])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it.each([
@@ -1178,7 +1185,7 @@ describe('Terminal DOM host', () => {
 
     expect(compositions).toEqual([expected])
     expect(output).toEqual([new TextEncoder().encode(expected)])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it.each([
@@ -1204,7 +1211,7 @@ describe('Terminal DOM host', () => {
     await commands.insertText('A Ω世界🙂\nsecond')
 
     expect(output).toEqual([new TextEncoder().encode(test.expected)])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it('sends multi-line text once when the browser announces no beforeinput', async () => {
@@ -1219,7 +1226,7 @@ describe('Terminal DOM host', () => {
     document.execCommand('insertText', false, 'four')
 
     expect(decodedOutput(output)).toEqual(['one\ntwo\nthree', 'four'])
-    expect(terminal.textarea!.value).toBe('')
+    await emptied(terminal.textarea!)
   })
 
   it.each([null, 'one\ntwo'])(
@@ -1250,7 +1257,7 @@ describe('Terminal DOM host', () => {
       dispatchComposition(textarea, 'compositionend', text)
 
       expect(decodedOutput(output)).toEqual([text])
-      expect(textarea.value).toBe('')
+      await emptied(textarea)
     },
   )
 
@@ -1267,7 +1274,7 @@ describe('Terminal DOM host', () => {
     document.execCommand('insertText', false, 'new')
 
     expect(decodedOutput(output)).toEqual(['foo', 'bar', 'new'])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it.each([
@@ -1294,7 +1301,7 @@ describe('Terminal DOM host', () => {
     textarea.dispatchEvent(new InputEvent('input', { inputType }))
 
     expect(decodedOutput(output)).toEqual(expected)
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it.each([
@@ -1381,7 +1388,7 @@ describe('Terminal DOM host', () => {
     await commands.insertText(test.text)
 
     expect(output).toEqual([new TextEncoder().encode(test.expected)])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it.each([
@@ -1411,7 +1418,7 @@ describe('Terminal DOM host', () => {
           new TextEncoder().encode(`${prefix}${text}${suffix}`),
           new TextEncoder().encode(text),
         ])
-        expect(textarea.value).toBe('')
+        await emptied(textarea)
       } finally {
         terminal.dispose()
       }
@@ -1487,6 +1494,7 @@ describe('Terminal DOM host', () => {
     dispatchComposition(textarea, 'compositionend', '中')
     dispatchInput(textarea, '', { data: '中', inputType: 'insertCompositionText' })
     await commands.insertText('中')
+    await emptied(textarea)
     dispatchInput(textarea, 'replacement', { data: null, inputType: 'insertReplacementText' })
 
     const clipboardData = new DataTransfer()
@@ -1508,7 +1516,7 @@ describe('Terminal DOM host', () => {
       'after reset',
     ])
     expect(paste.defaultPrevented).toBe(true)
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it('claims one browser edit and leaves the next identical edit available to its new owner', async () => {
@@ -1523,7 +1531,6 @@ describe('Terminal DOM host', () => {
       const text = input.type === 'composition' ? input.text : input.data
       if (typeof text !== 'string') return 'pass'
       claimed.push(text)
-      expect(textarea.value).toBe('')
       return 'claim'
     })
     textarea.focus()
@@ -1535,7 +1542,7 @@ describe('Terminal DOM host', () => {
 
     await commands.insertText(text)
     expect(output).toEqual([new TextEncoder().encode(text)])
-    expect(textarea.value).toBe('')
+    await emptied(textarea)
   })
 
   it('shows renderer-aligned IME preedit and clears it without scheduling terminal work', async () => {
@@ -2216,12 +2223,14 @@ describe('Terminal DOM host', () => {
       new InputEvent('beforeinput', { bubbles: true, inputType: 'insertLineBreak' }),
     )
     dispatchInput(textarea, '\n', { data: null, inputType: 'insertLineBreak' })
+    await emptied(textarea)
 
     dispatchKey(textarea, 'keydown', { code: '', key: 'Unidentified', keyCode: 229 })
     textarea.dispatchEvent(
       new InputEvent('beforeinput', { bubbles: true, inputType: 'insertParagraph' }),
     )
     dispatchInput(textarea, '\n', { data: null, inputType: 'insertParagraph' })
+    await emptied(textarea)
 
     expect(decodedOutput(output)).toEqual(['\x7f', '\x1b[3~', '\r', '\r'])
 
@@ -2233,6 +2242,7 @@ describe('Terminal DOM host', () => {
       new InputEvent('beforeinput', { bubbles: true, inputType: 'insertLineBreak' }),
     )
     dispatchInput(textarea, '\n', { data: null, inputType: 'insertLineBreak' })
+    await emptied(textarea)
     textarea.dispatchEvent(
       new InputEvent('beforeinput', { bubbles: true, inputType: 'deleteContentBackward' }),
     )

@@ -13,6 +13,7 @@ import { TerminalInputType, type TerminalTextInputType } from '../extensions/typ
 import { macEditingText } from './mac-editing-keys.js'
 import { terminalKeyCode } from './numpad-codes.js'
 import { composingKeyCode, textWithoutOption } from './option-as-alt.js'
+import { TakenText } from './taken-text.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -270,7 +271,7 @@ function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
 
-/** The textarea is emptied after each edit, so undo, redo and deletes only bring back old text. */
+/** Taken text leaves the textarea, so undo, redo and deletes only bring back old text. */
 function restoresOldText(inputType: string): boolean {
   return /^(?:history|delete|format)/.test(inputType)
 }
@@ -339,6 +340,10 @@ class BrowserInputController implements DomInputController {
   private get composing(): boolean {
     return this.composition.phase === CompositionPhase.active
   }
+
+  private get compositionHoldsText(): boolean {
+    return this.composing || this.composition.phase === CompositionPhase.awaiting
+  }
   private encodingGeneration = 0
   private readonly composingKeyPresses = new Set<string>()
   private readonly deferredMacCommandPresses = new Map<string, KeyboardEvent>()
@@ -348,8 +353,10 @@ class BrowserInputController implements DomInputController {
   private readonly forwardedKeyPresses = new Map<string, KeyboardEvent>()
   private readonly pressedModifierCodes = new Set<string>()
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
+  private readonly text: TakenText
 
   constructor(private readonly options: DomInputControllerOptions) {
+    this.text = new TakenText(options.textarea, () => this.compositionHoldsText)
     this.platform = options.platform ?? inputPlatform()
     try {
       this.installListeners()
@@ -412,6 +419,7 @@ class BrowserInputController implements DomInputController {
 
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
+    this.commitAwaited()
     this.deleteSent = false
     this.keyEchoes = false
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
@@ -424,22 +432,38 @@ class BrowserInputController implements DomInputController {
     if (this.composition.phase === CompositionPhase.cancelled) return
     if (this.composition.phase !== CompositionPhase.active) return
     const { committed, value } = this.composition
-    const data = event.data ?? ''
+    const composed = event.data ?? ''
+    const data = this.text.committed(composed, value)
     this.composition = { phase: CompositionPhase.idle }
     this.setCompositionValue('')
-    if (committed) return
+    const nothingNew = composed.length > 0 && data.length === 0
+    if (committed || nothingNew) {
+      this.text.take()
+      return
+    }
     if (data.length === 0) {
       this.composition = { phase: CompositionPhase.cancelled }
-      this.options.textarea.value = ''
+      this.text.empty()
       return
     }
     if (value.length === 0 || value !== data) {
       this.composition = { phase: CompositionPhase.awaiting, value: data }
+      // Browsers that deliver the final input do so in this task.
+      setTimeout(this.commitAwaited)
       return
     }
     // Browsers may deliver the same final input after compositionend.
     this.composition = { phase: CompositionPhase.ended, value }
-    this.options.textarea.value = ''
+    this.text.take()
+    this.invokeSession(TerminalInputType.composition, value)
+  }
+
+  /** Sends a composition whose final input never came, before anything that follows it. */
+  private readonly commitAwaited = (): void => {
+    if (this.composition.phase !== CompositionPhase.awaiting) return
+    const { value } = this.composition
+    this.composition = { phase: CompositionPhase.idle }
+    this.text.take()
     this.invokeSession(TerminalInputType.composition, value)
   }
 
@@ -448,6 +472,11 @@ class BrowserInputController implements DomInputController {
     const input = event as InputEvent
     const inputType = input.inputType ?? ''
     const compositionInput = input.isComposing || inputType.includes('Composition')
+    // Chromium ends a composition for an undo without a `compositionend`.
+    if (this.composing && !compositionInput && inputType.startsWith('history')) {
+      this.setCompositionValue('')
+      this.composition = { phase: CompositionPhase.idle }
+    }
     if (
       !compositionInput &&
       (this.composition.phase === CompositionPhase.ended ||
@@ -456,11 +485,11 @@ class BrowserInputController implements DomInputController {
       this.composition = { phase: CompositionPhase.idle }
     }
     if (this.composition.phase === CompositionPhase.cancelled) {
-      this.options.textarea.value = ''
+      this.text.empty()
       return
     }
     if (input.isComposing) {
-      this.setCompositionValue(this.options.textarea.value)
+      this.setCompositionValue(this.text.fresh())
       return
     }
     const deleteSent = this.deleteSent
@@ -468,8 +497,8 @@ class BrowserInputController implements DomInputController {
     const echoed = this.keyEchoes
     this.keyEchoes = false
     // A multi-line edit fires one event per line, and the first already took the whole text.
-    const value = this.options.textarea.value
-    this.options.textarea.value = ''
+    const value = this.text.fresh()
+    this.text.take()
     if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
       const controlKey = softKeyboardControlCode(inputType, value)
       if (controlKey) {
@@ -508,7 +537,8 @@ class BrowserInputController implements DomInputController {
     if (!event.clipboardData) return
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
-    this.options.textarea.value = ''
+    this.commitAwaited()
+    this.text.empty()
     this.invokeSession(TerminalInputType.paste, value)
   }
 
@@ -516,6 +546,11 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.updateModifierTracking(event)
     this.keyEchoes = false
+    // A soft keyboard's edit follows its key and still counts on the text being there.
+    if (event.type === 'keydown' && !isComposingKey(event, this.composing)) {
+      this.commitAwaited()
+      this.text.emptyTaken()
+    }
     if (event.type === 'keyup') this.claimedSoftInput = false
     if (this.options.claimKey?.(event)) {
       // Only unsupported keydowns (e.g. mobile Unidentified) need suppression of follow-up soft edits.
@@ -872,7 +907,7 @@ class BrowserInputController implements DomInputController {
     this.pressedModifierCodes.clear()
     this.forwardedKeyPresses.clear()
     this.suppressedShortcuts.clear()
-    this.options.textarea.value = ''
+    this.text.empty()
   }
 }
 

@@ -14,6 +14,7 @@ import type {
 import { Terminal as WorkerTerminal } from '../../worker/index.js'
 import { ExtensionManager } from '../../extensions/manager.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
+import { emptied } from './input-fixture.js'
 
 const terminals: Terminal[] = []
 const workerTerminals: WorkerTerminal[] = []
@@ -691,6 +692,7 @@ describe('public extension activation', () => {
     Object.defineProperty(paste, 'clipboardData', { value: clipboardData })
     terminal.textarea!.dispatchEvent(paste)
     compose(terminal, '中', 'end-first')
+    await emptied(terminal.textarea!)
     terminal.textarea!.value = 'text'
     terminal.textarea!.dispatchEvent(
       new InputEvent('input', {
@@ -848,6 +850,7 @@ describe('public extension activation', () => {
     terminal.onData(({ bytes: data }) => output.push(decoder.decode(data)))
     compose(terminal, '中', 'end-only')
     const textarea = terminal.textarea!
+    await emptied(textarea)
     textarea.value = '中'
     textarea.dispatchEvent(new InputEvent('input', { data: '中', inputType: 'insertText' }))
     expect(inputs).toEqual([
@@ -898,6 +901,7 @@ describe('public extension activation', () => {
     expect(tail.inputType).toBe('insertCompositionText')
     textarea.dispatchEvent(tail)
     expect(output).toEqual(['中'])
+    await emptied(textarea)
     textarea.dispatchEvent(new InputEvent('beforeinput', { data: '中', inputType: 'insertText' }))
     textarea.value = '中'
     textarea.dispatchEvent(new InputEvent('input', { data: '中', inputType: 'insertText' }))
@@ -1325,6 +1329,7 @@ describe('public worker extension integration', () => {
       }),
     )
     textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '中' }))
+    await emptied(textarea)
     textarea.value = '中'
     textarea.dispatchEvent(
       new InputEvent('input', {
