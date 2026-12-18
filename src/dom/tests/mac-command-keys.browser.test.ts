@@ -185,17 +185,69 @@ it('sends Cmd+K on the alternate screen only, and Cmd+J and Cmd+E without a sele
   expect(output).toEqual(['\x1b[107;9u'])
 })
 
-it('follows the layout for letters and the position for digits', async () => {
+/** Keys of macOS's own layouts, with the `keyCode` that Chromium and Safari report for them. */
+const layoutChords: readonly (KeyboardEventInit & { name: string; kept: boolean })[] = [
+  { name: 'Dvorak D', code: 'KeyH', key: 'd', keyCode: 68, kept: true },
+  { name: 'Dvorak S', code: 'Semicolon', key: 's', keyCode: 83, kept: false },
+  { name: 'French 1', code: 'Digit1', key: '&', keyCode: 49, kept: true },
+  { name: 'French 9', code: 'Digit9', key: 'ç', keyCode: 57, kept: false },
+  { name: 'French 0', code: 'Digit0', key: 'à', keyCode: 48, kept: false },
+  { name: 'French $', code: 'BracketRight', key: '$', keyCode: 221, kept: false },
+  { name: 'German ü', code: 'BracketLeft', key: 'ü', keyCode: 219, kept: false },
+  { name: 'German ß', code: 'Minus', key: 'ß', keyCode: 189, kept: false },
+  { name: 'German +', code: 'BracketRight', key: '+', keyCode: 187, kept: true },
+  { name: 'German <', code: 'Backquote', key: '<', keyCode: 188, kept: false },
+  { name: 'Russian W', code: 'KeyW', key: 'w', keyCode: 87, kept: true },
+  { name: 'French ?', code: 'KeyM', key: '?', keyCode: 191, shiftKey: true, kept: true },
+  { name: 'German ;', code: 'Comma', key: ';', keyCode: 186, shiftKey: true, kept: true },
+  { name: 'German ?', code: 'Minus', key: '?', keyCode: 191, shiftKey: true, kept: false },
+  { name: 'Swedish Å', code: 'BracketLeft', key: 'Å', keyCode: 219, shiftKey: true, kept: false },
+  { name: 'Brazilian {', code: 'BracketRight', key: '{', keyCode: 219, shiftKey: true, kept: true },
+  { name: 'Danish I', code: 'KeyI', key: '|', keyCode: 220, altKey: true, kept: true },
+  { name: 'Dvorak I', code: 'KeyG', key: 'Dead', keyCode: 73, altKey: true, kept: true },
+  { name: 'Swedish +', code: 'Minus', key: '+', keyCode: 187, ctrlKey: true, kept: false },
+  { name: 'Arabic F', code: 'KeyF', key: 'ب', keyCode: 70, ctrlKey: true, kept: true },
+]
+
+it('matches the character a key types on its layout, as Ghostty does', async () => {
   using input = await inputFixture(runtime, 'mac')
   input.session.write('\x1b[>1u')
+  for (const { name, kept, ...init } of layoutChords) {
+    input.output.length = 0
+    input.key('keydown', { ...init, metaKey: true })
+    input.key('keyup', { ...init, metaKey: true })
+    expect(input.output.length, name).toBe(kept ? 0 : 1)
+  }
+})
 
-  // Dvorak types D on the H key and S on the semicolon key; French types & on the 1 key.
-  input.key('keydown', { code: 'KeyH', key: 'd', keyCode: 68, metaKey: true })
-  input.key('keydown', { code: 'Digit1', key: '&', keyCode: 49, metaKey: true })
+it.each([true, false])('keeps a dead Option+Cmd+I when Option as Meta is %s', async (meta) => {
+  using input = await inputFixture(runtime, 'mac', { macOptionIsMeta: () => meta })
+  input.session.write('\x1b[>1u')
+  input.key('keydown', { code: 'KeyI', key: 'Dead', keyCode: 73, ...held['Option+Cmd'] })
   expect(input.output).toEqual([])
+})
 
-  input.key('keydown', { code: 'Semicolon', key: 's', keyCode: 83, metaKey: true })
-  expect(input.output).toHaveLength(1)
+it.each([
+  { code: 'ArrowUp', key: 'ArrowUp', sent: ['1;1:1A', '1;1:2A', '1;1:3A'] },
+  { code: 'KeyD', key: 'd', sent: ['100u', '100;1:2u', '100;1:3u'] },
+  // Copy and paste take their keys the same way.
+  { code: 'KeyV', key: 'v', sent: ['118u', '118;1:2u', '118;1:3u'] },
+])('lets go of a held $key after Command joined it', async ({ sent, ...init }) => {
+  using input = await inputFixture(runtime, 'mac')
+  input.session.write('\x1b[>11u')
+  input.key('keydown', init)
+  input.key('keydown', { code: 'MetaLeft', key: 'Meta', metaKey: true })
+  input.key('keydown', { ...init, metaKey: true, repeat: true })
+  input.key('keyup', { code: 'MetaLeft', key: 'Meta' })
+  input.key('keydown', { ...init, repeat: true })
+  input.key('keyup', init)
+  expect(input.output).toEqual(sent.map((event) => `\x1b[${event}`))
+
+  input.output.length = 0
+  input.key('keydown', { ...init, metaKey: true })
+  input.key('keydown', { ...init, repeat: true })
+  input.key('keyup', init)
+  expect(input.output).toEqual([])
 })
 
 it('leaves the kept keys to the browser for a screen reader', async () => {

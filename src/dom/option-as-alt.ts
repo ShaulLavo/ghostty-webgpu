@@ -34,16 +34,11 @@ const charactersByKeyCode: Readonly<Record<number, readonly [plain: string, shif
 }
 
 /** The letter a key types, following the layout; a dead key has only its position to go by. */
-function keyLetter(event: KeyboardEvent): string | undefined {
+export function keyLetter(event: KeyboardEvent): string | undefined {
   const letter = String.fromCharCode(event.keyCode)
   if (/^[A-Z]$/.test(letter)) return letter
   if (event.keyCode !== 0 && event.keyCode !== composingKeyCode) return undefined
   return /^Key([A-Z])$/.exec(event.code)?.[1]
-}
-
-/** What the key types without any modifier. */
-export function unshiftedText(event: KeyboardEvent): string | undefined {
-  return keyLetter(event)?.toLowerCase() ?? charactersByKeyCode[event.keyCode]?.[0]
 }
 
 /**

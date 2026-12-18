@@ -647,6 +647,11 @@ class BrowserInputController implements DomInputController {
     pressPolicy: SuppressedShortcutPolicy,
     repeatPolicy: SuppressedShortcutPolicy,
   ): void {
+    // The program has this press, so it still needs the later repeats and the release.
+    if (event.repeat && this.forwardedKeyPresses.has(event.code)) {
+      applyShortcutPolicy(event, repeatPolicy)
+      return
+    }
     this.suppressedShortcuts.set(event.code, repeatPolicy)
     applyShortcutPolicy(event, pressPolicy)
   }
@@ -695,7 +700,8 @@ class BrowserInputController implements DomInputController {
   /** Text keys are left to the browser's shortcuts; the others would scroll or edit the page. */
   private keepMacCommandKey(event: KeyboardEvent): boolean {
     if (this.platform !== 'mac' || event.type !== 'keydown') return false
-    if (isComposingKey(event, this.composing)) return false
+    const optionIsMeta = event.altKey && this.options.hooks?.macOptionIsMeta?.() === true
+    if (!optionIsMeta && isComposingKey(event, this.composing)) return false
     const kept = isMacCommandKept(event, {
       alternateScreen: () => this.options.alternateScreen?.() === true,
       hasSelection: () => this.options.selectionReadback?.hasSelection() === true,

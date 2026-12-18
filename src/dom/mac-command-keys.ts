@@ -1,4 +1,4 @@
-import { unshiftedText } from './option-as-alt.js'
+import { keyLetter } from './option-as-alt.js'
 
 interface CommandKeys {
   /** `KeyboardEvent.code` of the keys Ghostty binds by position. */
@@ -13,7 +13,7 @@ export interface MacCommandState {
 }
 
 const arrows = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp']
-const digits = Array.from({ length: 9 }, (_, index) => `Digit${index + 1}`)
+const digits = Array.from({ length: 8 }, (_, index) => `Digit${index + 1}`)
 
 /**
  * What Ghostty's default macOS bindings and menu take, by the modifiers held beside Command.
@@ -40,11 +40,33 @@ function otherModifiers(event: KeyboardEvent): string {
   return held.join('+')
 }
 
-function typedCharacters(event: KeyboardEvent): readonly string[] {
-  const typed = event.key.toLowerCase()
-  const unshifted = unshiftedText(event)
-  if (unshifted === undefined || unshifted === typed) return [typed]
-  return [typed, unshifted]
+/**
+ * What a key types on its own, by its position and what it types with Shift or Option. Browsers
+ * don't tell the layout, so this lists what macOS's own layouts have on keys with a bound character.
+ */
+const plainCharacters: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  Equal: { '+': '=' },
+  Comma: { '<': ',', ';': ',', '?': ',', "'": ',', '¿': ',' },
+  KeyM: { '?': ',' },
+  Slash: { '?': '/', '+': '=' },
+  BracketLeft: { '{': '[' },
+  BracketRight: { '}': ']', '{': '[' },
+  Backslash: { '}': ']', ';': ',' },
+  KeyH: { '|': 'h' },
+  KeyI: { '|': 'i' },
+  KeyW: { ',': 'w' },
+}
+
+/** Shift keeps a letter in `key`, but Option and Control can hide it. */
+function plainCharacter(event: KeyboardEvent): string | undefined {
+  const listed = plainCharacters[event.code]?.[event.key]
+  if (listed && (event.altKey || event.shiftKey)) return listed
+  return event.altKey || event.ctrlKey ? keyLetter(event)?.toLowerCase() : undefined
+}
+
+/** Named keys, such as `Dead`, are not characters. */
+function isBound(kept: CommandKeys, character: string): boolean {
+  return character.length === 1 && kept.characters.includes(character)
 }
 
 /** Whether Ghostty on macOS acts on this Command chord itself, so the program never sees it. */
@@ -53,8 +75,11 @@ export function isMacCommandKept(event: KeyboardEvent, state: MacCommandState): 
   const modifiers = otherModifiers(event)
   const kept = keptKeys[modifiers]
   if (kept?.codes.includes(event.code)) return true
-  const characters = typedCharacters(event).filter((character) => character.length === 1)
-  if (characters.some((character) => kept?.characters.includes(character))) return true
+  // Ghostty matches what the key types with the held modifiers, and what it types on its own.
+  const typed = event.key.toLowerCase()
+  const plain = plainCharacter(event)
+  const characters = plain === undefined ? [typed] : [typed, plain]
+  if (kept && characters.some((character) => isBound(kept, character))) return true
   if (modifiers !== '') return false
   if (characters.includes('k')) return !state.alternateScreen()
   if (characters.includes('e') || characters.includes('j')) return state.hasSelection()
