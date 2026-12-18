@@ -142,6 +142,9 @@ export class NativeSelectionHistory {
   scrollBy(delta: number) {
     return this.session.scrollBy(delta)
   }
+  scrollByPrompt(delta: number) {
+    return this.session.scrollByPrompt(delta)
+  }
   scrollToRow(row: number) {
     return this.session.scrollToRow(row)
   }

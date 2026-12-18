@@ -69,6 +69,7 @@ type SessionCommands = Pick<
   | 'scrollToTop'
   | 'scrollToBottom'
   | 'scrollBy'
+  | 'scrollByPrompt'
   | 'scrollToRow'
   | 'getSelection'
   | 'selectionCoordinates'

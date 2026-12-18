@@ -552,7 +552,7 @@ describe.each(['main'] as const)('%s public hotkeys connection', (entry) => {
       f.key('keyup', { key: 'q', code: 'KeyQ', ctrlKey: true })
       await settle(f.terminal)
       expect(f.output.at(-1)).toBe('\x11')
-      expect(ghosttyKeymap[platform]).toHaveLength(platform === 'mac' ? 16 : 11)
+      expect(ghosttyKeymap[platform]).toHaveLength(platform === 'mac' ? 20 : 11)
       expect(f.errors).toEqual([])
     },
   )

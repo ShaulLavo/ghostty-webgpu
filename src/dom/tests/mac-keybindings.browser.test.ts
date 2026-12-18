@@ -135,14 +135,14 @@ describe.each(['main', 'worker'] as const)('%s macOS core without a keymap', (mo
 
   it('still reports Command+letter to a program that asked for modified keys', async () => {
     const { terminal, textarea, output } = await macTerminal()
-    const press = { key: 'd', code: 'KeyD', metaKey: true }
+    const press = { key: 's', code: 'KeyS', metaKey: true }
     await terminal.write('\x1b[>1u')
     key(textarea, 'keydown', press)
-    await expect.poll(() => output).toEqual(['\x1b[100;9u'])
+    await expect.poll(() => output).toEqual(['\x1b[115;9u'])
     output.length = 0
     await terminal.write('\x1b[<u\x1b[>4;2m')
     key(textarea, 'keydown', press)
-    await expect.poll(() => output).toEqual(['\x1b[27;9;100~'])
+    await expect.poll(() => output).toEqual(['\x1b[27;9;115~'])
   })
 })
 

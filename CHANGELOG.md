@@ -1,5 +1,23 @@
 # ghostty-webgpu
 
+## 0.3.42
+
+### Patch Changes
+
+- On macOS, the Command keys that Ghostty uses for itself no longer reach the program. Cmd+Up and
+  Cmd+Down typed `A` and `B` in bash, and Cmd with Home, End, Page Up, Page Down or Enter also sent
+  escape sequences. With the hotkeys add-on, Cmd+Up and Cmd+Down now jump between the prompts a shell
+  marks with OSC 133. `scrollByPrompt(delta)` does the same from code.
+- Fix four keyboard bugs. With NumLock off, the number pad's arrows, Home, End, Page Up, Page Down,
+  Insert and Delete act as those keys instead of typing digits. A key that Linux remaps to Backspace,
+  Delete, Enter or Escape, such as Caps Lock in Colemak, sends that key, also when a worker encodes
+  it. With `screenReaderMode` on, each typed key is sent once. With `macOptionIsMeta` on, Option+D
+  sends `ESC d` instead of `ESC ∂`; pass the same predicate to `attachTerminalHotkeys`.
+- Send word deletes that the browser reports only as an edit, as it does for keys without a `code`.
+  Control with a V key remapped to Backspace or Delete deletes instead of pasting. The hotkeys add-on
+  no longer reports Shift for a shifted character that started no chord.
+  In Firefox on a Mac, Option as Alt sends `ESC b` for Option+B instead of `b`.
+
 ## 0.3.41
 
 ### Patch Changes

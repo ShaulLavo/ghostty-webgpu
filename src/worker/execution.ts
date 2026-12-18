@@ -235,6 +235,9 @@ export class WorkerTerminalExecution {
   get scrollbar() {
     return this.confirmed().scrollbar
   }
+  get alternateScreen() {
+    return this.confirmed().alternateScreen
+  }
   get revision() {
     return this.confirmed().revision
   }
@@ -440,6 +443,7 @@ export class WorkerTerminalExecution {
     if (this.state)
       this.state = freezeWorkerValue({
         ...this.state,
+        alternateScreen: decoded.alternateScreen,
         mouseTracking: decoded.mouseTracking,
         renderHeld: decoded.snapshot.renderHeld ?? false,
       })
@@ -602,6 +606,9 @@ export class WorkerTerminalExecution {
   }
   scrollBy(...args: Parameters<WorkerCommands['scrollBy']>) {
     return this.request(WorkerCommand.scrollBy, args)
+  }
+  scrollByPrompt(...args: Parameters<WorkerCommands['scrollByPrompt']>) {
+    return this.request(WorkerCommand.scrollByPrompt, args)
   }
   scrollToRow(...args: Parameters<WorkerCommands['scrollToRow']>) {
     return this.request(WorkerCommand.scrollToRow, args)

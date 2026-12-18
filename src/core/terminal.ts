@@ -183,6 +183,7 @@ interface ScrollbarAbi {
 
 interface ScrollViewportAbi {
   delta: number
+  deltaPrompt: number
   row: number
   size: number
   tag: number
@@ -210,6 +211,7 @@ function scrollViewportAbi(layouts: AbiLayouts): ScrollViewportAbi {
   const value = fieldOffset(layout, 'value')
   return {
     delta: value + fieldOffset(union, 'delta'),
+    deltaPrompt: value + fieldOffset(union, 'delta_prompt'),
     row: value + fieldOffset(union, 'row'),
     size: layout.size,
     tag: fieldOffset(layout, 'tag'),
@@ -794,6 +796,11 @@ export class GhosttyTerminal {
     this.scrollViewport(ScrollViewportTag.Delta, validateDelta(delta))
   }
 
+  /** Moves by whole prompts, which the shell marks with OSC 133. */
+  scrollByPrompt(delta: number): void {
+    this.scrollViewport(ScrollViewportTag.DeltaPrompt, validateDelta(delta))
+  }
+
   scrollToRow(row: number): void {
     const value = validateUnsigned('row', row, uint32Max, 'ghostty_terminal_scroll_viewport')
     this.scrollViewport(ScrollViewportTag.Row, value)
@@ -1204,6 +1211,9 @@ export class GhosttyTerminal {
       const view = memory.view
       view.setInt32(pointer + abi.tag, tag, true)
       if (tag === ScrollViewportTag.Delta) view.setInt32(pointer + abi.delta, value, true)
+      if (tag === ScrollViewportTag.DeltaPrompt) {
+        view.setInt32(pointer + abi.deltaPrompt, value, true)
+      }
       if (tag === ScrollViewportTag.Row) view.setUint32(pointer + abi.row, value, true)
       assertGhosttyResult(
         'ghostty_terminal_scroll_viewport',

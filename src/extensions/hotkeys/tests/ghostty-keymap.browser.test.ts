@@ -116,7 +116,7 @@ it('allows an empty replacement keymap and keeps appended bindings', async () =>
     ],
   })
   f.stroke({ key: 'PageUp', code: 'PageUp', metaKey: true })
-  expect(f.output).toEqual(['\x1b[5;9~'])
+  expect(f.output).toEqual([])
   f.output.length = 0
   f.stroke(bindings[1]!)
   expect(f.output).toEqual(['custom'])

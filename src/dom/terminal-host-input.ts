@@ -104,6 +104,7 @@ export class TerminalHostInput {
       input = createDomInputController({
         claimKey: this.source.claimKey,
         claimText: this.source.claimText,
+        alternateScreen: () => this.source.execution.alternateScreen,
         hooks: {
           ...this.options.inputHooks,
           beforeUserInput: () => {

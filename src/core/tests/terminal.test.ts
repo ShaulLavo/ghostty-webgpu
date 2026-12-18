@@ -89,6 +89,23 @@ describe('terminal state', () => {
     expect(terminal.viewportActive).toBe(true)
   })
 
+  it('scrolls by the prompts that OSC 133 marks', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal({ columns: 12, rows: 3 })
+    terminal.setScrollbackLimit(undefined)
+    for (let index = 0; index < 3; index += 1) {
+      terminal.write('\u001b]133;A\u0007$ \u001b]133;B\u0007run\r\n\u001b]133;C\u0007')
+      terminal.write('out\r\n'.repeat(9))
+    }
+    const offsets = [-1, -1, 1, -5, 2].map((delta) => {
+      terminal.scrollByPrompt(delta)
+      return terminal.scrollbar.offset
+    })
+
+    expect(offsets).toEqual([20, 10, 20, 0, 20])
+    expect(() => terminal.scrollByPrompt(0.5)).toThrow('delta must be an integer')
+  })
+
   it('formats terminal-owned selection and resolves an OSC 8 grid reference', async () => {
     runtime = await GhosttyRuntime.create()
     const terminal = runtime.createTerminal({ columns: 24, rows: 3 })

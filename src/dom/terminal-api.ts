@@ -120,6 +120,11 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult>
   scrollToBottom(): TerminalResult<Mode, TerminalMutationResult>
   scrollBy(delta: number): TerminalResult<Mode, TerminalMutationResult>
+  /**
+   * Scroll by whole prompts, backwards when `delta` is negative. The shell has to mark its prompts
+   * with OSC 133; without marks, nothing moves.
+   */
+  scrollByPrompt(delta: number): TerminalResult<Mode, TerminalMutationResult>
   scrollToRow(row: number): TerminalResult<Mode, TerminalMutationResult>
   getSelection(options?: TerminalSelectionFormatOptions): TerminalResult<Mode, string | undefined>
   selectionCoordinates(): TerminalResult<Mode, Readonly<SelectionCoordinates> | undefined>
