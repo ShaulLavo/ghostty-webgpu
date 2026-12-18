@@ -1207,6 +1207,83 @@ describe('Terminal DOM host', () => {
     expect(textarea.value).toBe('')
   })
 
+  it('sends multi-line text once when the browser announces no beforeinput', async () => {
+    const terminal = await trackedTerminal({ rendererFactory: recordingRendererFactory({}) })
+    await terminal.open(trackedHost())
+    const output: Uint8Array[] = []
+    terminal.onData(({ bytes }) => output.push(bytes))
+    terminal.focus()
+
+    // Chromium fires no beforeinput for execCommand, then one input event per line and break.
+    document.execCommand('insertText', false, 'one\ntwo\nthree')
+    document.execCommand('insertText', false, 'four')
+
+    expect(decodedOutput(output)).toEqual(['one\ntwo\nthree', 'four'])
+    expect(terminal.textarea!.value).toBe('')
+  })
+
+  it.each([null, 'one\ntwo'])(
+    'sends a multi-line composition once when its commit arrives line by line (%j)',
+    async (preedit) => {
+      const terminal = await trackedTerminal({ rendererFactory: recordingRendererFactory({}) })
+      await terminal.open(trackedHost())
+      const textarea = terminal.textarea!
+      const output: Uint8Array[] = []
+      terminal.onData(({ bytes }) => output.push(bytes))
+      const inputType = 'insertFromComposition'
+      const text = 'one\ntwo'
+
+      dispatchComposition(textarea, 'compositionstart')
+      if (preedit !== null)
+        dispatchInput(textarea, preedit, {
+          data: preedit,
+          inputType: 'insertCompositionText',
+          isComposing: true,
+        })
+      textarea.dispatchEvent(new InputEvent('beforeinput', { data: text, inputType }))
+      dispatchInput(textarea, text, { data: 'one', inputType })
+      for (const fragment of [
+        { data: null, inputType: 'insertParagraph' },
+        { data: 'two', inputType },
+      ])
+        textarea.dispatchEvent(new InputEvent('input', fragment))
+      dispatchComposition(textarea, 'compositionend', text)
+
+      expect(decodedOutput(output)).toEqual([text])
+      expect(textarea.value).toBe('')
+    },
+  )
+
+  it.each([
+    { key: '@', code: 'KeyQ' },
+    { key: '\\', code: 'Minus' },
+    { key: '{', code: 'Digit7' },
+    { key: '€', code: 'KeyE' },
+  ])('types $key with a Windows AltGr layout', async ({ key, code }) => {
+    const session = await TerminalSession.create({ runtime: { kind: 'borrowed', runtime } })
+    const textarea = document.createElement('textarea')
+    const output: Uint8Array[] = []
+    session.on('data', ({ bytes }) => output.push(bytes))
+    const controller = createDomInputController({
+      onError: (cause) => {
+        throw cause
+      },
+      platform: 'windows',
+      session,
+      signal: new AbortController().signal,
+      textarea,
+    })
+    const held = { altKey: true, ctrlKey: true }
+
+    dispatchKey(textarea, 'keydown', { ...held, code, key }, { AltGraph: true })
+    // Without AltGr both modifiers are the user's own.
+    dispatchKey(textarea, 'keydown', { ...held, code: 'KeyC', key: 'c' })
+
+    expect(decodedOutput(output)).toEqual([key, '\x1b\x03'])
+    controller.dispose()
+    session.dispose()
+  })
+
   it.each([
     {
       text: "printf 'fresh-worker\\n'",
@@ -1336,19 +1413,13 @@ describe('Terminal DOM host', () => {
     await commands.insertText('中')
     dispatchInput(textarea, 'replacement', { data: null, inputType: 'insertReplacementText' })
 
-    for (let index = 0; index < 2; index += 1) {
-      textarea.dispatchEvent(
-        new InputEvent('beforeinput', { data: 'fallback', inputType: 'insertText' }),
-      )
-      dispatchInput(textarea, '', { data: 'fallback', inputType: 'insertText' })
-    }
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', 'paste\ntext')
     const paste = new ClipboardEvent('paste', { clipboardData, cancelable: true })
     Object.defineProperty(paste, 'clipboardData', { value: clipboardData })
     textarea.dispatchEvent(paste)
     terminal.reset()
-    dispatchInput(textarea, '', { data: 'after reset', inputType: 'insertText' })
+    dispatchInput(textarea, 'after reset', { data: 'after reset', inputType: 'insertText' })
 
     expect(decodedOutput(output)).toEqual([
       'same',
@@ -1357,8 +1428,6 @@ describe('Terminal DOM host', () => {
       '中',
       '中',
       'replacement',
-      'fallback',
-      'fallback',
       'paste\rtext',
       'after reset',
     ])
@@ -2076,7 +2145,7 @@ describe('Terminal DOM host', () => {
     textarea.dispatchEvent(
       new InputEvent('beforeinput', { bubbles: true, inputType: 'insertParagraph' }),
     )
-    dispatchInput(textarea, '', { data: null, inputType: 'insertParagraph' })
+    dispatchInput(textarea, '\n', { data: null, inputType: 'insertParagraph' })
 
     expect(decodedOutput(output)).toEqual(['\x7f', '\x1b[3~', '\r', '\r'])
 

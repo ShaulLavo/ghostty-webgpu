@@ -67,6 +67,7 @@ export function terminalKeystroke(
     action: 'press',
     composing: false,
     code,
+    ...(platform === 'mac' && { macos: true }),
     text,
     modifiers: {
       ...(parsed.ctrl && { control: 'unknown' }),
@@ -108,6 +109,7 @@ export function terminalKeyFromEvent(event: KeyboardEvent, platform: Platform): 
     action,
     code: input.code,
     composing: input.composing,
+    ...(platform === 'mac' && { macos: true }),
     text: Array.from(event.key).length === 1 ? event.key : '',
     modifiers: {
       capsLock: event.getModifierState('CapsLock'),

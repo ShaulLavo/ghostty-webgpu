@@ -626,7 +626,8 @@ synchronous-main and Promise-worker return conventions. Setup closures stay on t
 
 ## hotkeys
 
-Core supports input ownership but ships no keymap. Import the optional add-on from
+Core supports input ownership. It sends Ghostty's five macOS line-editing keys and otherwise ships
+no keymap. Import the optional add-on from
 `ghostty-webgpu/hotkeys` for the [Ghostty keymap and hosted focus setup](hotkeys.md).
 `attachTerminalHotkeys` owns one synchronous main-host input lease and constructs no general
 manager. Its claim stops forwarding; its pass reaches explicitly installed general input

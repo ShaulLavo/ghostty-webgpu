@@ -1,4 +1,5 @@
 import type { Binding, Platform } from '@shaulavo/hotkeys'
+import { macEditingKeys } from '../../dom/mac-editing-keys.js'
 
 function defaults(
   modifier: string,
@@ -25,13 +26,14 @@ function defaults(
   return bindings.map((binding) => ({ context: 'Terminal', source: 'default', ...binding }))
 }
 
-const macTextBindings: readonly Binding[] = [
-  { keys: 'Meta+ArrowLeft', command: 'terminal.sendKeystroke', args: { text: '\x01' } },
-  { keys: 'Meta+ArrowRight', command: 'terminal.sendKeystroke', args: { text: '\x05' } },
-  { keys: 'Meta+Backspace', command: 'terminal.sendKeystroke', args: { text: '\x15' } },
-  { keys: 'Alt+ArrowLeft', command: 'terminal.sendKeystroke', args: { text: '\x1bb' } },
-  { keys: 'Alt+ArrowRight', command: 'terminal.sendKeystroke', args: { text: '\x1bf' } },
-].map((binding) => ({ ...binding, context: 'Terminal && screenReader == off', source: 'default' }))
+// Core sends these too; binding them keeps a host's shallower binding from taking the chord.
+const macTextBindings: readonly Binding[] = macEditingKeys.map(({ code, modifier, text }) => ({
+  keys: `${modifier}+${code}`,
+  command: 'terminal.sendKeystroke',
+  args: { text },
+  context: 'Terminal && screenReader == off',
+  source: 'default',
+}))
 
 export const ghosttyKeymap: Record<Platform, readonly Binding[]> = {
   mac: defaults('Meta', 'Meta', 'Meta').concat(macTextBindings),

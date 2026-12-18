@@ -1,5 +1,5 @@
 import type { KeyAction, MouseAction, MouseButton, PhysicalKey } from './abi.js'
-import { FocusEvent, GhosttyResult, MouseEncoderOption, TerminalMode } from './abi.js'
+import { FocusEvent, GhosttyResult, KeyModifier, MouseEncoderOption, TerminalMode } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { requireLayout } from './memory.js'
 import type { WasmAllocation } from './memory.js'
@@ -13,6 +13,7 @@ export interface NormalizedKeyEvent {
   composing: boolean
   consumedModifiers: number
   key: PhysicalKey
+  macos: boolean
   modifiers: number
   text: string
   unshiftedCodepoint: number
@@ -115,6 +116,12 @@ function validateUint32(operation: string, name: string, value: number, allowZer
   throw createGhosttyError(operation, `${name} must be an integer from ${minimum} to 4294967295`)
 }
 
+/** Ghostty decides at compile time that Command+key types no text, so the wasm build returns it. */
+function isMacCommandText(event: NormalizedKeyEvent, bytes: Uint8Array): boolean {
+  if (!event.macos || (event.modifiers & KeyModifier.Super) === 0) return false
+  return new TextDecoder().decode(bytes) === event.text
+}
+
 export function setNativeKeyText(
   runtime: GhosttyRuntime,
   event: number,
@@ -181,15 +188,19 @@ export class GhosttyKeyEncoder {
       'ghostty_key_encoder_set_from_terminal',
       exports.ghostty_key_encoder_set_from_terminal(this.encoderHandle, this.terminal.handle),
     )
-    return encodeNative(this.runtime, 'ghostty_key_encoder_encode', (buffer, capacity, out) =>
-      exports.ghostty_key_encoder_encode(
-        this.encoderHandle,
-        this.eventHandle,
-        buffer,
-        capacity,
-        out,
-      ),
+    const bytes = encodeNative(
+      this.runtime,
+      'ghostty_key_encoder_encode',
+      (buffer, capacity, out) =>
+        exports.ghostty_key_encoder_encode(
+          this.encoderHandle,
+          this.eventHandle,
+          buffer,
+          capacity,
+          out,
+        ),
     )
+    return isMacCommandText(event, bytes) ? new Uint8Array() : bytes
   }
 
   dispose(): void {

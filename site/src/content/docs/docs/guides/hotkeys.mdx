@@ -45,7 +45,7 @@ Call `attachTerminalHotkeys(terminal, options)` before `terminal.open(host)`. Th
 | Scroll to top or bottom | `Cmd+Home`, `Cmd+End`        | `Shift+Home`, `Shift+End`        |
 | Scroll one page         | `Cmd+PageUp`, `Cmd+PageDown` | `Shift+PageUp`, `Shift+PageDown` |
 
-On macOS, `Cmd+Left`, `Cmd+Right`, `Cmd+Backspace`, `Option+Left`, and `Option+Right` forward standard shell line-editing actions (the shell must recognize them), while `Option` plus letter keys continue to compose dead-key characters.
+On macOS, `Cmd+Left`, `Cmd+Right`, `Cmd+Backspace`, `Option+Left`, and `Option+Right` forward standard shell line-editing actions (the shell must recognize them), with or without the add-on, while `Option` plus letter keys continue to compose dead-key characters.
 
 A few intentional behaviors keep shortcuts predictable:
 
@@ -55,8 +55,8 @@ A few intentional behaviors keep shortcuts predictable:
 
 ## Customize bindings or clipboards
 
-- **Override or extend bindings:** Pass `bindings` to layer custom shortcuts on top of `ghosttyKeymap[platform]` (later bindings override earlier ones), or pass `keymap: []` to start from a blank slate.
-- **Screen-reader compatibility:** Pass `screenReaderMode: () => enabled` to suspend the five macOS text-navigation shortcuts while a screen reader is active.
+- **Override or extend bindings:** Pass `bindings` to layer custom shortcuts on top of `ghosttyKeymap[platform]` (later bindings override earlier ones), or pass `keymap: []` to start from an empty map. Only the macOS line-editing keys above remain, because the terminal itself sends them.
+- **Screen-reader compatibility:** Pass `screenReaderMode: () => enabled` to leave `Cmd` shortcuts to the browser while a screen reader is active.
 - **Custom clipboard environments:** `navigator.clipboard.writeText` requires a secure context and user gesture. In a desktop webview or custom host, pass `clipboard: { readText, writeText }` and `onError` callbacks.
 
 <details class='deep-dive'>

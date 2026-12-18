@@ -261,6 +261,7 @@ export function normalizeTerminalKeyInput(input: TerminalKeyInput): NormalizedKe
     composing: input.composing,
     consumedModifiers: nativeModifiers(input.consumedModifiers),
     key: physicalKeyFromCode(input.code),
+    macos: input.macos === true,
     modifiers: nativeModifiers(input.modifiers),
     text: input.text,
     unshiftedCodepoint: unshiftedCodepoint(input.code),
