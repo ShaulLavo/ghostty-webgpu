@@ -11,6 +11,7 @@ import type {
 import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
 import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
 import { macEditingText } from './mac-editing-keys.js'
+import { terminalKeyCode } from './numpad-codes.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -249,7 +250,7 @@ function normalizedKeyInput(
   const modifiers = altGraphText ? withoutAltGraph(active) : active
   return {
     action: keyAction(event),
-    code: event.code,
+    code: terminalKeyCode(event),
     composing,
     consumedModifiers: consumedModifiers(
       event,

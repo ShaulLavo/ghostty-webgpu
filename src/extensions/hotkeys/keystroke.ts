@@ -5,6 +5,7 @@ import {
   type Platform,
   type ValidatedStroke,
 } from '@shaulavo/hotkeys'
+import { terminalKeyCode } from '../../dom/numpad-codes.js'
 import { isSupportedTerminalKeyCode } from '../../term/key-codes.js'
 import type { TerminalKeyInput } from '../../term/types.js'
 
@@ -107,7 +108,7 @@ export function terminalKeyFromEvent(event: KeyboardEvent, platform: Platform): 
   if (input.type === 'keyup') action = 'release'
   return {
     action,
-    code: input.code,
+    code: terminalKeyCode(event),
     composing: input.composing,
     ...(platform === 'mac' && { macos: true }),
     text: Array.from(event.key).length === 1 ? event.key : '',
