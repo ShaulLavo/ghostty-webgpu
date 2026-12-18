@@ -106,3 +106,41 @@ it.each([
     }
   },
 )
+
+it.each([
+  { name: 'Option+Shift+D', init: { altKey: true, key: 'Î' }, keys: 'Alt+Shift+D X', sent: 'Î' },
+  { name: 'Shift+D', init: { key: 'D' }, keys: 'Shift+D X', sent: 'D' },
+])(
+  'types $name that started no chord in a program using the Kitty keyboard protocol',
+  async ({ init, keys, sent }) => {
+    const terminal = await Terminal.create({
+      rendererMode: 'canvas2d-fill-text',
+      runtime: { kind: 'borrowed', runtime },
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const output: string[] = []
+    const hotkeys = attachTerminalHotkeys(terminal, {
+      mode: 'standalone',
+      platform: 'mac',
+      keymap: [{ keys, command: 'terminal.selectAll', context: 'Terminal' }],
+    })
+    const press = (key: KeyboardEventInit) =>
+      terminal.textarea!.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...key }),
+      )
+    try {
+      await terminal.open(host)
+      await terminal.write('\x1b[>1u')
+      terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+      press({ code: 'KeyD', keyCode: 68, shiftKey: true, ...init })
+      expect(output).toEqual([])
+      press({ code: 'KeyQ', key: 'q', keyCode: 81 })
+      await expect.poll(() => output.join('')).toBe(`${sent}q`)
+    } finally {
+      hotkeys.dispose()
+      await terminal.dispose()
+      host.remove()
+    }
+  },
+)
