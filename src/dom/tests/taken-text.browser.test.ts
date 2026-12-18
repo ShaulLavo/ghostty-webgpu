@@ -264,6 +264,7 @@ describe.each(modes)('a composition the $name terminal is reading', ({ hooks, op
     input.textarea.dispatchEvent(
       new InputEvent('beforeinput', { inputType: 'deleteContentBackward' }),
     )
+    input.textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak' }))
     input.textarea.value = '\n'
     input.textarea.dispatchEvent(new InputEvent('input', { inputType: 'insertLineBreak' }))
     await emptied(input.textarea)

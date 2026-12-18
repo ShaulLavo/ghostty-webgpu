@@ -814,7 +814,7 @@ describe('public extension activation', () => {
       )
       textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '中' }))
       expect(output).toEqual(['中'])
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      await emptied(textarea)
       textarea.value = later
       textarea.dispatchEvent(
         new InputEvent('input', {
