@@ -11,6 +11,8 @@ import type {
 import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
 import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
 import { macEditingText } from './mac-editing-keys.js'
+import { terminalKeyCode } from './numpad-codes.js'
+import { composingKeyCode, textWithoutOption } from './option-as-alt.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -110,7 +112,7 @@ const deleteCodepoint = 0x7f
 const macosFunctionKeyMinimum = 0xf700
 const macosFunctionKeyMaximum = 0xf8ff
 
-type InputPlatform = 'mac' | 'linux' | 'windows'
+export type InputPlatform = 'mac' | 'linux' | 'windows'
 
 function inputPlatform(): InputPlatform {
   if (typeof navigator === 'undefined') return 'linux'
@@ -191,7 +193,7 @@ function browserKeyText(event: KeyboardEvent, composing: boolean): string {
 function isComposingKey(event: KeyboardEvent, locallyComposing: boolean): boolean {
   if (locallyComposing || event.isComposing) return true
   if (event.key === 'Dead' || event.key === 'Process') return true
-  return event.keyCode === 229
+  return event.keyCode === composingKeyCode
 }
 
 function keyAction(event: KeyboardEvent): TerminalKeyAction {
@@ -242,14 +244,15 @@ function normalizedKeyInput(
   const isApplePlatform = platform === 'mac'
   const optionActsAsMeta = isApplePlatform && macOptionIsMeta && event.altKey
   const composing = !optionActsAsMeta && isComposingKey(event, locallyComposing)
-  const text = browserKeyText(event, composing)
+  const optionText = optionActsAsMeta ? textWithoutOption(event) : undefined
+  const text = optionText ?? browserKeyText(event, composing)
   const altGraphText =
     platform === 'windows' && text.length > 0 && event.getModifierState('AltGraph')
   const active = activeModifiers(event, pressedCodes)
   const modifiers = altGraphText ? withoutAltGraph(active) : active
   return {
     action: keyAction(event),
-    code: event.code,
+    code: terminalKeyCode(event),
     composing,
     consumedModifiers: consumedModifiers(
       event,
@@ -330,6 +333,8 @@ class BrowserInputController implements DomInputController {
   private composition: CompositionState = { phase: CompositionPhase.idle }
   /** The current edit's `beforeinput` already sent a delete, so its `input` must not repeat it. */
   private deleteSent = false
+  /** The key just sent may also type into the textarea, for a screen reader to announce. */
+  private keyEchoes = false
 
   private get composing(): boolean {
     return this.composition.phase === CompositionPhase.active
@@ -408,6 +413,7 @@ class BrowserInputController implements DomInputController {
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
     this.deleteSent = false
+    this.keyEchoes = false
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
@@ -459,6 +465,8 @@ class BrowserInputController implements DomInputController {
     }
     const deleteSent = this.deleteSent
     this.deleteSent = false
+    const echoed = this.keyEchoes
+    this.keyEchoes = false
     // A multi-line edit fires one event per line, and the first already took the whole text.
     const value = this.options.textarea.value
     this.options.textarea.value = ''
@@ -470,7 +478,7 @@ class BrowserInputController implements DomInputController {
       }
     }
     this.claimedSoftInput = false
-    if (value.length === 0 || restoresOldText(inputType)) return
+    if (value.length === 0 || echoed || restoresOldText(inputType)) return
     if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
       this.composition = { phase: CompositionPhase.idle }
@@ -507,6 +515,7 @@ class BrowserInputController implements DomInputController {
   private readonly handleKey = (event: KeyboardEvent): void => {
     if (this.disposed) return
     this.updateModifierTracking(event)
+    this.keyEchoes = false
     if (event.type === 'keyup') this.claimedSoftInput = false
     if (this.options.claimKey?.(event)) {
       // Only unsupported keydowns (e.g. mobile Unidentified) need suppression of follow-up soft edits.
@@ -739,8 +748,8 @@ class BrowserInputController implements DomInputController {
   }
 
   private isControlKeyForwarded(code: SoftControlKeyCode): boolean {
-    if (this.forwardedKeyPresses.has(code)) return true
-    if (code === 'Enter') return this.forwardedKeyPresses.has('NumpadEnter')
+    // `terminalKeyCode` encodes these keys by `key`, so a press with this name has sent it.
+    for (const press of this.forwardedKeyPresses.values()) if (press.key === code) return true
     return false
   }
 
@@ -785,6 +794,7 @@ class BrowserInputController implements DomInputController {
       const encoding = this.options.encoding
       if (encoding) {
         if (!input.composing && !this.leavesBrowserDefault(event, input)) event.preventDefault()
+        this.keyEchoes = this.echoesForScreenReader(event, input)
         // Ownership follows forwarding; an older acknowledgement cannot clear a newer press.
         if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
         const generation = this.encodingGeneration
@@ -804,6 +814,7 @@ class BrowserInputController implements DomInputController {
       })
       this.updateForwardedKeyPresses(event, bytes)
       if (bytes.length === 0) return
+      this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
       event.preventDefault()
     } catch (cause) {
@@ -816,6 +827,10 @@ class BrowserInputController implements DomInputController {
   private leavesBrowserDefault(event: KeyboardEvent, input: TerminalKeyInput): boolean {
     if (this.screenReaderUsesBrowserDefault(event)) return true
     return this.platform === 'mac' && event.metaKey && !event.ctrlKey && input.text.length > 0
+  }
+
+  private echoesForScreenReader(event: KeyboardEvent, input: TerminalKeyInput): boolean {
+    return input.text.length > 0 && this.screenReaderUsesBrowserDefault(event)
   }
 
   private screenReaderUsesBrowserDefault(event: KeyboardEvent): boolean {
@@ -846,6 +861,7 @@ class BrowserInputController implements DomInputController {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
     this.deleteSent = false
+    this.keyEchoes = false
     if (this.composition.phase !== CompositionPhase.idle) {
       this.composition = { phase: CompositionPhase.cancelled }
     }
