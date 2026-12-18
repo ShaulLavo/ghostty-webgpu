@@ -331,6 +331,7 @@ type CompositionState =
 class BrowserInputController implements DomInputController {
   private readonly abortController = new AbortController()
   private claimedSoftInput = false
+  private softKeyboard = false
   private composition: CompositionState = { phase: CompositionPhase.idle }
   /** The current edit's `beforeinput` already sent a delete, so its `input` must not repeat it. */
   private deleteSent = false
@@ -356,7 +357,11 @@ class BrowserInputController implements DomInputController {
   private readonly text: TakenText
 
   constructor(private readonly options: DomInputControllerOptions) {
-    this.text = new TakenText(options.textarea, () => this.compositionHoldsText)
+    this.text = new TakenText(
+      options.textarea,
+      () => this.compositionHoldsText,
+      () => this.softKeyboard,
+    )
     this.platform = options.platform ?? inputPlatform()
     try {
       this.installListeners()
@@ -546,6 +551,7 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.updateModifierTracking(event)
     this.keyEchoes = false
+    if (event.type === 'keydown') this.softKeyboard = event.code === ''
     // A soft keyboard's edit follows its key and still counts on the text being there.
     if (event.type === 'keydown' && !isComposingKey(event, this.composing)) {
       this.commitAwaited()

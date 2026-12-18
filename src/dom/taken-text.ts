@@ -12,6 +12,7 @@ export class TakenText {
     private readonly textarea: HTMLTextAreaElement,
     /** A composition owns the textarea, and emptying it would end the composition. */
     private readonly held: () => boolean,
+    private readonly keepsLast: () => boolean,
   ) {}
 
   /** Text added since the last `take`. Text that replaces taken text is not new. */
@@ -40,7 +41,13 @@ export class TakenText {
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = this.textarea.value
-    if (this.taken.length > 0) this.timer = setTimeout(this.emptyTaken)
+    if (this.taken.length > 0) this.timer = setTimeout(this.settle)
+  }
+
+  private readonly settle = (): void => {
+    this.timer = undefined
+    if (this.keepsLast() && !this.taken.endsWith('\n')) return
+    this.emptyTaken()
   }
 
   /** Empties the textarea now, unless it holds nothing taken or a composition. */
