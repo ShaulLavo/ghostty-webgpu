@@ -1,4 +1,5 @@
 import { PhysicalKey } from '../core/abi.js'
+import type { TerminalKeyInput } from './types.js'
 
 const physicalKeyByCode: Readonly<Record<string, PhysicalKey>> = Object.freeze({
   AltLeft: PhysicalKey.AltLeft,
@@ -179,9 +180,19 @@ const physicalKeyByCode: Readonly<Record<string, PhysicalKey>> = Object.freeze({
   WakeUp: PhysicalKey.WakeUp,
 })
 
-export function physicalKeyFromCode(code: string): PhysicalKey {
+function physicalKeyFromCode(code: string): PhysicalKey {
   if (typeof code !== 'string') throw new TypeError('key.code must be a string')
   return physicalKeyByCode[code] ?? PhysicalKey.Unidentified
+}
+
+/**
+ * Ghostty sends "." for the number pad's decimal key whatever the key types. On Linux a layout that
+ * types a comma there reaches it as the separator key instead; on macOS the key keeps its position.
+ */
+export function physicalKeyFromInput(input: TerminalKeyInput): PhysicalKey {
+  const key = physicalKeyFromCode(input.code)
+  if (key !== PhysicalKey.NumpadDecimal || input.text !== ',' || input.macos) return key
+  return PhysicalKey.NumpadSeparator
 }
 
 export function isSupportedTerminalKeyCode(code: string): boolean {

@@ -142,6 +142,7 @@ function keyEvent(overrides: Partial<NormalizedKeyEvent> = {}): NormalizedKeyEve
     composing: false,
     consumedModifiers: 0,
     key: PhysicalKey.A,
+    macos: false,
     modifiers: 0,
     text: 'a',
     unshiftedCodepoint: 97,
@@ -354,6 +355,19 @@ describe('native input wrappers', () => {
     expect(decoder.decode(keyEncoder.encode(arrowUp))).toBe('\u001b[A')
     terminal.write('\u001b[?1h')
     expect(decoder.decode(keyEncoder.encode(arrowUp))).toBe('\u001bOA')
+  })
+
+  it('types no text for macOS Command keys but still reports them to a program', async () => {
+    runtime = await GhosttyRuntime.create()
+    const terminal = runtime.createTerminal()
+    keyEncoder = new GhosttyKeyEncoder(terminal)
+    const commandA = keyEvent({ macos: true, modifiers: KeyModifier.Super })
+
+    expect(keyEncoder.encode(commandA)).toEqual(new Uint8Array())
+    expect(decoder.decode(keyEncoder.encode({ ...commandA, macos: false }))).toBe('a')
+    expect(decoder.decode(keyEncoder.encode({ ...commandA, modifiers: 0 }))).toBe('a')
+    terminal.write('\u001b[>1u')
+    expect(decoder.decode(keyEncoder.encode(commandA))).toBe('\u001b[97;9u')
   })
 
   it('rejects an invalid key without reusing the previous native key', async () => {

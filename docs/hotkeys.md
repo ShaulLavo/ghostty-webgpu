@@ -1,6 +1,6 @@
 # Terminal hotkeys
 
-Core supports custom input ownership but ships no keymap. Install the optional `@shaulavo/hotkeys` peer and import the add-on explicitly:
+Core sends Ghostty's five macOS line-editing keys and otherwise ships no keymap. Install the optional `@shaulavo/hotkeys` peer and import the add-on explicitly:
 
 ```ts
 import { Terminal } from 'ghostty-webgpu'
@@ -11,7 +11,7 @@ const connection = attachTerminalHotkeys(terminal)
 await terminal.open(container)
 ```
 
-The connection attaches when the terminal opens, or immediately if it is already open. Its disposer removes the registration. Terminal disposal aborts the connection and pending clipboard work. One finite original-input connection owns a terminal at a time. The add-on requires the synchronous main-thread terminal. Worker terminals use native VT encoding without these bindings.
+The connection attaches when the terminal opens, or immediately if it is already open. Its disposer removes the registration. Terminal disposal aborts the connection and pending clipboard work. One finite original-input connection owns a terminal at a time. The add-on requires the synchronous main-thread terminal. Worker terminals keep the line-editing keys and use native VT encoding for the rest.
 
 ## Ghostty keymap
 
@@ -28,7 +28,9 @@ The connection attaches when the terminal opens, or immediately if it is already
 | Scroll to top or bottom | Cmd+Home or Cmd+End        | Shift+Home or Shift+End        |
 | Scroll one page         | Cmd+PageUp or Cmd+PageDown | Shift+PageUp or Shift+PageDown |
 
-On Mac, Cmd+Left, Cmd+Right, and Cmd+Backspace send `\x01`, `\x05`, and `\x15`. Option+Left and Option+Right send `\x1bb` and `\x1bf`. These text actions bypass VT key protocols. Option+letters still compose characters through native input. Option+Backspace remains a native encoded key.
+On Mac, Cmd+Left, Cmd+Right, and Cmd+Backspace send `\x01`, `\x05`, and `\x15`. Option+Left and Option+Right send `\x1bb` and `\x1bf`. These text actions bypass VT key protocols. Core sends them without the add-on; the keymap binds them too, so a host's shallower binding cannot take them. To send the native encoding instead, bind the chord to `terminal.sendKeystroke` with itself as the `keystroke`.
+
+Cmd with a letter types nothing, so browser shortcuts keep working. A program that enables the Kitty protocol or xterm's modifyOtherKeys still receives those keys. Option+letters still compose characters through native input. Option+Backspace remains a native encoded key.
 
 Clear removes the selection, scrollback, and rows above the cursor. The prompt row stays at the top, and protocol modes remain active. Clear does nothing on the alternate screen.
 
@@ -45,11 +47,11 @@ attachTerminalHotkeys(terminal, {
 })
 ```
 
-`keymap: []` replaces the defaults with an empty map. `bindings` still appends to that replacement.
+`keymap: []` replaces the defaults with an empty map, leaving only core's macOS line-editing keys. `bindings` still appends to that replacement.
 
 `terminal.clear` scrolls the screen above the prompt into history and drops the history. A host that keeps its own copy of the output, such as a replay buffer, passes `clear: () => …` to run its own clear instead. The callback is skipped on the alternate screen, like the built-in.
 
-For screen-reader integration, pass `screenReaderMode: () => enabled`. Share the same predicate with `inputHooks.screenReaderMode` when constructing a host from a session. The five Mac text bindings match only while that predicate is false. Browser defaults remain governed by core's screen-reader input hook.
+For screen-reader integration, pass `screenReaderMode: () => enabled`. Share the same predicate with `inputHooks.screenReaderMode` when constructing a host from a session. The five Mac text bindings match only while that predicate is false. Core then sends the same text and leaves Cmd chords to the browser too. Browser defaults remain governed by core's screen-reader input hook.
 
 ## Share a host dispatcher
 

@@ -67,7 +67,7 @@ import {
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
-import { physicalKeyFromCode } from './key-codes.js'
+import { physicalKeyFromInput } from './key-codes.js'
 import {
   captureNativeLinkSnapshot,
   captureNativeLinkDiscovery,
@@ -260,7 +260,8 @@ export function normalizeTerminalKeyInput(input: TerminalKeyInput): NormalizedKe
     action: nativeKeyAction(input.action),
     composing: input.composing,
     consumedModifiers: nativeModifiers(input.consumedModifiers),
-    key: physicalKeyFromCode(input.code),
+    key: physicalKeyFromInput(input),
+    macos: input.macos === true,
     modifiers: nativeModifiers(input.modifiers),
     text: input.text,
     unshiftedCodepoint: unshiftedCodepoint(input.code),

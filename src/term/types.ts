@@ -186,6 +186,8 @@ export interface TerminalKeyInput {
   readonly code: string
   readonly composing: boolean
   readonly consumedModifiers?: TerminalModifiers
+  /** Encode as Ghostty does on macOS, where a key held with Command types no text. */
+  readonly macos?: boolean
   readonly modifiers?: TerminalModifiers
   readonly text: string
 }

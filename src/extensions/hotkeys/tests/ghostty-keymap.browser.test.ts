@@ -93,7 +93,7 @@ it('reads the screen-reader flag before each event and preserves browser default
   for (const binding of bindings) {
     f.output.length = 0
     const press = f.stroke(binding)
-    expect(f.output).not.toContain(binding.text)
+    expect(f.output).toEqual([binding.text])
     if ('metaKey' in binding) expect(press.defaultPrevented).toBe(false)
   }
   screenReader = false
@@ -115,8 +115,8 @@ it('allows an empty replacement keymap and keeps appended bindings', async () =>
       },
     ],
   })
-  f.stroke(bindings[0]!)
-  expect(f.output).not.toContain('\x01')
+  f.stroke({ key: 'PageUp', code: 'PageUp', metaKey: true })
+  expect(f.output).toEqual(['\x1b[5;9~'])
   f.output.length = 0
   f.stroke(bindings[1]!)
   expect(f.output).toEqual(['custom'])

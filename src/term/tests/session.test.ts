@@ -190,6 +190,7 @@ describe('terminal input normalization', () => {
       composing: false,
       consumedModifiers: KeyModifier.Alt | KeyModifier.Super | KeyModifier.SuperSide,
       key: PhysicalKey.ControlRight,
+      macos: false,
       modifiers:
         KeyModifier.CapsLock | KeyModifier.Control | KeyModifier.ControlSide | KeyModifier.Shift,
       text: '',

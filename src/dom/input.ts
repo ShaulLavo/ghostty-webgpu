@@ -10,6 +10,7 @@ import type {
 } from '../term/types.js'
 import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
 import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
+import { macEditingText } from './mac-editing-keys.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -225,17 +226,27 @@ function consumedModifiers(
   return result
 }
 
+/** Windows holds Control and Alt for AltGr, so beside AltGr text they are not the user's. */
+function withoutAltGraph(modifiers: TerminalModifiers): TerminalModifiers {
+  const { alt: _alt, control: _control, ...rest } = modifiers
+  return rest
+}
+
 function normalizedKeyInput(
   event: KeyboardEvent,
   pressedCodes: ReadonlySet<string>,
   locallyComposing: boolean,
-  isApplePlatform: boolean,
+  platform: InputPlatform,
   macOptionIsMeta: boolean,
 ): TerminalKeyInput {
+  const isApplePlatform = platform === 'mac'
   const optionActsAsMeta = isApplePlatform && macOptionIsMeta && event.altKey
   const composing = !optionActsAsMeta && isComposingKey(event, locallyComposing)
-  const modifiers = activeModifiers(event, pressedCodes)
   const text = browserKeyText(event, composing)
+  const altGraphText =
+    platform === 'windows' && text.length > 0 && event.getModifierState('AltGraph')
+  const active = activeModifiers(event, pressedCodes)
+  const modifiers = altGraphText ? withoutAltGraph(active) : active
   return {
     action: keyAction(event),
     code: event.code,
@@ -246,6 +257,7 @@ function normalizedKeyInput(
       text,
       isApplePlatform && !macOptionIsMeta,
     ),
+    macos: isApplePlatform,
     modifiers,
     text,
   }
@@ -255,16 +267,18 @@ function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
 
+/** The textarea is emptied after each edit, so undo, redo and deletes only bring back old text. */
+function restoresOldText(inputType: string): boolean {
+  return /^(?:history|delete|format)/.test(inputType)
+}
+
 type SoftControlKeyCode = 'Backspace' | 'Delete' | 'Enter'
 
 // Mobile virtual keyboards often emit Unidentified keydown and deliver delete/enter via inputType.
 function softKeyboardControlCode(inputType: string, value: string): SoftControlKeyCode | undefined {
   if (inputType === 'deleteContentBackward' && value.length === 0) return 'Backspace'
   if (inputType === 'deleteContentForward' && value.length === 0) return 'Delete'
-  if (
-    (inputType === 'insertLineBreak' || inputType === 'insertParagraph') &&
-    (value.length === 0 || value === '\n')
-  ) {
+  if ((inputType === 'insertLineBreak' || inputType === 'insertParagraph') && value === '\n') {
     return 'Enter'
   }
   return undefined
@@ -284,14 +298,6 @@ function applyShortcutPolicy(event: KeyboardEvent, policy: SuppressedShortcutPol
 const pastePressPolicy = Object.freeze({ preventDefault: false, stopPropagation: false })
 const pasteRepeatPolicy = Object.freeze({ preventDefault: true, stopPropagation: false })
 const refusedKeyPolicy = Object.freeze({ preventDefault: false, stopPropagation: false })
-
-/** Whether the current input sequence has already consumed its first fragment. */
-const InputSequence = {
-  idle: 'idle',
-  pending: 'pending',
-  consumed: 'consumed',
-} as const
-type InputSequence = (typeof InputSequence)[keyof typeof InputSequence]
 
 /** `KeyboardEvent.code` values the controller treats specially. */
 const KeyCode = { tab: 'Tab', space: 'Space' } as const
@@ -322,7 +328,8 @@ class BrowserInputController implements DomInputController {
   private readonly abortController = new AbortController()
   private claimedSoftInput = false
   private composition: CompositionState = { phase: CompositionPhase.idle }
-  private inputSequence: InputSequence = InputSequence.idle
+  /** The current edit's `beforeinput` already sent a delete, so its `input` must not repeat it. */
+  private deleteSent = false
 
   private get composing(): boolean {
     return this.composition.phase === CompositionPhase.active
@@ -374,16 +381,13 @@ class BrowserInputController implements DomInputController {
 
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
+    this.deleteSent = false
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
-      this.inputSequence = InputSequence.idle
       return
     }
     const inputType = input.inputType ?? ''
-    if (this.composing || input.isComposing || inputType.includes('Composition')) {
-      this.inputSequence = InputSequence.idle
-      return
-    }
+    if (this.composing || input.isComposing || inputType.includes('Composition')) return
     if (
       this.composition.phase === CompositionPhase.ended ||
       this.composition.phase === CompositionPhase.cancelled
@@ -396,16 +400,14 @@ class BrowserInputController implements DomInputController {
       this.options.textarea.value.length === 0 &&
       (inputType === 'deleteContentBackward' || inputType === 'deleteContentForward')
     ) {
-      this.inputSequence = InputSequence.consumed
+      this.deleteSent = true
       this.encodeSoftControlKey(inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete')
-      return
     }
-    this.inputSequence = InputSequence.pending
   }
 
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
-    this.inputSequence = InputSequence.idle
+    this.deleteSent = false
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
@@ -452,15 +454,15 @@ class BrowserInputController implements DomInputController {
       return
     }
     if (input.isComposing) {
-      this.setCompositionValue(this.inputValue(input.data))
+      this.setCompositionValue(this.options.textarea.value)
       return
     }
-    // One edit may report several input fragments after its full textarea value was consumed.
-    const firstFragment = this.inputSequence !== InputSequence.consumed
-    const fallback = firstFragment ? input.data : null
-    if (this.inputSequence === InputSequence.pending) this.inputSequence = InputSequence.consumed
-    const value = this.takeInputValue(fallback)
-    if (this.composition.phase === CompositionPhase.idle && firstFragment) {
+    const deleteSent = this.deleteSent
+    this.deleteSent = false
+    // A multi-line edit fires one event per line, and the first already took the whole text.
+    const value = this.options.textarea.value
+    this.options.textarea.value = ''
+    if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
       const controlKey = softKeyboardControlCode(inputType, value)
       if (controlKey) {
         this.encodeSoftControlKey(controlKey)
@@ -468,7 +470,7 @@ class BrowserInputController implements DomInputController {
       }
     }
     this.claimedSoftInput = false
-    if (value.length === 0) return
+    if (value.length === 0 || restoresOldText(inputType)) return
     if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
       this.composition = { phase: CompositionPhase.idle }
@@ -494,7 +496,7 @@ class BrowserInputController implements DomInputController {
 
   private readonly handlePaste = (event: ClipboardEvent): void => {
     if (this.disposed) return
-    this.inputSequence = InputSequence.idle
+    this.deleteSent = false
     if (!event.clipboardData) return
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
@@ -539,22 +541,12 @@ class BrowserInputController implements DomInputController {
       this.deferredMacCommandPresses.clear()
       return
     }
+    if (this.sendMacEditingKey(event)) return
     if (this.deferMacCommandPress(event)) return
     // Releases belong to physical presses this native input owner previously forwarded.
     if (event.type === 'keyup' && !this.forwardedKeyPresses.has(event.code)) return
     this.forwardDeferredMacCommandPresses(event)
     this.encodeKey(event)
-  }
-
-  private inputValue(fallback: string | null): string {
-    const value = this.options.textarea.value
-    return value.length > 0 ? value : (fallback ?? '')
-  }
-
-  private takeInputValue(fallback: string | null): string {
-    const value = this.inputValue(fallback)
-    this.options.textarea.value = ''
-    return value
   }
 
   private setCompositionValue(value: string): void {
@@ -710,6 +702,34 @@ class BrowserInputController implements DomInputController {
     return event.type === 'keyup' || event.repeat
   }
 
+  private sendMacEditingKey(event: KeyboardEvent): boolean {
+    if (this.platform !== 'mac' || event.type !== 'keydown') return false
+    if (isComposingKey(event, this.composing)) return false
+    const text = macEditingText(event)
+    if (text === undefined) return false
+    this.deferredMacCommandPresses.clear()
+    if (!this.screenReaderUsesBrowserDefault(event)) event.preventDefault()
+    this.beforeUserInput()
+    this.notifyKey(event, new TextEncoder().encode(text))
+    this.sendEditingText(text)
+    return true
+  }
+
+  private sendEditingText(text: string): void {
+    try {
+      const encoding = this.options.encoding
+      if (!encoding) {
+        this.options.session!.sendInput(text)
+        return
+      }
+      void encoding
+        .sendInput(text)
+        .catch((cause: unknown) => this.options.onError(cause, TerminalInputType.key))
+    } catch (cause) {
+      this.options.onError(cause, TerminalInputType.key)
+    }
+  }
+
   private suppressMacHostShortcut(event: KeyboardEvent): boolean {
     if (this.platform !== 'mac' || event.type !== 'keydown' || !event.metaKey) return false
     if (event.code !== KeyCode.tab && event.code !== KeyCode.space) return false
@@ -752,7 +772,7 @@ class BrowserInputController implements DomInputController {
         event,
         this.pressedModifierCodes,
         this.composing,
-        this.platform === 'mac',
+        this.platform,
         this.options.hooks?.macOptionIsMeta?.() === true,
       )
       if (event.type === 'keydown' && !event.repeat) {
@@ -764,7 +784,7 @@ class BrowserInputController implements DomInputController {
       }
       const encoding = this.options.encoding
       if (encoding) {
-        if (!input.composing && !this.screenReaderUsesBrowserDefault(event)) event.preventDefault()
+        if (!input.composing && !this.leavesBrowserDefault(event, input)) event.preventDefault()
         // Ownership follows forwarding; an older acknowledgement cannot clear a newer press.
         if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
         const generation = this.encodingGeneration
@@ -790,6 +810,12 @@ class BrowserInputController implements DomInputController {
       if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
       this.options.onError(cause, 'key')
     }
+  }
+
+  /** A worker encodes too late to ask whether the key sent anything, so browser shortcuts win. */
+  private leavesBrowserDefault(event: KeyboardEvent, input: TerminalKeyInput): boolean {
+    if (this.screenReaderUsesBrowserDefault(event)) return true
+    return this.platform === 'mac' && event.metaKey && !event.ctrlKey && input.text.length > 0
   }
 
   private screenReaderUsesBrowserDefault(event: KeyboardEvent): boolean {
@@ -819,7 +845,7 @@ class BrowserInputController implements DomInputController {
   resetTransientState(): void {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
-    this.inputSequence = InputSequence.idle
+    this.deleteSent = false
     if (this.composition.phase !== CompositionPhase.idle) {
       this.composition = { phase: CompositionPhase.cancelled }
     }

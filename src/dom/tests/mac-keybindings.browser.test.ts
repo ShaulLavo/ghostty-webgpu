@@ -91,33 +91,83 @@ async function createTerminal(mode: 'main' | 'worker') {
   return { terminal, textarea: host.querySelector('textarea')! }
 }
 
+const commandShortcuts = ['c', 'v', 't', 'w', 'r', 'd', 'k']
+
 describe.each(['main', 'worker'] as const)('%s macOS core without a keymap', (mode) => {
+  async function macTerminal() {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+    const { terminal, textarea } = await createTerminal(mode)
+    const output: string[] = []
+    terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+    return { terminal, textarea, output }
+  }
+
   it.each(['legacy', 'kitty'] as const)(
-    'encodes Cmd+Left through VT in %s mode',
+    'sends the Ghostty line-editing text in %s mode',
     async (protocol) => {
-      vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
-      const { terminal, textarea } = await createTerminal(mode)
-      const output: string[] = []
-      terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+      const { terminal, textarea, output } = await macTerminal()
       if (protocol === 'kitty') await terminal.write('\x1b[>11u')
-      const expected = new TextDecoder().decode(
-        await terminal.sendGeneratedInput({
-          type: 'key',
-          input: {
-            action: 'press',
-            code: 'ArrowLeft',
-            text: '',
-            composing: false,
-            modifiers: { super: 'unknown' },
-          },
-        }),
-      )
-      output.length = 0
-      key(textarea, 'keydown', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true })
-      await expect.poll(() => output).toEqual([expected])
-      expect(expected).not.toBe('\x01')
+      for (const binding of bindings) {
+        output.length = 0
+        const init = { ...binding, key: binding.code }
+        expect(key(textarea, 'keydown', init).defaultPrevented).toBe(true)
+        key(textarea, 'keydown', { ...init, repeat: true })
+        key(textarea, 'keyup', init)
+        // A later key proves the release sent nothing.
+        await terminal.sendInput('|')
+        await expect.poll(() => output).toEqual([binding.text, binding.text, '|'])
+      }
     },
   )
+
+  it('leaves Command+letter to the browser and types nothing', async () => {
+    const { terminal, textarea, output } = await macTerminal()
+    key(textarea, 'keydown', { key: 'Meta', code: 'MetaLeft', metaKey: true })
+    for (const letter of commandShortcuts) {
+      const init = { key: letter, code: `Key${letter.toUpperCase()}`, metaKey: true }
+      expect(key(textarea, 'keydown', init).defaultPrevented).toBe(false)
+    }
+    key(textarea, 'keydown', { key: 'œ', code: 'KeyQ', metaKey: true, altKey: true })
+    key(textarea, 'keyup', { key: 'Meta', code: 'MetaLeft' })
+    await terminal.sendInput('|')
+    await expect.poll(() => output).toEqual(['|'])
+  })
+
+  it('still reports Command+letter to a program that asked for modified keys', async () => {
+    const { terminal, textarea, output } = await macTerminal()
+    const press = { key: 'd', code: 'KeyD', metaKey: true }
+    await terminal.write('\x1b[>1u')
+    key(textarea, 'keydown', press)
+    await expect.poll(() => output).toEqual(['\x1b[100;9u'])
+    output.length = 0
+    await terminal.write('\x1b[<u\x1b[>4;2m')
+    key(textarea, 'keydown', press)
+    await expect.poll(() => output).toEqual(['\x1b[27;9;100~'])
+  })
+})
+
+it('keeps typing the letter for Super on Linux', async () => {
+  const session = await TerminalSession.create({ runtime: { kind: 'borrowed', runtime } })
+  const output: string[] = []
+  session.on('data', ({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+  const textarea = document.createElement('textarea')
+  const controller = createDomInputController({
+    platform: 'linux',
+    textarea,
+    session,
+    signal: new AbortController().signal,
+    onError: (cause) => {
+      throw cause
+    },
+  })
+  try {
+    key(textarea, 'keydown', { key: 'd', code: 'KeyD', metaKey: true })
+    key(textarea, 'keydown', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true })
+    expect(output).toEqual(['d', '\x1b[1;9D'])
+  } finally {
+    controller.dispose()
+    session.dispose()
+  }
 })
 
 it.each(['linux', 'windows'] as const)('keeps %s keys on the VT encoder path', (platform) => {
@@ -203,8 +253,8 @@ it('honors claims, disabled input, composition, extra modifiers, and key hooks',
     notifications.length = 0
     key(textarea, 'keydown', left)
     key(textarea, 'keyup', left)
-    expect(sent).toEqual([])
-    expect(notifications).toEqual(['before', 'before'])
+    expect(sent).toEqual(['\x01'])
+    expect(notifications).toEqual(['before', 'ArrowLeft:1'])
   } finally {
     controller.dispose()
   }

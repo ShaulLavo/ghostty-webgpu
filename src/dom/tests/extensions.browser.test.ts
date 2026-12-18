@@ -691,6 +691,7 @@ describe('public extension activation', () => {
     Object.defineProperty(paste, 'clipboardData', { value: clipboardData })
     terminal.textarea!.dispatchEvent(paste)
     compose(terminal, '中', 'end-first')
+    terminal.textarea!.value = 'text'
     terminal.textarea!.dispatchEvent(
       new InputEvent('input', {
         data: 'text',
