@@ -61,8 +61,12 @@ it.for([undefined, 'auto', 'canvas2d-fill-text', 'canvas2d-pixels'] as const)(
   'routes public local mode %s through the native terminal owner',
   async (rendererMode, context) => {
     const fetches = vi.spyOn(globalThis, 'fetch')
+    // Painters share one compositor per asset, so each mode loads its own.
+    const compositorAsset = new URL('../../../canvas-compose.wasm', import.meta.url)
+    compositorAsset.searchParams.set('mode', rendererMode ?? 'default')
     const terminal = await MainTerminal.create({
       rendererMode,
+      compositorAsset,
       appearance: { cursor: { blink: false }, font: { family: 'monospace', size: 16 } },
       runtime: { kind: 'borrowed', runtime },
     })
