@@ -12,6 +12,7 @@ import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
 import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
 import { macEditingText } from './mac-editing-keys.js'
 import { terminalKeyCode } from './numpad-codes.js'
+import { consumedModifiers } from './consumed-modifiers.js'
 import { composingKeyCode, textWithoutOption } from './option-as-alt.js'
 
 type InputSession = Pick<
@@ -90,21 +91,6 @@ const modifierDefinitions: readonly ModifierDefinition[] = Object.freeze([
   { left: 'ControlLeft', name: 'control', right: 'ControlRight', state: 'Control' },
   { left: 'ShiftLeft', name: 'shift', right: 'ShiftRight', state: 'Shift' },
   { left: 'MetaLeft', name: 'super', right: 'MetaRight', state: 'Meta' },
-])
-
-const numLockTextCodes = new Set([
-  'Numpad0',
-  'Numpad1',
-  'Numpad2',
-  'Numpad3',
-  'Numpad4',
-  'Numpad5',
-  'Numpad6',
-  'Numpad7',
-  'Numpad8',
-  'Numpad9',
-  'NumpadComma',
-  'NumpadDecimal',
 ])
 
 const c0Maximum = 0x1f
@@ -202,32 +188,6 @@ function keyAction(event: KeyboardEvent): TerminalKeyAction {
   return 'press'
 }
 
-function consumedModifiers(
-  event: KeyboardEvent,
-  modifiers: TerminalModifiers,
-  text: string,
-  isApplePlatform: boolean,
-): TerminalModifiers | undefined {
-  if (text.length === 0) return undefined
-  const result: {
-    alt?: TerminalModifierSide
-    capsLock?: boolean
-    control?: TerminalModifierSide
-    numLock?: boolean
-    shift?: TerminalModifierSide
-  } = {}
-  if (modifiers.shift) result.shift = modifiers.shift
-  if (modifiers.capsLock && /^Key[A-Z]$/.test(event.code)) result.capsLock = true
-  if (modifiers.numLock && numLockTextCodes.has(event.code)) result.numLock = true
-  if (event.getModifierState('AltGraph')) {
-    if (modifiers.control) result.control = modifiers.control
-    if (modifiers.alt) result.alt = modifiers.alt
-  }
-  if (isApplePlatform && modifiers.alt) result.alt = modifiers.alt
-  if (Object.keys(result).length === 0) return undefined
-  return result
-}
-
 /** Windows holds Control and Alt for AltGr, so beside AltGr text they are not the user's. */
 function withoutAltGraph(modifiers: TerminalModifiers): TerminalModifiers {
   const { alt: _alt, control: _control, ...rest } = modifiers
@@ -254,12 +214,7 @@ function normalizedKeyInput(
     action: keyAction(event),
     code: terminalKeyCode(event),
     composing,
-    consumedModifiers: consumedModifiers(
-      event,
-      modifiers,
-      text,
-      isApplePlatform && !macOptionIsMeta,
-    ),
+    consumedModifiers: consumedModifiers(event, modifiers, text, isApplePlatform, macOptionIsMeta),
     macos: isApplePlatform,
     modifiers,
     text,
@@ -277,12 +232,24 @@ function restoresOldText(inputType: string): boolean {
 
 type SoftControlKeyCode = 'Backspace' | 'Delete' | 'Enter'
 
+interface SoftControlKey {
+  readonly code: SoftControlKeyCode
+  /** Word deletes hold the platform's word modifier. */
+  readonly word: boolean
+}
+
+const softDeleteKeys: ReadonlyMap<string, SoftControlKey> = new Map([
+  ['deleteContentBackward', { code: 'Backspace', word: false }],
+  ['deleteContentForward', { code: 'Delete', word: false }],
+  ['deleteWordBackward', { code: 'Backspace', word: true }],
+  ['deleteWordForward', { code: 'Delete', word: true }],
+])
+
 // Mobile virtual keyboards often emit Unidentified keydown and deliver delete/enter via inputType.
-function softKeyboardControlCode(inputType: string, value: string): SoftControlKeyCode | undefined {
-  if (inputType === 'deleteContentBackward' && value.length === 0) return 'Backspace'
-  if (inputType === 'deleteContentForward' && value.length === 0) return 'Delete'
+function softKeyboardControlKey(inputType: string, value: string): SoftControlKey | undefined {
+  if (value.length === 0) return softDeleteKeys.get(inputType)
   if ((inputType === 'insertLineBreak' || inputType === 'insertParagraph') && value === '\n') {
-    return 'Enter'
+    return { code: 'Enter', word: false }
   }
   return undefined
 }
@@ -400,14 +367,12 @@ class BrowserInputController implements DomInputController {
       this.composition = { phase: CompositionPhase.idle }
     }
     // Empty-textarea delete emits beforeinput without a follow-up input event in Chromium.
-    if (
-      this.composition.phase === CompositionPhase.idle &&
-      this.options.textarea.value.length === 0 &&
-      (inputType === 'deleteContentBackward' || inputType === 'deleteContentForward')
-    ) {
-      this.deleteSent = true
-      this.encodeSoftControlKey(inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete')
-    }
+    if (this.composition.phase !== CompositionPhase.idle) return
+    if (this.options.textarea.value.length > 0) return
+    const deleteKey = softDeleteKeys.get(inputType)
+    if (!deleteKey) return
+    this.deleteSent = true
+    this.encodeSoftControlKey(deleteKey)
   }
 
   private readonly handleCompositionStart = (): void => {
@@ -471,7 +436,7 @@ class BrowserInputController implements DomInputController {
     const value = this.options.textarea.value
     this.options.textarea.value = ''
     if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
-      const controlKey = softKeyboardControlCode(inputType, value)
+      const controlKey = softKeyboardControlKey(inputType, value)
       if (controlKey) {
         this.encodeSoftControlKey(controlKey)
         return
@@ -657,7 +622,7 @@ class BrowserInputController implements DomInputController {
     const modifier = this.platform === 'mac' ? event.metaKey : event.ctrlKey
     const pasteModifiers =
       this.platform === 'mac' ? !event.ctrlKey && !event.shiftKey : !event.metaKey
-    if (modifier && !event.altKey && pasteModifiers && event.code === 'KeyV') {
+    if (modifier && !event.altKey && pasteModifiers && terminalKeyCode(event) === 'KeyV') {
       this.claimShortcut(event, pastePressPolicy, pasteRepeatPolicy)
       return true
     }
@@ -753,15 +718,25 @@ class BrowserInputController implements DomInputController {
     return false
   }
 
-  private encodeSoftControlKey(code: SoftControlKeyCode): void {
+  private encodeSoftControlKey({ code, word }: SoftControlKey): void {
     const claimed = this.claimedSoftInput
     this.claimedSoftInput = false
     if (claimed || this.isControlKeyForwarded(code) || this.isInputDisabled()) return
     const view = this.options.textarea.ownerDocument.defaultView
     const KeyboardEventCtor = view?.KeyboardEvent ?? KeyboardEvent
-    if (this.options.claimKey?.(new KeyboardEventCtor('keydown', { code, key: code }))) return
+    const altKey = word && this.platform === 'mac'
+    const ctrlKey = word && !altKey
+    const event = new KeyboardEventCtor('keydown', { altKey, code, ctrlKey, key: code })
+    if (this.options.claimKey?.(event)) return
     this.beforeUserInput()
-    const input: TerminalKeyInput = { action: 'press', code, composing: false, text: '' }
+    const modifiers = activeModifiers(event, this.pressedModifierCodes)
+    const input: TerminalKeyInput = {
+      action: 'press',
+      code,
+      composing: false,
+      modifiers,
+      text: '',
+    }
     try {
       const encoding = this.options.encoding
       if (encoding) {
