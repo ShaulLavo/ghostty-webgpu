@@ -46,6 +46,8 @@ function keyLetter(event: KeyboardEvent): string | undefined {
  * the character Option composed, but `keyCode` still names the key.
  */
 export function textWithoutOption(event: KeyboardEvent): string | undefined {
+  // Chromium's mute key shares 173 with Firefox's minus.
+  if (event.key === 'AudioVolumeMute') return undefined
   const letter = keyLetter(event)
   if (letter === undefined) return charactersByKeyCode[event.keyCode]?.[event.shiftKey ? 1 : 0]
   if (event.shiftKey || event.getModifierState('CapsLock')) return letter

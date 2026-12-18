@@ -47,6 +47,19 @@ it.each([
   expect(input.output).toEqual([`\x1b${text}`])
 })
 
+it('sends nothing for Option and the mute key', async () => {
+  using input = await inputFixture(runtime, 'mac', { macOptionIsMeta: () => true })
+
+  input.key('keydown', {
+    altKey: true,
+    code: 'AudioVolumeMute',
+    key: 'AudioVolumeMute',
+    keyCode: 173,
+  })
+
+  expect(input.output).toEqual([])
+})
+
 it('types the composed character when Option is not Alt', async () => {
   using input = await inputFixture(runtime, 'mac')
 
