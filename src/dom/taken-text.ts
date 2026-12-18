@@ -1,64 +1,113 @@
+/** Counts as one taken character, so deleting it is one Backspace. */
+const standIn = ' '
+
 /**
  * The input textarea's text, split into what the controller already took and what is new.
  *
- * Android keyboards miss a textarea that is emptied while they edit it. They then delete text that
- * is no longer there, and the browser reports nothing, so taken text stays for one more task.
+ * Soft keyboards read and edit the text they typed, and miss a textarea that is emptied while they
+ * do. Their taken text therefore stays until something other than typing makes it stale.
  */
 export class TakenText {
   private taken = ''
+  private wordDeleted = false
+  private stale = false
   private timer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly textarea: HTMLTextAreaElement,
     /** A composition owns the textarea, and emptying it would end the composition. */
     private readonly held: () => boolean,
-    private readonly keepsLast: () => boolean,
+    /** Whether the keyboard still needs the text it typed. */
+    private readonly needed: () => boolean,
   ) {}
 
-  /** Text added since the last `take`. Text that replaces taken text is not new. */
-  fresh(): string {
-    return this.added() ?? ''
+  /** Forgets taken text from the first edited character on, and counts what must be deleted. */
+  cut(): number {
+    const { value } = this.textarea
+    this.wordDeleted = false
+    if (value.startsWith(this.taken)) return 0
+    const start = firstDifference(this.taken, value)
+    const removed = characterCount(this.taken.slice(start))
+    this.taken = this.taken.slice(0, start)
+    this.wordDeleted = removed > 1
+    return removed
   }
 
-  /** The new part of a composition's final text, which may have reopened or replaced taken text. */
-  committed(data: string, fresh: string): string {
-    if (this.taken.length === 0) return data
-    if (this.added() === undefined) return ''
+  /** Text after what was taken. */
+  fresh(): string {
+    return this.textarea.value.slice(this.taken.length)
+  }
+
+  /** The new part of a composition's final text, which may have reopened taken text. */
+  committed(data: string): string {
+    const fresh = this.fresh()
     const reopened = fresh.length < data.length && (this.taken + fresh).endsWith(data)
     return reopened ? fresh : data
   }
 
-  private added(): string | undefined {
-    const { selectionEnd: end, value } = this.textarea
-    if (value.startsWith(this.taken)) return value.slice(this.taken.length)
-    const start = end - (value.length - this.taken.length)
-    if (start < 0 || start >= end) return undefined
-    if (value.slice(0, start) + value.slice(end) !== this.taken) return undefined
-    return value.slice(start, end)
+  take(): void {
+    this.taken = this.textarea.value
+    this.settleSoon()
   }
 
-  take(): void {
+  /** Marks taken text as no longer what stands before the program's cursor. */
+  release(): void {
+    this.stale = true
+    this.settleSoon()
+  }
+
+  /** Runs after the current edit, because a keyboard misses a change made inside it. */
+  private settleSoon(): void {
     clearTimeout(this.timer)
-    this.timer = undefined
-    this.taken = this.textarea.value
-    if (this.taken.length > 0) this.timer = setTimeout(this.settle)
+    this.timer = setTimeout(this.settle)
   }
 
   private readonly settle = (): void => {
     this.timer = undefined
-    if (this.keepsLast() && !this.taken.endsWith('\n')) return
-    this.emptyTaken()
+    if (this.stale || !this.needed() || this.taken.includes('\n')) {
+      this.emptyTaken()
+      return
+    }
+    if (this.wordDeleted) this.keepDeletable()
   }
 
-  /** Empties the textarea now, unless it holds nothing taken or a composition. */
-  readonly emptyTaken = (): void => {
-    if (this.taken.length > 0 && !this.held()) this.empty()
+  /** Google's keyboard stops sending Backspace once it has deleted a word and nothing is left. */
+  private keepDeletable(): void {
+    if (this.held() || this.textarea.value.length > 0) return
+    this.textarea.value = standIn
+    this.taken = standIn
+  }
+
+  /** Empties the textarea now, unless a composition holds it. */
+  emptyTaken(): void {
+    if (this.held()) return
+    if (this.taken.length > 0) this.empty()
+    this.stale = false
+  }
+
+  /** Empties a textarea that holds text nobody took, such as a cancelled composition's. */
+  discardFresh(): void {
+    if (this.textarea.value !== this.taken) this.empty()
   }
 
   empty(): void {
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = ''
+    this.stale = false
     this.textarea.value = ''
   }
+}
+
+function firstDifference(before: string, after: string): number {
+  let index = 0
+  while (index < before.length && before[index] === after[index]) index += 1
+  const splitsPair = index > 0 && before.codePointAt(index - 1)! > 0xffff
+  return splitsPair ? index - 1 : index
+}
+
+/** One Backspace deletes one character as the user sees it, whatever its length. */
+function characterCount(text: string): number {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  return Array.from(segmenter.segment(text)).length
 }

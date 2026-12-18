@@ -685,6 +685,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.writeQueue.flush()
     // A queued write can dispose the terminal from an output listener.
     this.ensureOpen()
+    this.input.releaseText()
     this.writeQueue.noteInput()
   }
 
@@ -1532,6 +1533,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) return
     if (this.scrollbar?.consumePointerDown(event)) return
+    // Programs that read the mouse may move their cursor.
+    this.input.releaseText()
     const elements = this.elementsValue
     if (!elements) return
     if (isTouch(event)) {

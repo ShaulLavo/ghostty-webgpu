@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cdp, server } from 'vitest/browser'
 import { GhosttyRuntime } from '../../core/runtime.js'
+import { Terminal } from '../terminal.js'
 import { emptied, inputFixture } from './input-fixture.js'
 
 let runtime: GhosttyRuntime
@@ -22,6 +23,24 @@ const modes = [
 // Edits made without awaiting in between all reach the textarea before it is emptied.
 function type(text: string): void {
   document.execCommand('insertText', false, text)
+}
+
+/** Typing from a keyboard that sends no `code`, whose text stays in the textarea. */
+function softType(input: Fixture, text: string): void {
+  input.key('keydown', { key: 'Unidentified', keyCode: 229 })
+  type(text)
+}
+
+/** What a keyboard does with text it can still see, such as a tapped suggestion. */
+function replaceEnd(input: Fixture, length: number, text: string): void {
+  const end = input.textarea.value.length
+  input.textarea.setSelectionRange(end - length, end)
+  type(text)
+}
+
+/** Lets the controller act on the last edit, which it does one task later. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 20))
 }
 
 function softBackspace(input: Fixture): void {
@@ -66,14 +85,14 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['l', 'l', 'hello', ' ', 'hello', '中🙂', 'x'])
   })
 
-  it('is not sent again when the caret has moved', async () => {
+  it('is forgotten when a keyboard moves the caret in it', async () => {
     using input = await create()
     input.textarea.focus()
 
-    type('ab')
+    softType(input, 'ab')
     input.textarea.setSelectionRange(1, 1)
-    type('x')
     await emptied(input.textarea)
+    type('x')
 
     expect(input.output).toEqual(['ab', 'x'])
   })
@@ -86,9 +105,9 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     softBackspace(input)
     type('c')
     softBackspace(input)
-    await emptied(input.textarea)
+    softBackspace(input)
 
-    expect(input.output).toEqual(['ab', '\x7f', 'c', '\x7f'])
+    expect(input.output).toEqual(['ab', '\x7f', 'c', '\x7f', '\x7f'])
   })
 
   it('leaves at once for a key the terminal sends itself', async () => {
@@ -104,16 +123,83 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['ls', '\r', 'x'])
   })
 
-  it('stays for a soft key, whose edit still follows', async () => {
+  it('stays for a soft keyboard, which edits it later', async () => {
     using input = await create()
     input.textarea.focus()
 
-    type('ls')
-    input.key('keydown', { key: 'Unidentified', keyCode: 229 })
-    expect(input.textarea.value).toBe('ls')
-    await emptied(input.textarea)
+    softType(input, 'hello')
+    await settled()
+    expect(input.textarea.value).toBe('hello')
+    softType(input, ' hello')
+    await settled()
+    softBackspace(input)
 
-    expect(input.output).toEqual(['ls'])
+    expect(input.output).toEqual(['hello', ' hello', '\x7f'])
+  })
+
+  it('is deleted character by character when a keyboard deletes a word at once', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'ls né🙂')
+    await settled()
+    input.textarea.setSelectionRange(3, input.textarea.value.length)
+    softBackspace(input)
+
+    expect(input.output).toEqual(['ls né🙂', '\x7f', '\x7f', '\x7f'])
+    expect(input.textarea.value).toBe('ls ')
+  })
+
+  it('leaves something to delete after a keyboard deleted all of it at once', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'hi')
+    await settled()
+    input.textarea.select()
+    softBackspace(input)
+    await expect.poll(() => input.textarea.value).toBe(' ')
+    softBackspace(input)
+    softType(input, 'x')
+
+    expect(input.output).toEqual(['hi', '\x7f', '\x7f', '\x7f', 'x'])
+  })
+
+  it('changes in the program when a keyboard replaces it', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'say hello')
+    await settled()
+    replaceEnd(input, 5, 'help ')
+
+    expect(input.output).toEqual(['say hello', '\x7f', '\x7f', 'p '])
+  })
+
+  it.each([
+    { name: 'a line break', act: (input: Fixture) => softType(input, '\n') },
+    { name: 'input from elsewhere', act: (input: Fixture) => input.controller.releaseText() },
+    {
+      name: 'an undo',
+      act: (input: Fixture) =>
+        input.textarea.dispatchEvent(new InputEvent('input', { inputType: 'historyUndo' })),
+    },
+    {
+      name: 'a word delete',
+      act: (input: Fixture) => {
+        input.textarea.value = 'l'
+        input.textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteWordBackward' }))
+      },
+    },
+  ])('is forgotten after $name', async ({ act }) => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'ls')
+    await settled()
+    expect(input.textarea.value).toBe('ls')
+    act(input)
+    await emptied(input.textarea)
   })
 
   it('is not sent again with a paste', async () => {
@@ -162,9 +248,10 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
   })
 
   it.each([
-    { name: 'unchanged', text: 'hello' },
-    { name: 'changed', text: 'help' },
-  ])('is not sent again when a composition leaves it $name', async ({ text }) => {
+    { name: 'unchanged', text: 'hello', sent: [] },
+    { name: 'shorter', text: 'hel', sent: ['\x7f', '\x7f'] },
+    { name: 'changed', text: 'help', sent: ['\x7f', '\x7f', 'p'] },
+  ])('follows a composition that leaves it $name', async ({ text, sent }) => {
     using input = await create()
     input.textarea.focus()
 
@@ -176,7 +263,7 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     type('x')
     await emptied(input.textarea)
 
-    expect(input.output).toEqual(['hello', 'x'])
+    expect(input.output).toEqual(['hello', ...sent, 'x'])
   })
 
   it.each(['reset', 'dispose'] as const)('is gone after a %s, with its timer', async (action) => {
@@ -271,6 +358,47 @@ describe.each(modes)('a composition the $name terminal is reading', ({ hooks, op
 
     expect(input.output).toEqual(['\x1b[D', '\x7f', '\r'])
   })
+})
+
+it.each([
+  { name: 'text sent from code', act: (terminal: Terminal) => terminal.sendInput('x') },
+  {
+    name: 'a toolbar key',
+    act: (terminal: Terminal) =>
+      terminal.key({
+        code: 'ArrowLeft',
+        action: 'press',
+        composing: false,
+        modifiers: {},
+        text: '',
+      }),
+  },
+  {
+    name: 'a tap on the terminal',
+    act: (terminal: Terminal) =>
+      terminal.element!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
+  },
+])('a soft keyboard cannot edit its text after $name', async ({ act }) => {
+  const host = document.createElement('div')
+  host.style.cssText = 'width:480px;height:160px'
+  document.body.append(host)
+  const terminal = await Terminal.create({
+    rendererMode: 'canvas2d-fill-text',
+    runtime: { kind: 'borrowed', runtime },
+  })
+  onTestFinished(() => {
+    terminal.dispose()
+    host.remove()
+  })
+  await terminal.open(host)
+  const textarea = terminal.textarea!
+  textarea.focus()
+  textarea.dispatchEvent(new KeyboardEvent('keydown', { key: 'Unidentified', keyCode: 229 }))
+  type('ls')
+  await settled()
+  expect(textarea.value).toBe('ls')
+  act(terminal)
+  await emptied(textarea)
 })
 
 describe('compositions from a real input method', () => {

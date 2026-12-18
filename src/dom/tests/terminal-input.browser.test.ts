@@ -1492,7 +1492,7 @@ describe('Terminal DOM host', () => {
       isComposing: true,
     })
     dispatchComposition(textarea, 'compositionend', '中')
-    dispatchInput(textarea, '', { data: '中', inputType: 'insertCompositionText' })
+    dispatchInput(textarea, '中', { data: '中', inputType: 'insertCompositionText' })
     await commands.insertText('中')
     await emptied(textarea)
     dispatchInput(textarea, 'replacement', { data: null, inputType: 'insertReplacementText' })

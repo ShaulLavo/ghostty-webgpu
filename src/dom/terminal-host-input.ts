@@ -70,6 +70,10 @@ export class TerminalHostInput {
     private readonly source: InputSource,
   ) {}
 
+  releaseText(): void {
+    this.input?.releaseText()
+  }
+
   resetTransientState(): void {
     this.input?.resetTransientState()
   }
