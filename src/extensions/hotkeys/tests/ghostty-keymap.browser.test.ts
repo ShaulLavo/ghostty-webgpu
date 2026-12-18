@@ -116,10 +116,46 @@ it('allows an empty replacement keymap and keeps appended bindings', async () =>
     ],
   })
   f.stroke({ key: 'PageUp', code: 'PageUp', metaKey: true })
-  expect(f.output).toEqual(['\x1b[5;9~'])
-  f.output.length = 0
+  expect(f.output).toEqual([])
   f.stroke(bindings[1]!)
   expect(f.output).toEqual(['custom'])
+})
+
+it('jumps between prompts with Command+Up and Down, and sends nothing', async () => {
+  const f = await fixture()
+  for (const command of ['one', 'two', 'three']) {
+    f.terminal.write(`\x1b]133;A\x07${command}> \x1b]133;B\x07run\r\n\x1b]133;C\x07`)
+    f.terminal.write('output\r\n'.repeat(30))
+  }
+  const top = () => {
+    const { offset } = f.terminal.geometry().scrollbar
+    return f.terminal.readLines(offset, offset + 1)[0]?.text.trim()
+  }
+  const up = { key: 'ArrowUp', code: 'ArrowUp', metaKey: true }
+  const down = { key: 'ArrowDown', code: 'ArrowDown', metaKey: true }
+
+  expect(f.stroke(up).defaultPrevented).toBe(true)
+  expect(top()).toBe('three> run')
+  f.stroke({ ...up, shiftKey: true })
+  expect(top()).toBe('two> run')
+  f.stroke({ ...down, shiftKey: true })
+  expect(top()).toBe('three> run')
+  f.stroke(up)
+  f.stroke(up)
+  f.stroke(up)
+  expect(top()).toBe('one> run')
+  f.stroke(down)
+  expect(top()).toBe('two> run')
+  expect(f.output).toEqual([])
+})
+
+it('stays in place on Command+Up when the shell marks no prompts', async () => {
+  const f = await fixture()
+  f.terminal.write('line\r\n'.repeat(60))
+  const before = f.terminal.geometry().scrollbar
+  f.stroke({ key: 'ArrowUp', code: 'ArrowUp', metaKey: true })
+  expect(f.terminal.geometry().scrollbar).toEqual(before)
+  expect(f.output).toEqual([])
 })
 
 it('clears history and rows above the cursor while preserving the prompt and modes', async () => {

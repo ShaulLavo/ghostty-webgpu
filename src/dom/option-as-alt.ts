@@ -41,6 +41,11 @@ function keyLetter(event: KeyboardEvent): string | undefined {
   return /^Key([A-Z])$/.exec(event.code)?.[1]
 }
 
+/** What the key types without any modifier. */
+export function unshiftedText(event: KeyboardEvent): string | undefined {
+  return keyLetter(event)?.toLowerCase() ?? charactersByKeyCode[event.keyCode]?.[0]
+}
+
 /**
  * What the key types without Option, as Ghostty asks macOS when Option is Alt. Browsers report only
  * the character Option composed, but `keyCode` still names the key.

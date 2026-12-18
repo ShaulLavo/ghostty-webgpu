@@ -156,6 +156,13 @@ it('exports Ghostty text actions only on Mac and leaves browser paste unbound', 
   ).toBe(false)
 })
 
+const promptKeys = [
+  ['ArrowUp', 'terminal.scrollToPreviousPrompt'],
+  ['ArrowDown', 'terminal.scrollToNextPrompt'],
+  ['Shift+ArrowUp', 'terminal.scrollToPreviousPrompt'],
+  ['Shift+ArrowDown', 'terminal.scrollToNextPrompt'],
+]
+
 it.each(['mac', 'linux', 'windows'] as const)(
   'exports native scroll bindings on %s',
   (platform) => {
@@ -168,6 +175,7 @@ it.each(['mac', 'linux', 'windows'] as const)(
         ['End', 'terminal.scrollToBottom'],
         ['PageUp', 'terminal.scrollPageUp'],
         ['PageDown', 'terminal.scrollPageDown'],
+        ...(platform === 'mac' ? promptKeys : []),
       ].map(([key, command]) => ({
         keys: `${modifier}+${key}`,
         command,

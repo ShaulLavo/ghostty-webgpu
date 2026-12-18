@@ -10,6 +10,7 @@ import type {
 } from '../term/types.js'
 import type { GhosttyWebGpuTerminalInputHooks } from './types.js'
 import { TerminalInputType, type TerminalTextInputType } from '../extensions/types.js'
+import { isMacCommandKept } from './mac-command-keys.js'
 import { macEditingText } from './mac-editing-keys.js'
 import { terminalKeyCode } from './numpad-codes.js'
 import { composingKeyCode, textWithoutOption } from './option-as-alt.js'
@@ -26,6 +27,7 @@ interface LifecycleSession {
 interface DomInputControllerBaseOptions {
   readonly claimKey?: (event: KeyboardEvent) => boolean
   readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
+  readonly alternateScreen?: () => boolean
   readonly selectionReadback?: {
     readonly hasSelection: () => boolean
     readonly copy: () => PromiseLike<void> | void
@@ -551,6 +553,7 @@ class BrowserInputController implements DomInputController {
       return
     }
     if (this.sendMacEditingKey(event)) return
+    if (this.keepMacCommandKey(event)) return
     if (this.deferMacCommandPress(event)) return
     // Releases belong to physical presses this native input owner previously forwarded.
     if (event.type === 'keyup' && !this.forwardedKeyPresses.has(event.code)) return
@@ -721,6 +724,23 @@ class BrowserInputController implements DomInputController {
     this.beforeUserInput()
     this.notifyKey(event, new TextEncoder().encode(text))
     this.sendEditingText(text)
+    return true
+  }
+
+  /** Text keys are left to the browser's shortcuts; the others would scroll or edit the page. */
+  private keepMacCommandKey(event: KeyboardEvent): boolean {
+    if (this.platform !== 'mac' || event.type !== 'keydown') return false
+    if (isComposingKey(event, this.composing)) return false
+    const kept = isMacCommandKept(event, {
+      alternateScreen: () => this.options.alternateScreen?.() === true,
+      hasSelection: () => this.options.selectionReadback?.hasSelection() === true,
+    })
+    if (!kept) return false
+    this.deferredMacCommandPresses.clear()
+    const browserDefault = event.key.length === 1 || this.screenReaderUsesBrowserDefault(event)
+    const policy = { preventDefault: !browserDefault, stopPropagation: false }
+    this.claimShortcut(event, policy, policy)
+    this.notifyKey(event, new Uint8Array())
     return true
   }
 

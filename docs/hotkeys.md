@@ -1,6 +1,6 @@
 # Terminal hotkeys
 
-Core sends Ghostty's five macOS line-editing keys and otherwise ships no keymap. Install the optional `@shaulavo/hotkeys` peer and import the add-on explicitly:
+Core sends Ghostty's five macOS line-editing keys, keeps the Command keys Ghostty keeps from the program, and otherwise ships no keymap. Install the optional `@shaulavo/hotkeys` peer and import the add-on explicitly:
 
 ```ts
 import { Terminal } from 'ghostty-webgpu'
@@ -11,7 +11,7 @@ const connection = attachTerminalHotkeys(terminal)
 await terminal.open(container)
 ```
 
-The connection attaches when the terminal opens, or immediately if it is already open. Its disposer removes the registration. Terminal disposal aborts the connection and pending clipboard work. One finite original-input connection owns a terminal at a time. The add-on requires the synchronous main-thread terminal. Worker terminals keep the line-editing keys and use native VT encoding for the rest.
+The connection attaches when the terminal opens, or immediately if it is already open. Its disposer removes the registration. Terminal disposal aborts the connection and pending clipboard work. One finite original-input connection owns a terminal at a time. The add-on requires the synchronous main-thread terminal. Worker terminals keep core's Mac keys and use native VT encoding for the rest.
 
 ## Ghostty keymap
 
@@ -27,10 +27,13 @@ The connection attaches when the terminal opens, or immediately if it is already
 | Reset font size         | Cmd+0                      | Ctrl+0                         |
 | Scroll to top or bottom | Cmd+Home or Cmd+End        | Shift+Home or Shift+End        |
 | Scroll one page         | Cmd+PageUp or Cmd+PageDown | Shift+PageUp or Shift+PageDown |
+| Jump between prompts    | Cmd+Up or Cmd+Down         |                                |
 
 On Mac, Cmd+Left, Cmd+Right, and Cmd+Backspace send `\x01`, `\x05`, and `\x15`. Option+Left and Option+Right send `\x1bb` and `\x1bf`. These text actions bypass VT key protocols. Core sends them without the add-on; the keymap binds them too, so a host's shallower binding cannot take them. To send the native encoding instead, bind the chord to `terminal.sendKeystroke` with itself as the `keystroke`.
 
-Cmd with a letter types nothing, so browser shortcuts keep working. A program that enables the Kitty protocol or xterm's modifyOtherKeys still receives those keys. Option+letters still compose characters through native input. Option+Backspace remains a native encoded key.
+Jumping between prompts needs a shell that marks them with OSC 133, for example `PS1='\[\e]133;P;k=i\a\]\$ \[\e]133;B\a\]'` and `PS0='\e]133;C\a'` in bash. Without marks the view stays in place. Cmd+Shift+Up and Cmd+Shift+Down do the same. Hosts with their own keys can call `terminal.scrollByPrompt(delta)`.
+
+Cmd with a letter types nothing, so browser shortcuts keep working. The Command keys in Ghostty's macOS defaults and menu, such as Cmd+Up, Cmd+Enter, Cmd+1 or Cmd+D, never reach the program, whether or not the terminal has an action for them. A program that enables the Kitty protocol or xterm's modifyOtherKeys receives the other Command keys. To send a kept key anyway, bind it to `terminal.sendKeystroke`. Option+letters still compose characters through native input. Option+Backspace remains a native encoded key.
 
 Clear removes the selection, scrollback, and rows above the cursor. The prompt row stays at the top, and protocol modes remain active. Clear does nothing on the alternate screen.
 
@@ -47,7 +50,7 @@ attachTerminalHotkeys(terminal, {
 })
 ```
 
-`keymap: []` replaces the defaults with an empty map, leaving only core's macOS line-editing keys. `bindings` still appends to that replacement.
+`keymap: []` replaces the defaults with an empty map, leaving only core's macOS keys. `bindings` still appends to that replacement.
 
 `terminal.clear` scrolls the screen above the prompt into history and drops the history. A host that keeps its own copy of the output, such as a replay buffer, passes `clear: () => …` to run its own clear instead. The callback is skipped on the alternate screen, like the built-in.
 

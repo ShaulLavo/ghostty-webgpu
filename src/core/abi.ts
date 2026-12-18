@@ -281,6 +281,7 @@ export const enum ScrollViewportTag {
   Bottom = 1,
   Delta = 2,
   Row = 3,
+  DeltaPrompt = 4,
 }
 
 export const enum TerminalCursorStyle {
