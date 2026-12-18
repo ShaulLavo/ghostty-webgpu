@@ -617,6 +617,7 @@ export class TerminalWorkerRuntime {
       ...this.watermarks(),
       type: 'frame',
       base: summary.frame - 1,
+      alternateScreen: execution.alternateScreen,
       mouseTracking: execution.mouseTracking,
       summary,
       snapshot: execution.textFrame()!,
@@ -771,6 +772,8 @@ export class TerminalWorkerRuntime {
         return native.commands.scrollToBottom()
       case WorkerCommand.scrollBy:
         return native.commands.scrollBy(...request.args)
+      case WorkerCommand.scrollByPrompt:
+        return native.commands.scrollByPrompt(...request.args)
       case WorkerCommand.scrollWheel:
         return native.pointer.scrollWheel(...request.args)
       case WorkerCommand.scrollToRow:
@@ -908,6 +911,7 @@ export class TerminalWorkerRuntime {
       renderHeld: execution.renderHeld,
       scrollbar: execution.scrollbar,
       revision: execution.revision,
+      alternateScreen: execution.alternateScreen,
       mouseTracking: execution.mouseTracking,
       backend:
         backend === RendererBackend.webgpu || backend === RendererBackend.webgl2
