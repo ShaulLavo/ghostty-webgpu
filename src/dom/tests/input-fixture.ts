@@ -13,7 +13,6 @@ export async function inputFixture(
   const textarea = document.createElement('textarea')
   document.body.append(textarea)
   const output: string[] = []
-  const preedits: string[] = []
   session.on('data', ({ bytes }) => output.push(new TextDecoder().decode(bytes)))
   const controller = createDomInputController({
     hooks,
@@ -21,7 +20,6 @@ export async function inputFixture(
     textarea,
     session,
     signal: new AbortController().signal,
-    onPreedit: (text) => preedits.push(text),
     onError: (cause) => {
       throw cause
     },
@@ -30,10 +28,6 @@ export async function inputFixture(
     session,
     textarea,
     output,
-    /** The composed text on screen. */
-    get preedit() {
-      return preedits.at(-1) ?? ''
-    },
     key(type: string, init: KeyboardEventInit) {
       const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })
       textarea.dispatchEvent(event)

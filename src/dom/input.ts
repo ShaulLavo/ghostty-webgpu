@@ -177,19 +177,9 @@ function browserKeyText(event: KeyboardEvent, composing: boolean): string {
 }
 
 function isComposingKey(event: KeyboardEvent, locallyComposing: boolean): boolean {
+  if (locallyComposing || event.isComposing) return true
   if (event.key === 'Dead' || event.key === 'Process') return true
-  if (event.keyCode === composingKeyCode) return true
-  return (locallyComposing || event.isComposing) && !isLeftByInputMethod(event)
-}
-
-const editingKeys = /^(?:Arrow\w+|Backspace|Delete|End|Enter|Escape|F\d+|Home|Insert|Page\w+|Tab)$/u
-
-/** An input method reports the keys it takes as 229, so a composing key with its own code is ours. */
-function isLeftByInputMethod(event: KeyboardEvent): boolean {
-  if (event.keyCode === 0 || event.keyCode === composingKeyCode || event.metaKey) return false
-  if (editingKeys.test(event.key)) return true
-  if (event.getModifierState('AltGraph')) return false
-  return (event.ctrlKey || event.altKey) && singleCodepoint(event.key) >= 0
+  return event.keyCode === composingKeyCode
 }
 
 function keyAction(event: KeyboardEvent): TerminalKeyAction {
@@ -269,17 +259,6 @@ function softKeyboardControlKey(inputType: string, value: string): SoftControlKe
   return undefined
 }
 
-/** A keyboard takes back the word it wrote, but not the space it put before it. */
-function softDeleteCount(operation: TerminalTextInputType, value: string): number {
-  if (operation !== TerminalInputType.text) return 0
-  return Math.max(1, Array.from(value.trimStart()).length)
-}
-
-/** Android keyboards report every edit they make as a 229 key without a `code`. */
-function isSoftKeyboardKey(event: KeyboardEvent, platform: InputPlatform): boolean {
-  return platform !== 'mac' && event.keyCode === composingKeyCode && event.code === ''
-}
-
 function inputWindow(textarea: HTMLTextAreaElement): Window {
   const view = textarea.ownerDocument.defaultView
   if (view) return view
@@ -328,10 +307,6 @@ class BrowserInputController implements DomInputController {
   private deleteSent = false
   /** The key just sent may also type into the textarea, for a screen reader to announce. */
   private keyEchoes = false
-  /** How many characters a soft keyboard deletes when it takes back the last text it sent. */
-  private softDeletes = 0
-  /** A soft keyboard key is down and has not edited anything. */
-  private softKeyIdle = false
 
   private get composing(): boolean {
     return this.composition.phase === CompositionPhase.active
@@ -384,7 +359,6 @@ class BrowserInputController implements DomInputController {
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
     this.deleteSent = false
-    this.softKeyIdle = false
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
       return
@@ -410,7 +384,6 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.deleteSent = false
     this.keyEchoes = false
-    this.softKeyIdle = false
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
@@ -464,7 +437,6 @@ class BrowserInputController implements DomInputController {
     this.deleteSent = false
     const echoed = this.keyEchoes
     this.keyEchoes = false
-    this.softKeyIdle = false
     // A multi-line edit fires one event per line, and the first already took the whole text.
     const value = this.options.textarea.value
     this.options.textarea.value = ''
@@ -476,10 +448,6 @@ class BrowserInputController implements DomInputController {
       }
     }
     this.claimedSoftInput = false
-    if (this.composing && restoresOldText(inputType)) {
-      this.commitComposition(value)
-      return
-    }
     if (value.length === 0 || echoed || restoresOldText(inputType)) return
     if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
@@ -518,7 +486,6 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.updateModifierTracking(event)
     this.keyEchoes = false
-    if (event.type === 'keydown') this.softKeyIdle = false
     if (event.type === 'keyup') this.claimedSoftInput = false
     if (this.options.claimKey?.(event)) {
       // Only unsupported keydowns (e.g. mobile Unidentified) need suppression of follow-up soft edits.
@@ -545,8 +512,6 @@ class BrowserInputController implements DomInputController {
       this.deferredMacCommandPresses.clear()
       return
     }
-    this.commitBeforeKey(event)
-    this.sendHiddenSoftDelete(event)
     if (this.arbitrateShortcut(event)) {
       this.deferredMacCommandPresses.clear()
       return
@@ -563,38 +528,6 @@ class BrowserInputController implements DomInputController {
     this.encodeKey(event)
   }
 
-  /** Sends composed text now; the input method's later events for it are ignored. */
-  private commitComposition(value: string): void {
-    this.composition = { phase: CompositionPhase.cancelled }
-    this.options.textarea.value = ''
-    this.setCompositionValue('')
-    if (value.length > 0) this.invokeSession(TerminalInputType.composition, value)
-  }
-
-  private commitBeforeKey(event: KeyboardEvent): void {
-    if (event.type !== 'keydown' || !isLeftByInputMethod(event)) return
-    if (this.composition.phase !== CompositionPhase.active) return
-    this.commitComposition(this.composition.committed ? '' : this.composition.value)
-  }
-
-  /** The emptied textarea hides a soft delete: its key goes down and up without any edit. */
-  private sendHiddenSoftDelete(event: KeyboardEvent): void {
-    if (!isSoftKeyboardKey(event, this.platform)) return
-    if (event.type === 'keydown') {
-      this.softKeyIdle = this.composition.phase !== CompositionPhase.active
-      return
-    }
-    const deletes = this.softKeyIdle ? this.softDeletes : 0
-    this.softKeyIdle = false
-    if (deletes === 0) return
-    this.softDeletes = 0
-    // This is a key of its own, and Android may never report the release of an earlier Backspace.
-    this.forwardedKeyPresses.delete('Backspace')
-    for (let index = 0; index < deletes; index += 1) {
-      this.encodeSoftControlKey({ code: 'Backspace', word: false })
-    }
-  }
-
   private setCompositionValue(value: string): void {
     if (this.composition.phase === CompositionPhase.active) {
       this.composition = { ...this.composition, value }
@@ -606,9 +539,11 @@ class BrowserInputController implements DomInputController {
     }
   }
 
-  private invokeSession(operation: TerminalTextInputType, value: string): TerminalInputResult {
+  private invokeSession(
+    operation: TerminalTextInputType,
+    value: TerminalInputData,
+  ): TerminalInputResult {
     if (this.isInputDisabled()) return new Uint8Array()
-    this.softDeletes = softDeleteCount(operation, value)
     if (this.options.claimText?.(operation, value)) return new Uint8Array()
     this.beforeUserInput()
     try {
@@ -692,7 +627,7 @@ class BrowserInputController implements DomInputController {
     const modifier = this.platform === 'mac' ? event.metaKey : event.ctrlKey
     const pasteModifiers =
       this.platform === 'mac' ? !event.ctrlKey && !event.shiftKey : !event.metaKey
-    if (modifier && !event.altKey && pasteModifiers && event.code === 'KeyV') {
+    if (modifier && !event.altKey && pasteModifiers && terminalKeyCode(event) === 'KeyV') {
       this.claimShortcut(event, pastePressPolicy, pasteRepeatPolicy)
       return true
     }
@@ -820,8 +755,6 @@ class BrowserInputController implements DomInputController {
   }
 
   private encodeKey(event: KeyboardEvent): void {
-    // The cursor may have left the last text, so a later soft delete is worth one Backspace.
-    this.softDeletes = Math.min(this.softDeletes, 1)
     this.beforeUserInput()
     try {
       const input = normalizedKeyInput(
@@ -909,8 +842,6 @@ class BrowserInputController implements DomInputController {
     this.claimedSoftInput = false
     this.deleteSent = false
     this.keyEchoes = false
-    this.softDeletes = 0
-    this.softKeyIdle = false
     if (this.composition.phase !== CompositionPhase.idle) {
       this.composition = { phase: CompositionPhase.cancelled }
     }
