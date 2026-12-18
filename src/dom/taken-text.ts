@@ -29,6 +29,8 @@ export class TakenText {
     const start = firstDifference(this.taken, value)
     const removed = characterCount(this.taken.slice(start))
     this.taken = this.taken.slice(0, start)
+    // Stale text is not what the program would delete.
+    if (this.stale) return 0
     this.wordDeleted = removed > 1
     return removed
   }

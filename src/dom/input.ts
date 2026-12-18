@@ -527,6 +527,7 @@ class BrowserInputController implements DomInputController {
 
   /** A keyboard can move the textarea's caret, which the program's cursor does not follow. */
   private readonly handleSelectionChange = (): void => {
+    if (this.composing) return
     const { selectionStart, value } = this.options.textarea
     if (selectionStart < value.length) this.text.release()
   }

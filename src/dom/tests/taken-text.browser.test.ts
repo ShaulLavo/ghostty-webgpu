@@ -266,6 +266,20 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['hello', ...sent, 'x'])
   })
 
+  it('is not deleted by a composition that reopens it after input from elsewhere', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'hello')
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.controller.releaseText()
+    compose(input, '', 'help')
+    endComposition(input, 'help')
+    await emptied(input.textarea)
+
+    expect(input.output).toEqual(['hello', 'p'])
+  })
+
   it.each(['reset', 'dispose'] as const)('is gone after a %s, with its timer', async (action) => {
     using input = await create()
     input.textarea.focus()
