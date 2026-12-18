@@ -283,7 +283,12 @@ const pasteRepeatPolicy = Object.freeze({ preventDefault: true, stopPropagation:
 const refusedKeyPolicy = Object.freeze({ preventDefault: false, stopPropagation: false })
 
 /** `KeyboardEvent.code` values the controller treats specially. */
-const KeyCode = { tab: 'Tab', space: 'Space' } as const
+const KeyCode = {
+  tab: 'Tab',
+  space: 'Space',
+  /** The iPhone keyboard's keys for characters outside ASCII, such as Korean letters. */
+  unidentified: 'Unidentified',
+} as const
 
 /** IME composition phases. */
 const CompositionPhase = {
@@ -547,11 +552,12 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.updateModifierTracking(event)
     this.keyEchoes = false
-    if (event.type === 'keydown') this.softKeyboard = event.code === ''
+    const unidentified = event.code === KeyCode.unidentified
+    if (event.type === 'keydown') this.softKeyboard = event.code === '' || unidentified
     // A soft keyboard's edit follows its key and still counts on the text being there.
     if (event.type === 'keydown' && !isComposingKey(event, this.composing)) {
       this.commitAwaited()
-      this.text.emptyTaken()
+      if (!unidentified) this.text.emptyTaken()
     }
     if (event.type === 'keyup') this.claimedSoftInput = false
     if (this.options.claimKey?.(event)) {
