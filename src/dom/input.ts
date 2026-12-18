@@ -268,6 +268,11 @@ function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
 
+/** The textarea is emptied after each edit, so undo, redo and deletes only bring back old text. */
+function restoresOldText(inputType: string): boolean {
+  return /^(?:history|delete|format)/.test(inputType)
+}
+
 type SoftControlKeyCode = 'Backspace' | 'Delete' | 'Enter'
 
 // Mobile virtual keyboards often emit Unidentified keydown and deliver delete/enter via inputType.
@@ -466,7 +471,7 @@ class BrowserInputController implements DomInputController {
       }
     }
     this.claimedSoftInput = false
-    if (value.length === 0) return
+    if (value.length === 0 || restoresOldText(inputType)) return
     if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
       this.composition = { phase: CompositionPhase.idle }

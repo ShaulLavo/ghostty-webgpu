@@ -1254,6 +1254,49 @@ describe('Terminal DOM host', () => {
     },
   )
 
+  it('types nothing when the browser undoes and redoes earlier edits', async () => {
+    const terminal = await trackedTerminal({ rendererFactory: recordingRendererFactory({}) })
+    await terminal.open(trackedHost())
+    const textarea = terminal.textarea!
+    const output: Uint8Array[] = []
+    terminal.onData(({ bytes }) => output.push(bytes))
+    textarea.focus()
+    for (const text of ['foo', 'bar']) document.execCommand('insertText', false, text)
+    for (const command of ['undo', 'undo', 'undo', 'redo', 'redo', 'redo'])
+      document.execCommand(command)
+    document.execCommand('insertText', false, 'new')
+
+    expect(decodedOutput(output)).toEqual(['foo', 'bar', 'new'])
+    expect(textarea.value).toBe('')
+  })
+
+  it.each([
+    { inputType: 'historyUndo', value: 'foofoo', expected: [] },
+    { inputType: 'historyRedo', value: 'foofoo', expected: [] },
+    { inputType: 'deleteByCut', value: 'left', expected: [] },
+    { inputType: 'deleteByDrag', value: 'left', expected: [] },
+    { inputType: 'deleteSoftLineBackward', value: 'left', expected: [] },
+    { inputType: 'deleteWordBackward', value: 'left', expected: [] },
+    { inputType: 'deleteContentBackward', value: 'left', expected: [] },
+    { inputType: 'formatSetBlockTextDirection', value: 'left', expected: [] },
+    { inputType: 'insertReplacementText', value: 'the', expected: ['the'] },
+    { inputType: 'insertFromDrop', value: 'dropped', expected: ['dropped'] },
+    { inputType: 'insertFromYank', value: 'yanked', expected: ['yanked'] },
+  ])('sends only new text from a $inputType edit', async ({ inputType, value, expected }) => {
+    const terminal = await trackedTerminal({ rendererFactory: recordingRendererFactory({}) })
+    await terminal.open(trackedHost())
+    const textarea = terminal.textarea!
+    const output: Uint8Array[] = []
+    terminal.onData(({ bytes }) => output.push(bytes))
+
+    textarea.value = value
+    textarea.dispatchEvent(new InputEvent('beforeinput', { inputType }))
+    textarea.dispatchEvent(new InputEvent('input', { inputType }))
+
+    expect(decodedOutput(output)).toEqual(expected)
+    expect(textarea.value).toBe('')
+  })
+
   it.each([
     { platform: 'linux', key: ',', legacy: ',', kitty: '\x1b[57416u' },
     { platform: 'windows', key: ',', legacy: ',', kitty: '\x1b[57416u' },
