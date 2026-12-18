@@ -10,5 +10,5 @@ main and worker terminals. `TerminalKeyInput` gains an optional `macos` field th
 encoding.
 
 On Windows, AltGr characters such as `@` reach the program as text. On Windows and Linux, a number
-pad whose decimal key types a comma sends a comma. In Chromium, text with line
-breaks inserted as a single edit is no longer sent twice.
+pad whose decimal key types a comma sends a comma. In Chromium, text with line breaks inserted as a
+single edit is no longer sent twice.
