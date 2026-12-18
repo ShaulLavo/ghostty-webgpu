@@ -214,12 +214,7 @@ function normalizedKeyInput(
     action: keyAction(event),
     code: terminalKeyCode(event),
     composing,
-    consumedModifiers: consumedModifiers(
-      event,
-      modifiers,
-      text,
-      isApplePlatform && !macOptionIsMeta,
-    ),
+    consumedModifiers: consumedModifiers(event, modifiers, text, isApplePlatform, macOptionIsMeta),
     macos: isApplePlatform,
     modifiers,
     text,

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { attachTerminalHotkeys } from '../../extensions/hotkeys/connection.js'
+import { terminalKeyFromEvent } from '../../extensions/hotkeys/keystroke.js'
 import { Terminal } from '../terminal.js'
 import { inputFixture } from './input-fixture.js'
 
@@ -25,6 +26,11 @@ it.each([
     text: '>',
   },
   // Firefox.
+  {
+    name: 'a letter Firefox reports with AltGraph',
+    init: { code: 'KeyB', key: '∫', keyCode: 66, modifierAltGraph: true },
+    text: 'b',
+  },
   { name: '-', init: { code: 'Minus', key: '–', keyCode: 173 }, text: '-' },
   { name: '_', init: { code: 'Minus', key: '—', keyCode: 173, shiftKey: true }, text: '_' },
   { name: '=', init: { code: 'Equal', key: '≠', keyCode: 61 }, text: '=' },
@@ -60,20 +66,43 @@ it('sends nothing for Option and the mute key', async () => {
   expect(input.output).toEqual([])
 })
 
-it('types the composed character when Option is not Alt', async () => {
-  using input = await inputFixture(runtime, 'mac')
+it.each([false, true])(
+  'types the composed character when Option is not Alt, with AltGraph %s',
+  async (modifierAltGraph) => {
+    using input = await inputFixture(runtime, 'mac')
 
-  input.key('keydown', { altKey: true, code: 'KeyD', key: '∂', keyCode: 68 })
+    input.key('keydown', { altKey: true, modifierAltGraph, code: 'KeyD', key: '∂', keyCode: 68 })
 
-  expect(input.output).toEqual(['∂'])
-})
+    expect(input.output).toEqual(['∂'])
+  },
+)
+
+it.each(['windows', 'linux'] as const)(
+  'types an AltGr character that started no chord on %s',
+  (platform) => {
+    const event = new KeyboardEvent('keydown', {
+      altKey: true,
+      code: 'KeyQ',
+      ctrlKey: true,
+      key: '@',
+      modifierAltGraph: true,
+    })
+
+    expect(terminalKeyFromEvent(event, platform)).toMatchObject({
+      consumedModifiers: { alt: 'unknown', control: 'unknown' },
+      text: '@',
+    })
+  },
+)
 
 it.each([
-  { optionIsMeta: true, sent: '\x1bd' },
-  { optionIsMeta: false, sent: '∂' },
+  { optionIsMeta: true, modifierAltGraph: false, sent: '\x1bd' },
+  { optionIsMeta: true, modifierAltGraph: true, sent: '\x1bd' },
+  { optionIsMeta: false, modifierAltGraph: false, sent: '∂' },
+  { optionIsMeta: false, modifierAltGraph: true, sent: '∂' },
 ])(
-  'sends on an Option+D that started no chord, with macOptionIsMeta $optionIsMeta',
-  async ({ optionIsMeta, sent }) => {
+  'sends on an Option+D that started no chord, with macOptionIsMeta $optionIsMeta and AltGraph $modifierAltGraph',
+  async ({ optionIsMeta, modifierAltGraph, sent }) => {
     const macOptionIsMeta = () => optionIsMeta
     const terminal = await Terminal.create({
       rendererMode: 'canvas2d-fill-text',
@@ -95,7 +124,7 @@ it.each([
       )
     try {
       await terminal.open(host)
-      press({ altKey: true, code: 'KeyD', key: '∂', keyCode: 68 })
+      press({ altKey: true, modifierAltGraph, code: 'KeyD', key: '∂', keyCode: 68 })
       expect(output).toEqual([])
       press({ code: 'KeyQ', key: 'q', keyCode: 81 })
       await expect.poll(() => output.join('')).toBe(`${sent}q`)

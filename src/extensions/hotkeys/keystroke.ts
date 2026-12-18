@@ -129,7 +129,7 @@ export function terminalKeyFromEvent(
     ...(input.modifiers.shift && { shift: 'unknown' }),
     ...(input.modifiers.meta && { super: 'unknown' }),
   }
-  const consumed = consumedModifiers(event, modifiers, text, mac && !macOptionIsMeta)
+  const consumed = consumedModifiers(event, modifiers, text, mac, macOptionIsMeta)
   return {
     action,
     code: terminalKeyCode(event),
