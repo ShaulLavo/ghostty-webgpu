@@ -99,3 +99,15 @@ it('sends Escape from a remapped CapsLock', async () => {
 
   expect(input.output).toEqual(['\x1b'])
 })
+
+it.each([
+  { key: 'Backspace', sent: '\x08' },
+  { key: 'Delete', sent: '\x1b[3;5~' },
+])('sends Ctrl+$key from the V key instead of pasting', async ({ key, sent }) => {
+  using input = await inputFixture(runtime, 'linux')
+
+  const press = input.key('keydown', { key, code: 'KeyV', ctrlKey: true })
+
+  expect(press.defaultPrevented).toBe(true)
+  expect(input.output).toEqual([sent])
+})
