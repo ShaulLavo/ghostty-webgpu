@@ -18,7 +18,7 @@ import {
 const stage = 'mac-keybindings'
 const selected = nativeStage(stage)
 
-test('mac keybindings selects all eight cases including both worker protocol rows', async () => {
+test('mac keybindings selects all 13 cases including both worker protocol rows', async () => {
   parseStageRun(stage)
   await verifyNativeSource(stage)
   assert(selected.file.endsWith('/src/dom/tests/mac-keybindings.browser.test.ts'))
@@ -26,16 +26,21 @@ test('mac keybindings selects all eight cases including both worker protocol row
     selected.expected.map((row) => row.fullName),
     [
       'preserves synchronous key hook ordering and screen-reader browser defaults',
-      'main macOS core without a keymap > encodes Cmd+Left through VT in legacy mode',
-      'main macOS core without a keymap > encodes Cmd+Left through VT in kitty mode',
-      'worker macOS core without a keymap > encodes Cmd+Left through VT in legacy mode',
-      'worker macOS core without a keymap > encodes Cmd+Left through VT in kitty mode',
+      'main macOS core without a keymap > sends the Ghostty line-editing text in legacy mode',
+      'main macOS core without a keymap > sends the Ghostty line-editing text in kitty mode',
+      'main macOS core without a keymap > leaves Command+letter to the browser and types nothing',
+      'main macOS core without a keymap > still reports Command+letter to a program that asked for modified keys',
+      'worker macOS core without a keymap > sends the Ghostty line-editing text in legacy mode',
+      'worker macOS core without a keymap > sends the Ghostty line-editing text in kitty mode',
+      'worker macOS core without a keymap > leaves Command+letter to the browser and types nothing',
+      'worker macOS core without a keymap > still reports Command+letter to a program that asked for modified keys',
+      'keeps typing the letter for Super on Linux',
       'keeps linux keys on the VT encoder path',
       'keeps windows keys on the VT encoder path',
       'honors claims, disabled input, composition, extra modifiers, and key hooks',
     ],
   )
-  assert.equal(new Set(selected.expected.map((row) => row.sourceKey)).size, 8)
+  assert.equal(new Set(selected.expected.map((row) => row.sourceKey)).size, 13)
   assert(selected.expected.every((row) => row.timeoutMs === 15000 && row.retries === 0))
   const source = await readFile(selected.file, 'utf8')
   for (const literal of [
@@ -46,7 +51,7 @@ test('mac keybindings selects all eight cases including both worker protocol row
     "new URL('../../../dist/worker/entry.js', import.meta.url)",
     "fonts: [{ family: 'MacKeybindingTest', source: { url: testFontUrl } }]",
     "vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')",
-    'await expect.poll(() => output).toEqual([expected])',
+    "await expect.poll(() => output).toEqual([binding.text, binding.text, '|'])",
     'for (const terminal of terminals.splice(0)) await terminal.dispose()',
     'for (const host of hosts.splice(0)) host.remove()',
     'afterAll(() => runtime.dispose())',
@@ -68,7 +73,7 @@ test('mac keybindings identity rejects changes to workers, assets, hooks, assert
     ['screenReaderMode: () => true', 'screenReaderMode: () => false'],
     ["mockReturnValue('MacIntel')", "mockReturnValue('Linux')"],
     ['expect.poll(() => output)', 'expect.poll(() => [])'],
-    [".not.toBe('\\x01')", ".toBe('\\x01')"],
+    ["toEqual(['\\x01'])", "not.toEqual(['\\x01'])"],
     ['isComposing: true', 'isComposing: false'],
     ['await terminal.dispose()', 'await terminal.reset()'],
     ['vi.restoreAllMocks()', 'vi.resetAllMocks()'],
