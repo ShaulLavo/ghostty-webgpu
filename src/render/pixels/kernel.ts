@@ -57,30 +57,24 @@ export interface ComposeExports {
   ): number
 }
 
-const sharedKernels = new Map<string, WeakRef<ComposeKernel>>()
-const loadingKernels = new Map<string, Promise<ComposeKernel>>()
+const sharedKernels = new Map<string, Promise<ComposeKernel>>()
 
 /**
- * The kernel every painter on the page draws with. Browsers limit a page's WebAssembly memories, and
- * an unused one counts until it is collected, so a weak reference lets the next painter reuse it.
+ * The one kernel all painters on the page draw with, kept while the page lives. Browsers limit a
+ * page's WebAssembly memories and count a dropped one until it is collected.
  */
-export async function sharedComposeKernel(
+export function sharedComposeKernel(
   source: string | URL = canvasWasmAssets.canvasCompose,
 ): Promise<ComposeKernel> {
   const key = String(source)
-  return sharedKernels.get(key)?.deref() ?? loadingKernels.get(key) ?? loadShared(key, source)
-}
-
-async function loadShared(key: string, source: string | URL): Promise<ComposeKernel> {
-  const loading = ComposeKernel.create(source)
-  loadingKernels.set(key, loading)
-  try {
-    const kernel = await loading
-    sharedKernels.set(key, new WeakRef(kernel))
-    return kernel
-  } finally {
-    loadingKernels.delete(key)
-  }
+  const shared = sharedKernels.get(key)
+  if (shared) return shared
+  const kernel = ComposeKernel.create(source).catch((cause: unknown) => {
+    sharedKernels.delete(key)
+    throw cause
+  })
+  sharedKernels.set(key, kernel)
+  return kernel
 }
 
 export class ComposeKernel implements StampStorage {
