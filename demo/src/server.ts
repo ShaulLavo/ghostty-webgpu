@@ -404,18 +404,14 @@ async function readLines(
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
-  try {
-    while (true) {
-      const result = await reader.read()
-      if (result.done) break
-      buffer = await consumeBridgeChunk(buffer, result.value, decoder, onLine)
-    }
-    buffer += decoder.decode()
-    buffer = await consumeLines(buffer, onLine)
-    if (buffer.length > 0) throw new TypeError('PTY sidecar ended with an incomplete message')
-  } finally {
-    reader.releaseLock()
+  while (true) {
+    const result = await reader.read()
+    if (result.done) break
+    buffer = await consumeBridgeChunk(buffer, result.value, decoder, onLine)
   }
+  buffer += decoder.decode()
+  buffer = await consumeLines(buffer, onLine)
+  if (buffer.length > 0) throw new TypeError('PTY sidecar ended with an incomplete message')
 }
 
 async function consumeBridgeChunk(
