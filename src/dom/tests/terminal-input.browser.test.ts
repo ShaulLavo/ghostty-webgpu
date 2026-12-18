@@ -1255,6 +1255,39 @@ describe('Terminal DOM host', () => {
   )
 
   it.each([
+    { platform: 'linux', key: ',', legacy: ',', kitty: '\x1b[57416u' },
+    { platform: 'windows', key: ',', legacy: ',', kitty: '\x1b[57416u' },
+    { platform: 'linux', key: '.', legacy: '.', kitty: '\x1b[57409u' },
+    // Ghostty on macOS looks only at the key's position.
+    { platform: 'mac', key: ',', legacy: '.', kitty: '\x1b[57409u' },
+  ] as const)(
+    'sends $legacy for a number pad decimal key typing $key on $platform',
+    async ({ platform, key, legacy, kitty }) => {
+      const session = await TerminalSession.create({ runtime: { kind: 'borrowed', runtime } })
+      const textarea = document.createElement('textarea')
+      const output: Uint8Array[] = []
+      session.on('data', ({ bytes }) => output.push(bytes))
+      const controller = createDomInputController({
+        onError: (cause) => {
+          throw cause
+        },
+        platform,
+        session,
+        signal: new AbortController().signal,
+        textarea,
+      })
+
+      dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
+      session.write('\x1b[>11u')
+      dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
+
+      expect(decodedOutput(output)).toEqual([legacy, kitty])
+      controller.dispose()
+      session.dispose()
+    },
+  )
+
+  it.each([
     { key: '@', code: 'KeyQ' },
     { key: '\\', code: 'Minus' },
     { key: '{', code: 'Digit7' },
