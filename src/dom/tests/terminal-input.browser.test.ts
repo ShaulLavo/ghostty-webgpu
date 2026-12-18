@@ -997,14 +997,14 @@ describe('Terminal DOM host', () => {
     expect(keys).toEqual([])
 
     dispatchKey(textarea, 'keydown', { code: 'MetaLeft', key: 'Meta', metaKey: true })
-    dispatchKey(textarea, 'keydown', { code: 'KeyA', key: 'a', metaKey: true })
-    dispatchKey(textarea, 'keyup', { code: 'KeyA', key: 'a', metaKey: true })
+    dispatchKey(textarea, 'keydown', { code: 'KeyS', key: 's', metaKey: true })
+    dispatchKey(textarea, 'keyup', { code: 'KeyS', key: 's', metaKey: true })
     dispatchKey(textarea, 'keyup', { code: 'MetaLeft', key: 'Meta' })
 
     expect(keys.map((input) => [input.code, input.action])).toEqual([
       ['MetaLeft', 'press'],
-      ['KeyA', 'press'],
-      ['KeyA', 'release'],
+      ['KeyS', 'press'],
+      ['KeyS', 'release'],
       ['MetaLeft', 'release'],
     ])
     controller.dispose()

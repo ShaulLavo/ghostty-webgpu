@@ -21,11 +21,13 @@ afterAll(() => runtime.dispose())
 
 async function workerTerminal() {
   await requireWorkerWebGl()
-  const asset = (name: string) => new URL(`../../../${name}`, import.meta.url)
   return WorkerTerminal.create({
-    assets: { wasm: asset('ghostty-vt.wasm').href, bridge: asset('bridge.wasm').href },
+    assets: {
+      bridge: new URL('../../../bridge.wasm', import.meta.url).href,
+      wasm: new URL('../../../ghostty-vt.wasm', import.meta.url).href,
+    },
     fonts: [{ family: 'MacCommandTest', source: { url: testFontUrl } }],
-    workerUrl: asset('dist/worker/entry.js'),
+    workerUrl: new URL('../../../dist/worker/entry.js', import.meta.url),
   })
 }
 
