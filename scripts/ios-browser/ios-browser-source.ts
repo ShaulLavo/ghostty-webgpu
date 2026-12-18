@@ -47,7 +47,7 @@ export const nativeSourceHashes = {
   sprites: '1a314820a0ecf259e14e932635c23d97dfc466652dd93af799adebbf7a0921aa',
   'displayed-pixels-fixture': 'bf1a8296342bb21c73db9bb6b360ac212e91592cb9f1667425e6fbc28c924a68',
   'canvas-scroll': 'b7deba1457dc993f73c0ba527ab890a1608f3e19652c475dba6201342cf64f33',
-  'pixel-damage': '93f640be26aee19c1065ea9ece4a812f617a06b04f11dd7eeeca75671e0c8ca1',
+  'pixel-damage': 'f5fa8d44614f4446c61453ae1dd03ccc15feb07641216d848f67c9ab4be00fb2',
   'stamp-cache': '2cf8b38f0e3e96b61c49bb97e38228ae1354555362ba751e1808758b7fc3734f',
   'canvas-rasterizer': '8572318c4f8d21597e3f2bcc6839b9e4e995fdc232c861b9c7eec673712fea8a',
   'font-geometry': 'dcff759bd96b31d31502d8e4def1779cf8d2b3d205fc707bec22b2da2f867f5a',
