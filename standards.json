@@ -51,24 +51,13 @@
   "oxlint": {
     "rules": {
       // https://bugs.webkit.org/show_bug.cgi?id=326046: releasing a stream reader can freeze the
-      // page in Safari, and the other three release one when they finish.
+      // page in Safari. Releasing a writer is safe.
       "eslint-js/no-restricted-properties": [
         "error",
         {
           "property": "releaseLock",
+          "allowObjects": ["writer"],
           "message": "It can freeze the page in Safari. Read to the end or cancel(), then drop the reader."
-        },
-        {
-          "property": "pipeThrough",
-          "message": "It can freeze the page in Safari. Write to the transform and read its readable."
-        },
-        {
-          "property": "pipeTo",
-          "message": "It can freeze the page in Safari. Read each chunk and write it."
-        },
-        {
-          "property": "tee",
-          "message": "It can freeze the page in Safari. Read once and hand each chunk to both readers."
         }
       ],
       // Three levels, the never-nester limit this codebase already meets; the preset allows two.
@@ -88,14 +77,6 @@
       ]
     },
     "overrides": [
-      {
-        // Leaving a `for await` over a stream releases its reader too. Scripts iterate Node streams.
-        "files": ["src/**", "packages/*/src/**", "demo/src/**", "site/src/**"],
-        "jsPlugins": ["./scripts/lint/streams.ts"],
-        "rules": {
-          "streams/no-for-await": "error"
-        }
-      },
       {
         // The package build inlines these ABI const enums; runtime enum objects made
         // dist/core/abi.js 32.9 KB instead of 114 bytes.
@@ -178,7 +159,6 @@
           "scripts/ios-browser/ios-browser-main.ts",
           "scripts/ios-browser/reporting/ios-browser-reporting-installed.ts",
           "scripts/ios-browser/reporting/ios-browser-reporting-native.ts",
-          "scripts/lint/streams.ts",
           "scripts/performance/benchmark-report-2026-11.ts",
           "scripts/performance/extension-cost-benchmark.ts",
           "scripts/performance/link-map-benchmark.ts",

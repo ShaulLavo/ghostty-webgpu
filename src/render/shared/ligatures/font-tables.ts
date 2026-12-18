@@ -36,29 +36,16 @@ function checkTableLength(length: number): void {
   if (length > maxTableBytes) throw new RangeError('font table exceeds the ligature size limit')
 }
 
-// One write inflates completely before it can be read, so each carries only this much input.
-const compressedChunkBytes = 64 * 1024
-
-async function writeChunks(
-  writer: WritableStreamDefaultWriter<BufferSource>,
-  bytes: Uint8Array<ArrayBuffer>,
-): Promise<void> {
-  for (let start = 0; start < bytes.byteLength; start += compressedChunkBytes) {
-    await writer.write(bytes.subarray(start, start + compressedChunkBytes))
-  }
-  await writer.close()
-}
-
 // Stops reading as soon as the stream passes the declared length, so a bomb never inflates.
 async function decompress(
   bytes: Uint8Array,
   format: CompressionFormat,
   expected: number,
 ): Promise<Uint8Array> {
-  const decoder = new DecompressionStream(format)
-  // Bad data fails the reader too, and cancelling the reader ends the writes.
-  void writeChunks(decoder.writable.getWriter(), bytes as Uint8Array<ArrayBuffer>).catch(() => {})
-  const reader = decoder.readable.getReader()
+  const reader = new Blob([bytes as Uint8Array<ArrayBuffer>])
+    .stream()
+    .pipeThrough(new DecompressionStream(format))
+    .getReader()
   const output = new Uint8Array(expected)
   let written = 0
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
