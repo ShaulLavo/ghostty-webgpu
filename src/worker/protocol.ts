@@ -54,6 +54,7 @@ export interface WorkerState {
   readonly appearance: TerminalAppearance
   readonly scrollbar: LocalTerminalExecution['scrollbar']
   readonly revision: number
+  readonly alternateScreen: boolean
   readonly mouseTracking: boolean
   readonly backend?: 'webgpu' | 'webgl2'
 }
@@ -63,6 +64,7 @@ type WorkerStateUpdate = Omit<WorkerState, 'appearance'> & {
 }
 export interface WorkerSubmission extends WorkerWatermarks {
   readonly type: 'frame'
+  readonly alternateScreen: boolean
   readonly mouseTracking: boolean
   readonly base: number
   readonly summary: TerminalSubmittedSnapshot
@@ -102,6 +104,7 @@ type NativeCommands = Pick<
   | 'scrollToTop'
   | 'scrollToBottom'
   | 'scrollBy'
+  | 'scrollByPrompt'
   | 'scrollToRow'
   | 'getSelection'
   | 'selectionCoordinates'
@@ -248,6 +251,7 @@ export const WorkerCommand = {
   scrollToTop: 'scrollToTop',
   scrollToBottom: 'scrollToBottom',
   scrollBy: 'scrollBy',
+  scrollByPrompt: 'scrollByPrompt',
   scrollWheel: 'scrollWheel',
   scrollToRow: 'scrollToRow',
   getSelection: 'getSelection',

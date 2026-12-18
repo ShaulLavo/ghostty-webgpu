@@ -1131,6 +1131,10 @@ export class TerminalSession<TEvent = unknown> {
     return this.runOperation(() => this.scroll(() => this.terminal.scrollBy(delta)))
   }
 
+  scrollByPrompt(delta: number): TerminalMutationResult {
+    return this.runOperation(() => this.scroll(() => this.terminal.scrollByPrompt(delta)))
+  }
+
   scrollWheel(delta: number, horizontal = false): TerminalMutationResult | TerminalInputResult {
     return this.runOperation(() => {
       const alternateScroll =

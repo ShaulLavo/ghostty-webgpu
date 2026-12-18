@@ -774,6 +774,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(this.commands.scrollBy(delta))
   }
 
+  scrollByPrompt(delta: number): TerminalResult<Mode, TerminalMutationResult> {
+    this.ensureOpen()
+    return this.result(this.commands.scrollByPrompt(delta))
+  }
+
   scrollToRow(row: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     return this.result(this.commands.scrollToRow(row))

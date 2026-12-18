@@ -10,6 +10,8 @@ const commandIds = [
   'terminal.scrollToBottom',
   'terminal.scrollPageUp',
   'terminal.scrollPageDown',
+  'terminal.scrollToPreviousPrompt',
+  'terminal.scrollToNextPrompt',
   'terminal.fontSizeIncrease',
   'terminal.fontSizeDecrease',
   'terminal.fontSizeReset',
@@ -33,6 +35,7 @@ type TerminalCommandTarget = Pick<
   | 'scrollToTop'
   | 'scrollToBottom'
   | 'scrollBy'
+  | 'scrollByPrompt'
 >
 
 export interface TerminalClipboard {
@@ -114,6 +117,12 @@ export function createTerminalCommands(
     ),
     'terminal.scrollPageDown': action('terminal.scrollPageDown', () =>
       terminal.scrollBy(terminal.geometry().rows),
+    ),
+    'terminal.scrollToPreviousPrompt': action('terminal.scrollToPreviousPrompt', () =>
+      terminal.scrollByPrompt(-1),
+    ),
+    'terminal.scrollToNextPrompt': action('terminal.scrollToNextPrompt', () =>
+      terminal.scrollByPrompt(1),
     ),
     'terminal.fontSizeIncrease': action('terminal.fontSizeIncrease', () =>
       fontSize(() => terminal.appearance.font.size + 1),

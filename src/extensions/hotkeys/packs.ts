@@ -35,8 +35,23 @@ const macTextBindings: readonly Binding[] = macEditingKeys.map(({ code, modifier
   source: 'default',
 }))
 
+const macPromptBindings: readonly Binding[] = ['Meta', 'Meta+Shift'].flatMap((modifiers) => [
+  {
+    keys: `${modifiers}+ArrowUp`,
+    command: 'terminal.scrollToPreviousPrompt',
+    context: 'Terminal',
+    source: 'default',
+  },
+  {
+    keys: `${modifiers}+ArrowDown`,
+    command: 'terminal.scrollToNextPrompt',
+    context: 'Terminal',
+    source: 'default',
+  },
+])
+
 export const ghosttyKeymap: Record<Platform, readonly Binding[]> = {
-  mac: defaults('Meta', 'Meta', 'Meta').concat(macTextBindings),
+  mac: defaults('Meta', 'Meta', 'Meta').concat(macTextBindings, macPromptBindings),
   linux: defaults('Ctrl', 'Ctrl+Shift', 'Shift'),
   windows: defaults('Ctrl', 'Ctrl+Shift', 'Shift'),
 }
