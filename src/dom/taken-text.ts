@@ -9,8 +9,8 @@ const standIn = ' '
  */
 export class TakenText {
   private taken = ''
-  /** What was taken when the current composition started. */
-  private takenBefore = ''
+  /** Text at composition start, until a plain delete gives the browser a separate undo step. */
+  private takenBefore: string | undefined
   /** Where new text starts, and how much taken text follows it. */
   private freshStart = 0
   private takenAfter = 0
@@ -74,12 +74,25 @@ export class TakenText {
     return beside ? data : this.fresh()
   }
 
-  /** Takes back what an interrupted composition deleted, which the program must get again. */
+  /** A delete in new preedit stays local. Otherwise take what the delete left on the line. */
+  takeCompositionDelete(): string | undefined {
+    if (!this.stale && this.taken === this.takenBefore) return undefined
+    const value = this.stale ? '' : this.fresh()
+    this.takenBefore = undefined
+    this.take()
+    return value
+  }
+
+  get undoingDelete(): boolean {
+    return !this.stale && this.takenBefore === undefined
+  }
+
+  /** Chromium can clear the textarea on undo, unless it is undoing a separate delete. */
   restoreDeleted(): string {
-    if (this.stale || !this.takenBefore.startsWith(this.taken)) return ''
-    const deleted = this.takenBefore.slice(this.taken.length)
-    this.taken = this.takenBefore
-    return deleted
+    if (this.stale) return ''
+    if (this.undoingDelete) return this.fresh()
+    if (!this.takenBefore?.startsWith(this.taken)) return ''
+    return this.takenBefore.slice(this.taken.length)
   }
 
   take(): void {
@@ -131,7 +144,7 @@ export class TakenText {
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = ''
-    this.takenBefore = ''
+    this.takenBefore = undefined
     this.stale = false
     this.textarea.value = ''
   }

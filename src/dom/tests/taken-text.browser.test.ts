@@ -62,6 +62,12 @@ function compose(input: Fixture, kept: string, data: string): void {
   )
 }
 
+function plainBackspace(textarea: HTMLTextAreaElement, value: string, caret: number): void {
+  textarea.value = value
+  textarea.setSelectionRange(caret, caret)
+  textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }))
+}
+
 function endComposition(input: Fixture, data: string): void {
   input.textarea.dispatchEvent(new CompositionEvent('compositionend', { data }))
 }
@@ -291,6 +297,46 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     await emptied(input.textarea)
 
     expect(input.output).toEqual(['xa RIGHT', test.typed])
+  })
+
+  it.each([
+    { released: false, suffix: ' world' },
+    { released: true, suffix: '' },
+  ])(
+    'sends the suffix once on plain Backspace unless released ($released)',
+    async ({ released, suffix }) => {
+      using input = await create()
+      const { textarea, output } = input
+      textarea.focus()
+      softType(input, 'hello world')
+      textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+      compose(input, '', 'help world')
+      const cut = `hello world${'\x7f'.repeat(8)}`
+      expect(output.join('')).toBe(cut)
+      if (released) input.controller.releaseText()
+
+      plainBackspace(textarea, 'hel world', 3)
+      expect(output.join('')).toBe(cut + suffix)
+      endComposition(input, 'hel')
+      expect(output.join('')).toBe(cut + suffix)
+      if (released) await emptied(textarea)
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      softType(input, '!')
+      expect(output.join('')).toBe(cut + suffix + '!')
+    },
+  )
+
+  it('keeps a plain delete in new preedit local until commit', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'nih')
+    plainBackspace(textarea, 'ni', 2)
+    expect(output).toEqual([])
+    compose(input, '', '你')
+    endComposition(input, '你')
+    expect(output).toEqual(['你'])
   })
 
   it('comes back when an undo interrupts a composition that changed it', async () => {
@@ -544,6 +590,57 @@ it.each([
 })
 
 describe('compositions from a real input method', () => {
+  it.skipIf(server.browser !== 'chromium').each(['commit', 'correct', 'undo'])(
+    'keeps the rest of the line after Backspace in a reopened word and a subsequent %s',
+    async (action) => {
+      using input = await inputFixture(runtime, 'linux')
+      const { textarea, output } = input
+      textarea.focus()
+      softType(input, 'hello world')
+      const session = cdp()
+      await session.send('Input.imeSetComposition', {
+        text: 'help',
+        selectionStart: 4,
+        selectionEnd: 4,
+        replacementStart: 0,
+        replacementEnd: 5,
+      })
+      expect(textarea.value).toBe('help world')
+      const edits: string[] = []
+      textarea.addEventListener('input', (event) => {
+        const edit = event as InputEvent
+        if (!edit.isComposing) edits.push(edit.inputType)
+      })
+      const key = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }
+      await session.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+      await session.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+
+      expect(edits).toEqual(['deleteContentBackward'])
+      expect(textarea.value).toBe('hel world')
+      const deleted = `hello world${'\x7f'.repeat(8)} world`
+      expect(output.join('')).toBe(deleted)
+
+      if (action === 'commit') {
+        await session.send('Input.insertText', { text: 'hel' })
+        expect(output.join('')).toBe(deleted)
+        return
+      }
+      if (action === 'undo') {
+        document.execCommand('undo')
+        expect(textarea.value).toBe('help world')
+        expect(output.join('')).toBe(deleted + '\x7f'.repeat(6) + 'p world')
+        return
+      }
+      await session.send('Input.imeSetComposition', {
+        text: 'held',
+        selectionStart: 4,
+        selectionEnd: 4,
+      })
+      await session.send('Input.insertText', { text: 'held' })
+      expect(output.join('')).toBe(deleted + '\x7f'.repeat(6) + 'd world')
+    },
+  )
+
   it.skipIf(server.browser !== 'chromium')(
     'sends only what is new beside or over text that is still in the textarea',
     async () => {

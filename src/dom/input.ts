@@ -457,6 +457,16 @@ class BrowserInputController implements DomInputController {
     this.invokeSession(TerminalInputType.composition, value)
   }
 
+  private undoComposition(): void {
+    this.composition = { phase: CompositionPhase.idle }
+    this.setCompositionValue('')
+    if (this.text.undoingDelete) this.deleteTaken(this.text.cut())
+    const value = this.text.restoreDeleted()
+    this.text.take()
+    this.text.release()
+    if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
+  }
+
   private readonly handleInput = (event: Event): void => {
     if (this.disposed) return
     const input = event as InputEvent
@@ -464,10 +474,8 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
-      this.setCompositionValue('')
-      this.composition = { phase: CompositionPhase.idle }
-      const deleted = this.text.restoreDeleted()
-      if (deleted.length > 0) this.invokeSession(TerminalInputType.text, deleted)
+      this.undoComposition()
+      return
     }
     if (
       !compositionInput &&
@@ -481,9 +489,17 @@ class BrowserInputController implements DomInputController {
       return
     }
     const removed = this.text.cut()
-    if (input.isComposing) {
+    // Chromium can report Backspace as a plain delete and keep the composition open.
+    const plainDelete = this.composing && !compositionInput && inputType.startsWith('delete')
+    if (input.isComposing || plainDelete) {
       this.deleteTaken(removed)
-      this.setCompositionValue(this.text.fresh())
+      const value = plainDelete ? this.text.takeCompositionDelete() : undefined
+      if (value === undefined) {
+        this.setCompositionValue(this.text.fresh())
+        return
+      }
+      this.setCompositionValue('')
+      if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
       return
     }
     const deleteSent = this.deleteSent
