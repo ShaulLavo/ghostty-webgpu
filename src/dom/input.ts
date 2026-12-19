@@ -290,6 +290,12 @@ const KeyCode = {
   unidentified: 'Unidentified',
 } as const
 
+const PendingDelete = {
+  none: 'none',
+  sent: 'sent',
+  composing: 'composing',
+} as const
+
 /** IME composition phases. */
 const CompositionPhase = {
   idle: 'idle',
@@ -318,8 +324,7 @@ class BrowserInputController implements DomInputController {
   /** The last key came without a physical `code`, as soft keyboards send them. */
   private softKeyboard = false
   private composition: CompositionState = { phase: CompositionPhase.idle }
-  /** The current edit's `beforeinput` already sent a delete, so its `input` must not repeat it. */
-  private deleteSent = false
+  private pendingDelete: (typeof PendingDelete)[keyof typeof PendingDelete] = PendingDelete.none
   /** The key just sent may also type into the textarea, for a screen reader to announce. */
   private keyEchoes = false
 
@@ -384,13 +389,18 @@ class BrowserInputController implements DomInputController {
 
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
-    this.deleteSent = false
+    this.pendingDelete = PendingDelete.none
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
       return
     }
     const inputType = input.inputType ?? ''
-    if (this.composing || input.isComposing || inputType.includes('Composition')) return
+    if (input.isComposing || inputType.includes('Composition')) return
+    if (this.composing) {
+      // Chromium can announce Delete here but report its result as insertCompositionText.
+      if (inputType.startsWith('delete')) this.pendingDelete = PendingDelete.composing
+      return
+    }
     if (
       this.composition.phase === CompositionPhase.ended ||
       this.composition.phase === CompositionPhase.cancelled
@@ -401,14 +411,14 @@ class BrowserInputController implements DomInputController {
     if (this.composition.phase !== CompositionPhase.idle) return
     const deleteKey = softDeleteKeys.get(inputType)
     if (!deleteKey || !hasNothingToDelete(this.options.textarea, deleteKey.code)) return
-    this.deleteSent = true
+    this.pendingDelete = PendingDelete.sent
     this.encodeSoftControlKey(deleteKey)
   }
 
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
     this.commitAwaited()
-    this.deleteSent = false
+    this.pendingDelete = PendingDelete.none
     this.keyEchoes = false
     this.text.beginComposition()
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
@@ -472,6 +482,8 @@ class BrowserInputController implements DomInputController {
     const input = event as InputEvent
     const inputType = input.inputType ?? ''
     const compositionInput = input.isComposing || inputType.includes('Composition')
+    const pendingDelete = this.pendingDelete
+    this.pendingDelete = PendingDelete.none
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
       this.undoComposition()
@@ -489,11 +501,14 @@ class BrowserInputController implements DomInputController {
       return
     }
     const removed = this.text.cut()
-    // Chromium can report Backspace as a plain delete and keep the composition open.
-    const plainDelete = this.composing && !compositionInput && inputType.startsWith('delete')
-    if (input.isComposing || plainDelete) {
+    // Deleting the entire composition can leave no compositionend to send the suffix.
+    const deleting =
+      this.composing &&
+      (pendingDelete === PendingDelete.composing ||
+        (!compositionInput && inputType.startsWith('delete')))
+    if (input.isComposing || deleting) {
       this.deleteTaken(removed)
-      const value = plainDelete ? this.text.takeCompositionDelete() : undefined
+      const value = deleting ? this.text.takeCompositionDelete() : undefined
       if (value === undefined) {
         this.setCompositionValue(this.text.fresh())
         return
@@ -502,14 +517,12 @@ class BrowserInputController implements DomInputController {
       if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
       return
     }
-    const deleteSent = this.deleteSent
-    this.deleteSent = false
     const echoed = this.keyEchoes
     this.keyEchoes = false
     // A multi-line edit fires one event per line, and the first already took the whole text.
     const value = this.text.fresh()
     this.text.take()
-    if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
+    if (this.composition.phase === CompositionPhase.idle && pendingDelete !== PendingDelete.sent) {
       const controlKey = softKeyboardControlKey(inputType, value)
       if (controlKey) {
         this.sendSoftControlKey(controlKey, removed)
@@ -557,7 +570,7 @@ class BrowserInputController implements DomInputController {
 
   private readonly handlePaste = (event: ClipboardEvent): void => {
     if (this.disposed) return
-    this.deleteSent = false
+    this.pendingDelete = PendingDelete.none
     if (!event.clipboardData) return
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
@@ -996,7 +1009,7 @@ class BrowserInputController implements DomInputController {
   resetTransientState(): void {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
-    this.deleteSent = false
+    this.pendingDelete = PendingDelete.none
     this.keyEchoes = false
     if (this.composition.phase !== CompositionPhase.idle) {
       this.composition = { phase: CompositionPhase.cancelled }

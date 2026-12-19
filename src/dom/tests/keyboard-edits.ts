@@ -15,7 +15,7 @@ const joined = new Set(
 const backspace = '\x7f'
 
 /** The line a program like bash has after reading `output`. */
-function editedLine(output: readonly string[]): string {
+export function editedLine(output: readonly string[]): string {
   const line: string[] = []
   for (const character of output.join('')) {
     if (character !== backspace) {
@@ -36,10 +36,10 @@ export interface Keyboard {
   compose(start: number, end: number, texts: readonly string[]): unknown
 }
 
-type Random = (limit: number) => number
+export type Random = (limit: number) => number
 
 /** Repeatable random numbers below a limit (mulberry32). */
-function randomNumbers(seed: number): Random {
+export function randomNumbers(seed: number): Random {
   let state = seed
   return (limit) => {
     state = (state + 0x6d2b79f5) | 0
@@ -49,8 +49,14 @@ function randomNumbers(seed: number): Random {
   }
 }
 
-function someText(length: number, letters: readonly string[], random: Random): string {
+export function someText(length: number, letters: readonly string[], random: Random): string {
   return Array.from({ length }, () => letters[random(letters.length)]).join('')
+}
+
+export function codepointOffsets(value: string): number[] {
+  const offsets = [0]
+  for (const character of value) offsets.push(offsets.at(-1)! + character.length)
+  return offsets
 }
 
 /** Makes one random edit and describes it. */
@@ -61,8 +67,7 @@ async function editOnce(
   random: Random,
 ): Promise<string> {
   // Keyboards edit whole code points, but not always whole characters.
-  const offsets = [0]
-  for (const character of value) offsets.push(offsets.at(-1)! + character.length)
+  const offsets = codepointOffsets(value)
   const end = random(2) === 0 ? offsets.length - 1 : random(offsets.length)
   const start = random(end + 1)
   const range = [offsets[start]!, offsets[end]!] as const
@@ -82,7 +87,7 @@ async function editOnce(
 }
 
 /** Text as UTF-8 carries it. Chromium's input method can leave half of an emoji behind. */
-function sendable(text: string): string {
+export function sendable(text: string): string {
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new TextEncoder().encode(text))
 }
 

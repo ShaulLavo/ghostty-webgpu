@@ -76,7 +76,7 @@ export class TakenText {
 
   /** A delete in new preedit stays local. Otherwise take what the delete left on the line. */
   takeCompositionDelete(): string | undefined {
-    if (!this.stale && this.taken === this.takenBefore) return undefined
+    if (this.taken === this.takenBefore) return undefined
     const value = this.stale ? '' : this.fresh()
     this.takenBefore = undefined
     this.take()
