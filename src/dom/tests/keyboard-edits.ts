@@ -100,11 +100,18 @@ export async function editRandomly(options: RandomEdits): Promise<number> {
   // The controller may empty the textarea soon after an edit, when the caret is not at the end.
   let value = ''
   const read = () => (value = textarea.value)
+  let composing = false
   textarea.addEventListener('input', read)
-  textarea.addEventListener('compositionend', read)
+  textarea.addEventListener('compositionstart', () => (composing = true))
+  textarea.addEventListener('compositionend', () => {
+    composing = false
+    read()
+  })
   while (edits.length < 12) {
     edits.push(await editOnce(keyboard, textarea.value, letters, random))
     if (random(2) === 0) await settled()
+    // Chromium may never end a cancelled composition whose text joined the character beside it.
+    if (composing) break
     const line = editedLine(output)
     if (line !== value) {
       const result = `${JSON.stringify(value)}, but the program has ${JSON.stringify(line)}`
