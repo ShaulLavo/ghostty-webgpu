@@ -2,7 +2,7 @@ export function observeTerminalVisibility(
   root: HTMLElement,
   onVisible: (visible: boolean) => void,
   onResize?: () => void,
-): () => void {
+) {
   let stopped = false
   const intersection = new IntersectionObserver(
     (entries) => {
@@ -36,5 +36,11 @@ export function observeTerminalVisibility(
     stop()
     throw cause
   }
-  return stop
+  return {
+    dispose: stop,
+    reobserve: () => {
+      resize.unobserve(root)
+      resize.observe(root, { box: 'border-box' })
+    },
+  }
 }

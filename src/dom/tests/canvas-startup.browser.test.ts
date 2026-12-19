@@ -1,4 +1,5 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { resolveStartupBackend } from '../../../packages/shaders/src/canvas-image.js'
 import { Terminal } from '../../../dist/index.js'
 import { CanvasTerminalRenderer } from '../../../dist/render/canvas/renderer.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
@@ -21,6 +22,7 @@ afterEach(() => {
 async function open(
   rendererMode: 'auto' | 'webgl2' | 'webgpu',
   extra: {
+    readonly renderWhenOffscreen?: boolean
     readonly activateUri?: (uri: string) => void
     readonly linkActivationModifier?: (event: MouseEvent) => boolean
   } = {},
@@ -40,7 +42,7 @@ async function open(
     linkActivationModifier: extra.linkActivationModifier,
     links: extra.activateUri ? { activateUri: extra.activateUri } : undefined,
     padding: { left: 5, right: 3, top: 4, bottom: 2 },
-    renderWhenOffscreen: true,
+    renderWhenOffscreen: extra.renderWhenOffscreen ?? true,
     scrollbar: false,
   })
   cleanups.push(() => terminal.dispose())
@@ -625,3 +627,53 @@ it.for(['webgl2', 'webgpu'] as const)(
     expect(pixels(canvas)).toBe(0)
   },
 )
+
+it.for(['webgl2', 'webgpu'] as const)(
+  'keeps delayed %s staging unbacked behind a prepared clipped Canvas',
+  async (backend, context) => {
+    if (backend === 'webgpu' && !(await navigator.gpu?.requestAdapter()))
+      return context.skip('No WebGPU adapter')
+    const gpu = backend === 'webgl2' ? holdWebGl() : holdWebGpu()
+    const visibility = vi.spyOn(CanvasTerminalRenderer.prototype, 'setDocumentVisible')
+    const { terminal, host, canvas } = await open(backend, { renderWhenOffscreen: false })
+    terminal.write(hideCursor + 'before')
+    await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
+    const staged = gpu.create.mock.calls[0]![0].canvas as HTMLCanvasElement
+    host.style.position = 'fixed'
+    host.style.top = '200vh'
+    await expect.poll(() => visibility.mock.lastCall?.[0]).toBe(false)
+    terminal.releaseSurface()
+    terminal.write(' clipped')
+    expect(terminal.prepareSurface()).toBe('ready')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before clipped')
+    gpu.release()
+    expect(await resolveStartupBackend(terminal, undefined)).toBe(backend)
+    expect(terminal.canvas).toBe(canvas)
+    expect(pixels(canvas)).toBeGreaterThan(0)
+    expect([staged.width, staged.height]).toEqual([0, 0])
+    if (backend === 'webgpu') expect(staged.getContext('webgpu')!.getConfiguration()).toBeNull()
+    terminal.write(' later')
+    host.style.top = '0'
+    await expect.poll(() => terminal.canvas).toBe(staged)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before clipped later')
+    expect(pixels(canvas)).toBe(0)
+    expect(pixels(staged)).toBeGreaterThan(0)
+  },
+)
+
+it('retires a claimed temporary WebGL backing on allocation failure', async () => {
+  const gpu = holdWebGl()
+  const { terminal, canvas } = await open('webgl2')
+  terminal.write('still on Canvas')
+  await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
+  const failed = gpu.create.mock.calls[0]![0].canvas
+  const gl: { createBuffer(): WebGLBuffer | null } = WebGL2RenderingContext.prototype
+  const allocation = vi.spyOn(gl, 'createBuffer').mockReturnValueOnce(null)
+  gpu.release()
+  expect(await resolveStartupBackend(terminal, undefined)).toBe('canvas2d')
+  expect(allocation).toHaveBeenCalled()
+  expect([failed.width, failed.height]).toEqual([0, 0])
+  expect(terminal.canvas).toBe(canvas)
+  expect(pixels(canvas)).toBeGreaterThan(0)
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('still on Canvas')
+})

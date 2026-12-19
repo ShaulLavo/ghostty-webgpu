@@ -26,9 +26,13 @@ export function observeWorkerLayout(
   elements: TerminalElements,
   onLayout: () => void,
   environment?: Partial<TerminalFitEnvironment>,
-): () => void {
+) {
   const view = elements.root.ownerDocument.defaultView!
   const observer = new ResizeObserver(onLayout)
+  const reobserve = () => {
+    observer.unobserve(elements.root)
+    observer.observe(elements.root)
+  }
   observer.observe(elements.root)
   const subscribe = environment?.subscribePixelRatio
   if (subscribe) {
@@ -43,9 +47,12 @@ export function observeWorkerLayout(
       observer.disconnect()
       throw new TypeError('subscribePixelRatio must return a dispose function')
     }
-    return () => {
-      observer.disconnect()
-      dispose()
+    return {
+      reobserve,
+      dispose: () => {
+        observer.disconnect()
+        dispose()
+      },
     }
   }
   view.addEventListener('resize', onLayout, { signal: elements.signal })
@@ -57,8 +64,11 @@ export function observeWorkerLayout(
     onLayout()
   }
   media.addEventListener('change', change)
-  return () => {
-    observer.disconnect()
-    media.removeEventListener('change', change)
+  return {
+    reobserve,
+    dispose: () => {
+      observer.disconnect()
+      media.removeEventListener('change', change)
+    },
   }
 }

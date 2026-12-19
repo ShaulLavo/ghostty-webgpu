@@ -1,3 +1,4 @@
+import { hasTerminalContent } from '../term/fit-math.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
 import type { TerminalElements } from './elements.js'
@@ -29,6 +30,7 @@ export class TerminalHostSurface {
   foreground = true
   private intersecting = true
   private layoutIdentity = 0
+  private reobserve?: () => void
 
   constructor(
     private readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
@@ -45,10 +47,10 @@ export class TerminalHostSurface {
     const fixed = !this.host.autoFit && execution.kind === 'sync'
     const wake = fixed ? () => execution.surface.wake() : undefined
     if (this.host.renderWhenOffscreen) {
-      if (wake) return observeWorkerLayout(elements, wake, this.host.environment)
+      if (wake) return this.trackSize(observeWorkerLayout(elements, wake, this.host.environment))
       return () => {}
     }
-    return observeTerminalVisibility(
+    const observation = observeTerminalVisibility(
       elements.root,
       (visible) => {
         if (visible === this.intersecting) return
@@ -57,6 +59,16 @@ export class TerminalHostSurface {
       },
       wake,
     )
+    if (fixed) return this.trackSize(observation)
+    return observation.dispose
+  }
+
+  private trackSize(observation: { reobserve(): void; dispose(): void }): () => void {
+    this.reobserve = observation.reobserve
+    return () => {
+      this.reobserve = undefined
+      observation.dispose()
+    }
   }
 
   setForeground(visible: boolean): void {
@@ -86,22 +98,39 @@ export class TerminalHostSurface {
   }
 
   observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
-    return observeWorkerLayout(
-      elements,
-      () => {
-        const layout = this.measure(elements)
-        this.host.flush()
-        void worker.layout(layout).catch((cause: unknown) => this.host.report(cause, 'layout'))
-      },
-      this.host.environment,
+    return this.trackSize(
+      observeWorkerLayout(
+        elements,
+        () => {
+          const layout = this.measure(elements)
+          this.host.flush()
+          void worker.layout(layout).catch((cause: unknown) => this.host.report(cause, 'layout'))
+        },
+        this.host.environment,
+      ),
     )
   }
 
   prepare(): SurfacePreparation | Promise<SurfacePreparation> {
-    if (this.execution.kind === 'sync')
-      return this.execution.surface.prepare(() => this.prepareLayout())
+    // A box can shrink and return to its last observed size in one task. Rearm once
+    // on an explicit blocked request so that the return cannot be coalesced away.
+    if (this.execution.kind === 'sync') {
+      let blocked = false
+      const result = this.execution.surface.prepare(() => {
+        blocked = !this.prepareLayout()
+        return !blocked
+      })
+      if (blocked && this.foreground) {
+        this.host.fit()?.requestFit()
+        this.reobserve?.()
+      }
+      return result
+    }
     this.host.flush()
-    return this.execution.prepareSurface(this.measure(this.host.elements()!), this.foreground)
+    const layout = this.measure(this.host.elements()!)
+    if (!hasTerminalContent(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
+      this.reobserve?.()
+    return this.execution.prepareSurface(layout, this.foreground)
   }
 
   private prepareLayout(): boolean {
@@ -111,7 +140,15 @@ export class TerminalHostSurface {
     const fit = this.host.fit()
     if (fit) return fit.fitNow()
     const { root, canvas } = elements
-    if (root.clientWidth <= 0 || root.clientHeight <= 0) return false
+    if (
+      !hasTerminalContent(
+        root.clientWidth,
+        root.clientHeight,
+        elements.padding,
+        this.host.scrollbarWidth,
+      )
+    )
+      return false
     if (this.host.fixedRatio() !== terminalPixelRatio(canvas, this.host.environment))
       this.host.measureFixedFont()
     return true

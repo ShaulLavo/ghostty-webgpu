@@ -9,7 +9,7 @@ import {
   cursorEquals,
   synchronizeCursorBlink,
 } from '../shared/gpu-frame.js'
-import { clearBacking, prepareBacking, releaseBacking } from '../shared/surface.js'
+import { clearBacking, prepareBacking, releaseBacking, surfaceDemand } from '../shared/surface.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { RenderCursorSnapshot, RenderRow } from '../../core/types.js'
@@ -150,7 +150,7 @@ export class WebGlTerminalRenderer {
     this.onError = options.onError
     this.onContextLost = options.onContextLost
     this.frames = new FrameObserver(options)
-    this.backed = !this.frames.demand?.released
+    this.backed = this.frames.startsBacked
     this.textBlinkEnabled = options.textBlink ?? false
     this.cursorBlinkPreference = options.cursorBlink ?? false
     this.themeInput = mergeRendererTheme(options.theme)
@@ -188,6 +188,8 @@ export class WebGlTerminalRenderer {
       return new WebGlTerminalRenderer(options, font, grid, context, bidi)
     } catch (cause) {
       context.getExtension('WEBGL_lose_context')?.loseContext()
+      // Only a terminal owns the target. Standalone renderers borrow the caller's canvas.
+      if (surfaceDemand in options) clearBacking(options.canvas)
       throw cause
     }
   }

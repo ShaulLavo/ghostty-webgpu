@@ -521,8 +521,10 @@ possible, or a promise while work remains. Worker calls always return promises. 
 terminal measurable behind its cover until preparation returns `'ready'` for the current request.
 
 - Preparation flushes earlier queued writes and uses the current fit. It waits for a visible
-  document and a positive content area. A clipped terminal can paint and publish once, then
-  returns to normal visibility rules. A valid live image can be reused. A new backing always
+  document and a positive content area. Even with `autoFit: false`, the width and height
+  left after padding and the scrollbar must be positive. The fixed grid keeps its dimensions.
+  A clipped terminal can paint and publish once, then returns to normal visibility rules.
+  A valid live image can be reused. A new backing always
   receives a full draw, even when the text hasn't changed.
 - `'ready'` means the renderer submitted the image and the page applied its displayed state.
   It does not guarantee physical scanout. Synchronized output can show the safe pre-hold image.

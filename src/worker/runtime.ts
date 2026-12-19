@@ -13,6 +13,7 @@ import {
   calculateTerminalFittedFont,
   fittedFontEquals,
   gridEquals,
+  hasTerminalContent,
   paddingEquals,
 } from '../term/fit-math.js'
 import type { GhosttyWebGpuRenderer } from '../dom/types.js'
@@ -873,9 +874,7 @@ export class TerminalWorkerRuntime {
     if (!this.foreground || !this.layout || this.deferredLayout) return false
     if (this.shared.settled.holds(this.settleTarget)) return false
     const { width, height, padding, scrollbarWidth } = this.layout
-    return (
-      width > padding.left + padding.right + scrollbarWidth && height > padding.top + padding.bottom
-    )
+    return hasTerminalContent(width, height, padding, scrollbarWidth)
   }
 
   // A page write; producer output is checked against each signal's watermark instead.

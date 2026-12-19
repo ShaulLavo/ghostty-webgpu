@@ -1,3 +1,5 @@
+import { CanvasTerminalRenderer } from '../../render/canvas/renderer.js'
+import { ComposeKernel } from '../../render/pixels/kernel.js'
 import { expect, it, vi } from 'vitest'
 import { subscribeCanvasImage } from '../../../packages/shaders/src/canvas-image.js'
 import { FrameCoordinator } from '../../render/shared/frame-coordinator.js'
@@ -191,4 +193,88 @@ it('leaves a DOM surface live', async () => {
   expect(terminal.releaseSurface()).toBe('live')
   terminal.write(' DOM')
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('before DOM')
+})
+
+it.each([false, true])(
+  'waits for batch publication before surface readiness (release %s)',
+  async (release) => {
+    const clock = new FakeClock()
+    const coordinator = new FrameCoordinator(clock)
+    const factory: GhosttyWebGpuRendererFactory = (options) =>
+      WebGpuTerminalRenderer.create({ ...options, frameCoordinator: coordinator })
+    const first = await open('webgpu', factory)
+    const second = await open('webgpu', factory)
+    const events: string[] = []
+    let result: ReturnType<typeof second.prepareSurface> | undefined
+    first.onFrame(() => {
+      events.push(second.visibleLines()[0]!.trimEnd())
+      result = second.prepareSurface()
+      if (release) second.releaseSurface()
+    })
+    second.onFrame(() => events.push(second.visibleLines()[0]!.trimEnd()))
+    first.write(' A')
+    second.write(' B')
+    clock.flushFrames()
+    expect(first.visibleLines()[0]?.trimEnd()).toBe('before A')
+    expect(result).toBeInstanceOf(Promise)
+    if (release) {
+      expect(await result).toBe('cancelled')
+      expect(events).toEqual(['before'])
+      expect(second.canvas!.width).toBe(0)
+      expect(second.visibleLines()[0]?.trimEnd()).toBe('before')
+      expect(second.prepareSurface()).toBe('ready')
+    } else {
+      expect(await result).toBe('ready')
+    }
+    expect(events).toEqual(['before', 'before B'])
+    expect(second.visibleLines()[0]?.trimEnd()).toBe('before B')
+    expect(second.prepareSurface()).toBe('ready')
+  },
+)
+
+async function failedPixelRestore() {
+  const clock = new FakeClock()
+  const terminal = await open('canvas', (options) =>
+    CanvasTerminalRenderer.create({
+      ...options,
+      rendererMode: 'canvas2d-pixels',
+      schedulerClock: clock,
+    }),
+  )
+  const canvas = terminal.canvas!
+  terminal.releaseSurface()
+  terminal.write(' hidden')
+  const failure = new Error('allocation failed')
+  const allocate = vi.spyOn(ComposeKernel.prototype, 'allocate').mockImplementationOnce(() => {
+    throw failure
+  })
+  try {
+    await expect(terminal.prepareSurface()).rejects.toBe(failure)
+  } finally {
+    allocate.mockRestore()
+  }
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+  expect(clock.frames.size).toBe(0)
+  return { terminal, clock, canvas }
+}
+
+it('rolls back a failed Canvas surface allocation and keeps repeated release empty', async () => {
+  const { terminal, canvas } = await failedPixelRestore()
+  const failed = [canvas.width, canvas.height]
+  expect(terminal.releaseSurface()).toBe('released')
+  expect([failed, [canvas.width, canvas.height]]).toEqual([
+    [0, 0],
+    [0, 0],
+  ])
+  expect(terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before hidden')
+})
+
+it('resumes ordinary Canvas writes after an immediate surface allocation retry', async () => {
+  const { terminal, clock } = await failedPixelRestore()
+  expect(terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before hidden')
+  terminal.write(' live')
+  clock.flushFrames()
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before hidden live')
 })

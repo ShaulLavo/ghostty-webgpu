@@ -87,7 +87,7 @@ export class RowTerminalRenderer {
         ? { ...options, retainDisplayedText: false, needsFrameRows: () => true }
         : options,
     )
-    this.backed = !this.frames.demand?.released
+    this.backed = this.frames.startsBacked
     this.renderState = options.renderState
     this.themeInput = mergeRendererTheme(options.theme)
     this.theme = canonicalRendererTheme(this.themeInput)
@@ -119,8 +119,14 @@ export class RowTerminalRenderer {
   [prepareBacking](): boolean {
     if (this.disposed) return false
     if (!this.backed) {
-      this.surface.resize(this.font, this.grid)
-      this.backed = true
+      try {
+        this.surface.resize(this.font, this.grid)
+        this.backed = true
+      } catch (cause) {
+        // The canvas may already be sized when the pixel compositor runs out of memory.
+        this.surface.release?.()
+        throw cause
+      }
     }
     return this.frames.prepare(this.scheduler)
   }

@@ -201,6 +201,9 @@ it.each(['createShader', 'createProgram', 'createBuffer', 'createVertexArray', '
     const url = new URL('./tests/platform-backend.worker.ts', import.meta.url)
     url.searchParams.set('platform', 'Linux legacy platform')
     url.searchParams.set('allocationFailure', allocation)
+    const retired = new BroadcastChannel(crypto.randomUUID())
+    onTestFinished(() => retired.close())
+    url.searchParams.set('capabilityChannel', retired.name)
     await requireWorkerWebGl()
     const terminal = await WorkerTerminal.create({
       assets,
@@ -217,6 +220,12 @@ it.each(['createShader', 'createProgram', 'createBuffer', 'createVertexArray', '
     expect(terminal.diagnostics.rendererBackend).toBe('webgpu')
     expect(host.querySelector('canvas')?.isConnected).toBe(true)
     expect(JSON.parse((await terminal.captureViewport())!).version).toBe(1)
+    const dimensions = Promise.withResolvers<number[]>()
+    retired.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (Array.isArray(data)) dimensions.resolve(data)
+    }
+    retired.postMessage('read retired canvas')
+    expect(await dimensions.promise).toEqual([0, 0])
   },
 )
 

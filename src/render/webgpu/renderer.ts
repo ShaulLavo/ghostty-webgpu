@@ -217,7 +217,7 @@ export class WebGpuTerminalRenderer {
     this.immediate = options.presentation === 'immediate'
     this.cursorBlinkPreference = options.cursorBlink ?? false
     this.frames = new FrameObserver(options)
-    this.backed = !this.frames.demand?.released
+    this.backed = this.frames.startsBacked
     this.frames.resize(this.grid.rows)
     this.format = prepared.format
     this.resizeCanvas()

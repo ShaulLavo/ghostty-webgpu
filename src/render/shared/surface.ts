@@ -6,11 +6,13 @@ export const SurfacePreparation = { ready: 'ready', cancelled: 'cancelled' } as 
 export type SurfacePreparation = (typeof SurfacePreparation)[keyof typeof SurfacePreparation]
 
 export const surfaceDemand = Symbol('surfaceDemand')
+export const stagingCanvas = Symbol('stagingCanvas')
 export const releaseBacking = Symbol('releaseBacking')
 export const prepareBacking = Symbol('prepareBacking')
 
 export interface SurfaceOptions {
   [surfaceDemand]?: TerminalSurface
+  [stagingCanvas]?: () => boolean
 }
 
 interface SurfaceRenderer {
@@ -114,9 +116,9 @@ export class TerminalSurface {
     if (!demand || !renderer || this.drawing) return
     this.pending = undefined
     this.drawing = demand
+    const released = this.released
     try {
       if (!demand.eligible() || this.drawing !== demand) return
-      const released = this.released
       this.released = false
       const ready = renderer[prepareBacking]?.()
       if (released && !this.released && this.renderer() === renderer)
@@ -125,7 +127,9 @@ export class TerminalSurface {
       this.drawing = undefined
       demand.finish(SurfacePreparation.ready)
     } catch (cause) {
-      if (this.drawing === demand) this.fail(cause)
+      if (this.drawing !== demand) return
+      this.fail(cause)
+      if (released) this.release()
     } finally {
       if (this.drawing === demand) this.defer(demand)
     }

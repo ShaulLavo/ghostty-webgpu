@@ -428,7 +428,6 @@ export class TerminalFitController {
   private readonly handleResize = (): void => {
     if (this.frameHandle !== undefined) this.cancelFrame(this.frameHandle)
     this.runFit()
-    this.options.onMeasure?.()
   }
 
   private readonly handleWindowResize = (): void => {
@@ -439,7 +438,7 @@ export class TerminalFitController {
 
   private readonly runFit = (): void => {
     this.frameHandle = undefined
-    this.fitNow()
+    if (this.fitNow()) this.options.onMeasure?.()
   }
 
   fitNow(): boolean {

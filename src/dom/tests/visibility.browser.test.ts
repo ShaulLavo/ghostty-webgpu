@@ -54,6 +54,9 @@ async function intersection(element: Element, visible: boolean): Promise<void> {
 async function fixture(
   backend: Backend,
   options: {
+    autoFit?: boolean
+    padding?: number
+    scrollbar?: false
     renderWhenOffscreen?: boolean
     presentation?: 'immediate'
     pool?: TerminalWorkerPool
@@ -70,6 +73,9 @@ async function fixture(
   if (backend === 'worker-webgpu' || backend === 'worker-webgl2') {
     terminal = await WorkerTerminal.create({
       pool: options.pool,
+      autoFit: options.autoFit,
+      padding: options.padding,
+      scrollbar: options.scrollbar,
       renderWhenOffscreen: options.renderWhenOffscreen,
       accessibility: {},
       backend: backend === 'worker-webgpu' ? 'webgpu' : 'webgl',
@@ -448,3 +454,70 @@ it.for(workerCases)(
     expect(frames).toEqual(['before cancelled'])
   },
 )
+
+it.for(surfaceBackends)(
+  'requires positive fixed-grid content for $backend (pooled $pooled)',
+  async ({ backend, pooled }) => {
+    const pool = pooled ? new TerminalWorkerPool({ workers: 1 }) : undefined
+    const { terminal, host } = await fixture(backend, {
+      pool,
+      autoFit: false,
+      renderWhenOffscreen: true,
+      padding: 10,
+      scrollbar: false,
+    })
+    const initial = terminal.appearance.grid
+    await terminal.releaseSurface()
+    host.style.width = '20px'
+    await terminal.write(' held')
+    const ready = terminal.prepareSurface()
+    await terminal.geometry()
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    host.style.width = '480px'
+    expect(await ready).toBe('ready')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before held')
+    expect(terminal.appearance.grid).toEqual(initial)
+    // Leave the resize delivery turn before teardown removes the observed box.
+    await frames(1)
+  },
+)
+
+it('wakes a pending surface on a DPR-only fit without a resize notification', async () => {
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;top:0;left:0;width:20px;height:80px'
+  document.body.append(host)
+  cleanups.push(() => host.remove())
+  let ratio = 1
+  let notify = () => {}
+  const terminal = await Terminal.create({
+    runtime: { kind: 'borrowed', runtime },
+    rendererMode: 'canvas2d-fill-text',
+    renderWhenOffscreen: true,
+    padding: { left: 9.6, right: 9.6 },
+    scrollbar: false,
+    fitEnvironment: {
+      getPixelRatio: () => ratio,
+      createResizeObserver: () => ({ observe() {}, disconnect() {} }),
+      subscribePixelRatio: (listener) => {
+        notify = listener
+        return () => {
+          notify = () => {}
+        }
+      },
+    },
+  })
+  cleanups.push(() => terminal.dispose())
+  await terminal.open(host)
+  terminal.releaseSurface()
+  terminal.write('X')
+  const ready = terminal.prepareSurface()
+  expect(ready).toBeInstanceOf(Promise)
+  await frames(2)
+  expect(terminal.canvas!.width).toBe(0)
+  ratio = 2
+  notify()
+  await expect.poll(() => terminal.appearance.grid.pixelRatio).toBe(2)
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('X')
+  expect(await ready).toBe('ready')
+  expect(terminal.submittedFrame?.grid.pixelRatio).toBe(2)
+})

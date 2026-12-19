@@ -24,6 +24,17 @@ export interface TerminalFitPadding {
   readonly top: number
 }
 
+export function hasTerminalContent(
+  width: number,
+  height: number,
+  padding: TerminalFitPadding,
+  scrollbarWidth: number,
+): boolean {
+  return (
+    width > padding.left + padding.right + scrollbarWidth && height > padding.top + padding.bottom
+  )
+}
+
 export function positiveFinite(name: string, value: number): number {
   if (Number.isFinite(value) && value > 0) return value
   throw new RangeError(`${name} must be a finite positive number`)

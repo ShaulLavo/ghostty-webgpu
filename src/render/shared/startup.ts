@@ -3,7 +3,7 @@ import type { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import type { FallbackTerminalRenderer } from './fallback.js'
 import type { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import type { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
-import { clearBacking, prepareBacking, releaseBacking, surfaceDemand } from './surface.js'
+import { clearBacking, prepareBacking, releaseBacking, stagingCanvas } from './surface.js'
 import { copyFittedFont, normalizeRendererGrid } from './config.js'
 import type { InactiveCursorStyle } from './cursor.js'
 import {
@@ -321,6 +321,8 @@ export class StartupTerminalRenderer {
       const gpu = await this.createGpu({
         ...this.options,
         canvas,
+        // Fallback keeps these options after adoption, when replacements should start live.
+        [stagingCanvas]: () => this.state.kind !== StartupState.gpu,
         replaceCanvas: () => {
           signal.throwIfAborted()
           if (this.state.kind === StartupState.gpu && this.options.replaceCanvas)
@@ -352,7 +354,6 @@ export class StartupTerminalRenderer {
         return
       }
       gpu.setDocumentVisible(false)
-      if (this.options[surfaceDemand]?.released) gpu[releaseBacking]()
       this.state = { kind: StartupState.ready, renderer: this.state.renderer, gpu }
       if (!this.documentVisible) this.resolveBackendWaiters(gpu.backend)
       this.scheduleHandoff()
