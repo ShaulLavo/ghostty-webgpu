@@ -44,11 +44,11 @@ test('output timing selects the complete renderer and presentation matrix plus t
       'src/dom/tests/output-timing.browser.test.ts:66:1',
       'src/dom/tests/output-timing.browser.test.ts:66:2',
       'src/dom/tests/output-timing.browser.test.ts:66:3',
-      'src/dom/tests/output-timing.browser.test.ts:98:0',
-      'src/dom/tests/output-timing.browser.test.ts:114:0',
-      'src/dom/tests/output-timing.browser.test.ts:129:0',
-      'src/dom/tests/output-timing.browser.test.ts:141:0',
-      'src/dom/tests/output-timing.browser.test.ts:153:0',
+      'src/dom/tests/output-timing.browser.test.ts:97:0',
+      'src/dom/tests/output-timing.browser.test.ts:113:0',
+      'src/dom/tests/output-timing.browser.test.ts:128:0',
+      'src/dom/tests/output-timing.browser.test.ts:140:0',
+      'src/dom/tests/output-timing.browser.test.ts:152:0',
     ],
   )
   assert(selected.expected.every((row) => row.timeoutMs === 15000 && row.retries === 0))
@@ -59,7 +59,7 @@ test('output timing identity protects real waits, payload assertions and reverse
   const replacements: readonly (readonly [string, string])[] = [
     ["['auto', 'immediate']", "['auto', 'frame']"],
     ['quietMs: 30', 'quietMs: 60'],
-    ['await pause(5)', 'await pause(0)'],
+    ["terminal.write('second')", "await pause(5)\n    terminal.write('second')"],
     ['await pause(80)', 'await pause(0)'],
     ['expect(result.writes).toBe(2)', 'expect(result.writes).toBe(1)'],
     ['result.presentedAt).toBeUndefined()', 'result.presentedAt).toBeDefined()'],
