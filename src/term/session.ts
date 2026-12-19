@@ -5,10 +5,6 @@ import {
   ClipboardLocation,
   ClipboardWriteResult,
   ColorScheme,
-  KeyAction,
-  KeyModifier,
-  MouseAction,
-  MouseButton,
   TerminalMode,
   TerminalScreen,
 } from '../core/abi.js'
@@ -24,7 +20,6 @@ import {
   encodePaste,
   isPasteSafe,
 } from '../core/input.js'
-import type { MouseEncoderState, NormalizedKeyEvent, NormalizedMouseEvent } from '../core/input.js'
 import { measurePrintingText, printingText } from '../core/measurement.js'
 import type { GhosttyRenderState } from '../core/render-state.js'
 import type { GhosttyRuntime } from '../core/runtime.js'
@@ -51,6 +46,7 @@ import type {
   TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { RenderStateSource } from '../render/shared/types.js'
+import { carriageReturn, lineFeed, PromptCursor, promptCursorHidden } from './prompt-cursor.js'
 import { EventEmitter } from './events.js'
 import {
   appearancesEqual,
@@ -67,8 +63,7 @@ import {
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
-import { unshiftedCodepoint } from './key-text.js'
-import { physicalKeyFromInput } from './key-codes.js'
+import { normalizeTerminalKeyInput, normalizeTerminalMouseInput } from './session-input.js'
 import {
   captureNativeLinkSnapshot,
   captureNativeLinkDiscovery,
@@ -106,15 +101,10 @@ import type {
   TerminalGrid,
   TerminalInputData,
   TerminalInputResult,
-  TerminalKeyAction,
   TerminalKeyInput,
   TerminalLinkRequest,
   TerminalMouseInput,
   TerminalMutationResult,
-  TerminalModifierSide,
-  TerminalModifiers,
-  TerminalMouseAction,
-  TerminalMouseButton,
   TerminalScrollEvent,
   TerminalSelectionDragInput,
   TerminalSelectionPressInput,
@@ -132,109 +122,6 @@ const encoder = new TextEncoder()
 // One native write retains at most 2 MiB of custom OSC payloads before publication.
 const customOscObservationLimit = 1024
 const pendingClearLimitBytes = 64 * 1024
-
-const mouseButtonByName = Object.freeze({
-  eight: MouseButton.Eight,
-  eleven: MouseButton.Eleven,
-  five: MouseButton.Five,
-  four: MouseButton.Four,
-  left: MouseButton.Left,
-  middle: MouseButton.Middle,
-  nine: MouseButton.Nine,
-  right: MouseButton.Right,
-  seven: MouseButton.Seven,
-  six: MouseButton.Six,
-  ten: MouseButton.Ten,
-  unknown: MouseButton.Unknown,
-}) satisfies Readonly<Record<TerminalMouseButton, MouseButton>>
-
-function nativeKeyAction(action: TerminalKeyAction): KeyAction {
-  if (action === 'press') return KeyAction.Press
-  if (action === 'repeat') return KeyAction.Repeat
-  if (action === 'release') return KeyAction.Release
-  throw new TypeError(`Unknown key action: ${String(action)}`)
-}
-
-function nativeMouseAction(action: TerminalMouseAction): MouseAction {
-  if (action === 'press') return MouseAction.Press
-  if (action === 'release') return MouseAction.Release
-  if (action === 'motion') return MouseAction.Motion
-  throw new TypeError(`Unknown mouse action: ${String(action)}`)
-}
-
-function nativeMouseButton(button: TerminalMouseButton | null): MouseButton | null {
-  if (button === null) return null
-  const result = mouseButtonByName[button]
-  if (result !== undefined) return result
-  throw new TypeError(`Unknown mouse button: ${String(button)}`)
-}
-
-function nativeModifier(
-  name: string,
-  side: TerminalModifierSide | undefined,
-  modifier: KeyModifier,
-  rightSide: KeyModifier,
-): number {
-  if (side === undefined) return 0
-  if (side === 'left' || side === 'unknown') return modifier
-  if (side === 'right') return modifier | rightSide
-  throw new TypeError(`Unknown ${name} modifier side: ${String(side)}`)
-}
-
-function nativeLock(name: string, active: boolean | undefined, modifier: KeyModifier): number {
-  if (active === undefined) return 0
-  if (typeof active !== 'boolean') throw new TypeError(`${name} modifier must be a boolean`)
-  return active ? modifier : 0
-}
-
-function nativeModifiers(modifiers: TerminalModifiers | undefined): number {
-  if (!modifiers) return 0
-  return (
-    nativeModifier('shift', modifiers.shift, KeyModifier.Shift, KeyModifier.ShiftSide) |
-    nativeModifier('control', modifiers.control, KeyModifier.Control, KeyModifier.ControlSide) |
-    nativeModifier('alt', modifiers.alt, KeyModifier.Alt, KeyModifier.AltSide) |
-    nativeModifier('super', modifiers.super, KeyModifier.Super, KeyModifier.SuperSide) |
-    nativeLock('capsLock', modifiers.capsLock, KeyModifier.CapsLock) |
-    nativeLock('numLock', modifiers.numLock, KeyModifier.NumLock)
-  )
-}
-
-export function normalizeTerminalKeyInput(
-  input: TerminalKeyInput,
-  kitty = false,
-): NormalizedKeyEvent {
-  if (typeof input.composing !== 'boolean') throw new TypeError('key.composing must be a boolean')
-  if (typeof input.text !== 'string') throw new TypeError('key.text must be a string')
-  return {
-    action: nativeKeyAction(input.action),
-    composing: input.composing,
-    consumedModifiers: nativeModifiers(input.consumedModifiers),
-    key: physicalKeyFromInput(input),
-    macos: input.macos === true,
-    modifiers: nativeModifiers(input.modifiers),
-    text: input.text,
-    unshiftedCodepoint: unshiftedCodepoint(input, kitty),
-  }
-}
-
-export function normalizeTerminalMouseInput(input: TerminalMouseInput): {
-  event: NormalizedMouseEvent
-  state: MouseEncoderState
-} {
-  return {
-    event: {
-      action: nativeMouseAction(input.event.action),
-      button: nativeMouseButton(input.event.button),
-      modifiers: nativeModifiers(input.event.modifiers),
-      x: input.event.x,
-      y: input.event.y,
-    },
-    state: {
-      anyButtonPressed: input.state.anyButtonPressed,
-      geometry: { ...input.state.geometry },
-    },
-  }
-}
 
 const EffectType = {
   customOSC: 'customOSC',
@@ -527,7 +414,7 @@ function appendLineEnding(data: TerminalInputData): TerminalInputData {
   if (typeof data === 'string') return `${data}\r\n`
   const result = new Uint8Array(data.length + 2)
   result.set(data)
-  result.set([0x0d, 0x0a], data.length)
+  result.set([carriageReturn, lineFeed], data.length)
   return result
 }
 
@@ -597,6 +484,7 @@ export class TerminalSession<TEvent = unknown> {
   private readonly links: LinkResolver<TEvent>
   private logicalLineCache?: TerminalLogicalLine
   private readonly mouseEncoder: GhosttyMouseEncoder
+  private promptCursor?: PromptCursor
   private readonly nativeRenderState: GhosttyRenderState
   private osc8RangeCache?: Osc8RangeCache
   private readonly ownsRuntime: boolean
@@ -719,6 +607,10 @@ export class TerminalSession<TEvent = unknown> {
   get mouseTracking(): boolean {
     this.ensureActive()
     return this.terminal.mouseTracking
+  }
+
+  get [promptCursorHidden](): boolean {
+    return this.promptCursor?.hidden ?? false
   }
 
   get renderState(): RenderStateSource {
@@ -1297,6 +1189,7 @@ export class TerminalSession<TEvent = unknown> {
   private finalizeDispose(): void {
     if (this.disposed) return
     this.disposed = true
+    this.promptCursor = undefined
     this.disposeResource('links.dispose', () => this.links.dispose())
     this.disposeResource('selection.dispose', () => this.selection.dispose())
     this.disposeResource('mouse.dispose', () => this.mouseEncoder.dispose())
@@ -1375,6 +1268,13 @@ export class TerminalSession<TEvent = unknown> {
 
   /** Returns whether a waiting clear ran and moved content, which forces a scroll event. */
   private writeOutput(data: TerminalInputData): boolean {
+    const moved = this.applyOutput(data)
+    if (this.promptCursor && !this.promptCursor.observe(this.terminal, data))
+      this.promptCursor = undefined
+    return moved
+  }
+
+  private applyOutput(data: TerminalInputData): boolean {
     const budget = this.pendingClearBytes
     if (budget === undefined) {
       this.runVtWrite(() => this.terminal.write(data))
@@ -1442,6 +1342,7 @@ export class TerminalSession<TEvent = unknown> {
     // Reset already erases everything; a waiting clear would also move a cursor set after it.
     this.pendingClearBytes = undefined
     const hadSelection = this.selection.hasSelection
+    this.promptCursor = undefined
     this.terminal.reset()
     this.selection.reset()
     this.selection.clear()
@@ -1492,7 +1393,10 @@ export class TerminalSession<TEvent = unknown> {
     if (cursorChanged) this.applyCursor(next.cursor)
     if (linesChanged) this.terminal.setScrollbackLimit(next.scrollbackLimit)
     if (bytesChanged) this.terminal.setScrollbackByteLimit(next.scrollbackByteLimit)
-    if (gridChanged) this.terminal.resize(nativeGrid(next.grid))
+    if (gridChanged) {
+      this.promptCursor = undefined
+      this.terminal.resize(nativeGrid(next.grid))
+    }
     if (colorSchemeChanged)
       this.effectState.effects.colorScheme = nativeColorScheme(next.colorScheme)
 
@@ -1529,7 +1433,10 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private publishUserInput(bytes: Uint8Array, clearSelection: boolean): TerminalInputResult {
-    if (bytes.length > 0) this.scroll(() => this.terminal.scrollToBottom())
+    if (!bytes.length) return this.publishInput(bytes, clearSelection)
+    const enter = bytes.length === 1 && bytes[0] === carriageReturn && this.terminal.cursorAtPrompt
+    this.promptCursor = enter ? new PromptCursor() : undefined
+    this.scroll(() => this.terminal.scrollToBottom())
     return this.publishInput(bytes, clearSelection)
   }
 

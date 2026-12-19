@@ -16,11 +16,8 @@ import type {
   LinkResolverError,
   ProvidedLink,
 } from '../links.js'
-import {
-  normalizeTerminalKeyInput,
-  normalizeTerminalMouseInput,
-  TerminalSession,
-} from '../session.js'
+import { normalizeTerminalKeyInput, normalizeTerminalMouseInput } from '../session-input.js'
+import { TerminalSession } from '../session.js'
 import type {
   TerminalClipboardWrite,
   TerminalGrid,

@@ -438,7 +438,7 @@ export class WebGlTerminalRenderer {
     const cursor = this.renderState.readCursor()
     this.updateCursor(cursor)
     this.synchronizeCursorBlink()
-    const phaseVisible = this.scheduler.cursorVisible
+    const phaseVisible = this.frames.cursorVisible(this.scheduler)
     if (this.cursorPhaseVisible !== phaseVisible) this.addCursorRow(cursor)
     this.cursorPhaseVisible = phaseVisible
     try {

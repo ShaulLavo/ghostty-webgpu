@@ -1,3 +1,4 @@
+import type { promptCursorHidden } from '../../term/prompt-cursor.js'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import {
   type attachCanvasImage,
@@ -52,6 +53,7 @@ export interface StartupCanvas {
 }
 
 export interface DisplayedFrameOptions {
+  [promptCursorHidden]?: () => boolean
   [startupCanvas]?: StartupCanvas
   [captureSubmission]?: () => object
   [attachCanvasImage]?: () => CanvasImagePublisher

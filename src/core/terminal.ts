@@ -560,6 +560,10 @@ export class GhosttyTerminal {
     }
   }
 
+  get cursorAtPrompt(): boolean {
+    return this.readBoolean(TerminalData.CursorAtPrompt, 'CURSOR_AT_PROMPT')
+  }
+
   get activeScreen(): TerminalScreen {
     return this.readInt32(TerminalData.ActiveScreen, 'ACTIVE_SCREEN') as TerminalScreen
   }

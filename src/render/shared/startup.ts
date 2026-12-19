@@ -14,7 +14,7 @@ import {
   type StartupCanvas,
 } from './displayed-frame.js'
 import type { RendererTheme } from './instances/types.js'
-import { captureBlinkPhase, seedBlinkPhase } from './scheduler.js'
+import { captureBlinkPhase, seedBlinkPhase, type BlinkPhase } from './scheduler.js'
 import {
   RendererBackend,
   RendererMode,
@@ -350,16 +350,18 @@ export class StartupTerminalRenderer {
     if (state.kind !== StartupState.ready || !this.documentVisible) return
     if (!this.host.canAdopt() || this.options.renderState.renderHeld) return
     const { renderer: previous, gpu } = state
+    // Hiding the canvas resets the scheduler's blink phase. Preserve it before the handoff.
+    const phase = previous[captureBlinkPhase]()
     previous.setDocumentVisible(false)
     this.state = { kind: StartupState.painting, renderer: gpu, previous }
     try {
       this.applySettings(gpu)
-      gpu[seedBlinkPhase](previous[captureBlinkPhase]())
+      gpu[seedBlinkPhase](phase)
       gpu.paintPending()
     } catch (cause) {
       this.handleGpuError(cause)
     }
-    this.keepCanvasIfUnpainted()
+    this.keepCanvasIfUnpainted(phase)
   }
 
   private attachGpuImage(takeCanvas: () => HTMLCanvasElement | undefined): CanvasImagePublisher {
@@ -390,14 +392,14 @@ export class StartupTerminalRenderer {
     this.options.onError?.(cause)
   }
 
-  private keepCanvasIfUnpainted(): void {
+  private keepCanvasIfUnpainted(phase: BlinkPhase): void {
     const state = this.state
     if (state.kind !== StartupState.painting) return
     this.state = { kind: StartupState.canvas, renderer: state.previous }
     this.settleStartupBackend(RendererBackend.canvas2d)
     this.reportDisposal(state.renderer.dispose())
     state.previous.setDocumentVisible(this.documentVisible)
-    state.previous[seedBlinkPhase](state.previous[captureBlinkPhase]())
+    state.previous[seedBlinkPhase](phase)
     state.previous.refreshRows(0, this.options.rows - 1)
   }
 
