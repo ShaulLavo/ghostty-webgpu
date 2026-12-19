@@ -398,15 +398,22 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     const bidi = options.bidi ? await loadBidiMapper() : undefined
     if (options.rendererMode !== RendererMode.canvas2dPixels)
       return new CanvasTerminalRenderer(options, undefined, bidi)
-    const [{ ComposeKernel }, { StampTarget }] = await Promise.all([
+    const [{ sharedComposeKernel }, { StampTarget }] = await Promise.all([
       import('../pixels/kernel.js'),
       import('../pixels/stamp-target.js'),
     ])
-    const kernel = await ComposeKernel.create(options.compositorAsset)
-    return new CanvasTerminalRenderer(
-      options,
-      (_canvas, output) => new StampTarget(kernel, output),
-      bidi,
-    )
+    const kernel = await sharedComposeKernel(options.compositorAsset)
+    let target: PixelTarget | undefined
+    try {
+      return new CanvasTerminalRenderer(
+        options,
+        (_canvas, output) => (target = new StampTarget(kernel, output)),
+        bidi,
+      )
+    } catch (cause) {
+      // The memory outlives this renderer, so a half-built one must give its part back.
+      target?.dispose()
+      throw cause
+    }
   }
 }

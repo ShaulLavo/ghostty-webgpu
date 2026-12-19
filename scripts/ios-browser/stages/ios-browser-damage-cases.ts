@@ -37,7 +37,7 @@ export const pixelDamageCases = [
   {
     file: pixelDamageFile,
     fullName: 'preserves pixel-scroll full-repaint RGBA with an inherited output filter',
-    sourceKey: 'src/render/pixels/damage.browser.test.ts:150:0',
+    sourceKey: 'src/render/pixels/damage.browser.test.ts:154:0',
     timeoutMs: 15000,
     retries: 0,
   },

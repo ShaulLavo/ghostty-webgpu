@@ -535,9 +535,13 @@ terminal's mode-2027 grapheme spans.
 
 The explicit pixel mode is experimental with correctness coverage. Headed visual calibration
 and performance qualification are pending. It lazily loads
-`canvas-compose.wasm` into independent ordinary WASM memory and falls back to
-`canvas-compose-scalar.wasm` when the browser rejects SIMD. Set `compositorAsset` on the
-main-thread terminal or renderer options to use an explicit compositor URL. Browser rasterization runs on
+`canvas-compose.wasm` once for the page, into one ordinary WASM memory that all Canvas pixel
+painters share, the startup painter of a GPU terminal included. It falls back to
+`canvas-compose-scalar.wasm` when the browser rejects SIMD. The memory grows to at most 2 GiB,
+never shrinks, and lives as long as the page. Set `compositorAsset` on the
+main-thread terminal or renderer options to use an explicit compositor URL. Give every terminal the
+same URL: each new one, such as a fresh `blob:` URL per terminal, keeps a memory of its own for as
+long as the page lives. Browser rasterization runs on
 stamp-cache misses: the existing glyph model supplies A8 coverage or intrinsic-color RGBA,
 and paths supply A8 coverage. The viewport-bounded cache retains offsets, and one straight
 RGBA8 framebuffer aliases the `ImageData` submitted for coalesced dirty rows. The default
