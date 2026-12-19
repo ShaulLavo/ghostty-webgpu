@@ -293,6 +293,21 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['xa RIGHT', test.typed])
   })
 
+  it('comes back when an undo interrupts a composition that changed it', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'hello world')
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'help world')
+    input.textarea.value = 'hello world'
+    input.textarea.dispatchEvent(new InputEvent('input', { inputType: 'historyUndo' }))
+    await emptied(input.textarea)
+    type('!')
+
+    expect(input.output.join('')).toBe(`hello world${'\x7f'.repeat(8)}lo world!`)
+  })
+
   it('is not sent again with a paste', async () => {
     using input = await create()
     input.textarea.focus()
@@ -563,6 +578,14 @@ describe('compositions from a real input method', () => {
       await setComposition('hello', [0, 4])
       await session.send('Input.insertText', { text: 'hello' })
       expect(input.output.slice(3).join('')).toBe('helo \x7f\x7flo ')
+
+      vi.runAllTimers()
+      input.output.length = 0
+      input.controller.resetTransientState()
+      softType(input, 'hello world')
+      await setComposition('help', [0, 5])
+      document.execCommand('undo')
+      expect(input.output.join('')).toBe(`hello world${'\x7f'.repeat(8)}lo world`)
     },
   )
 })
