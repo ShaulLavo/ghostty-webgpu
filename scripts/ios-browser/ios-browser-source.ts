@@ -35,7 +35,7 @@ export const nativeSourceHashes = {
   'worker-write-queue': '2aa001b11660f19483d562436a19c3343a1efdc1d5f28e3dd4f1728d4ad812e2',
   'managed-fallback': 'd0a5cd2a23a05ecb2291731464b896ad6fc4428f8ac79dcac02a1716ea18404b',
   'ui-declarations': '57db3d23f4eddedbb0918f0db91e05360d916cc98a5f8053b4c7dc5c2812c5e6',
-  'output-timing': 'd218321140e8cdc7793fcd12437201c59060f8545371c82d727505b2ba3fa74c',
+  'output-timing': '4b65927a6c44bbf66b6a16506ca0c955d35c5e77db505b4210c9c9fbb3cde87c',
   'mac-keybindings': 'd11432df8f9d4db1c9c91b51c08eea46cb94cb0b7bdd31a758d5f78dc9609d1f',
   'ghostty-keymap': '880467d74618ee9b5df7d0f4c7cbe9d6e57f077548bd075617a03c7c0f562ff6',
   'dom-appearance': 'bc8d780141532e4f2fbec0d78c27329d631c3e08d225b48a9376e28d51558bc2',

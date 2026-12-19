@@ -261,6 +261,32 @@ describe('OutputTimingTracker', () => {
     expect(emitted[0]).toMatchObject({ inputAt: 1, drawnAt: 6, presentedAt: 2_412 })
   })
 
+  it('ends a quiet burst when another write beats its presentation', () => {
+    const clock = new FakeClock()
+    const { timing, emitted } = tracker(clock, {})
+
+    timing.input()
+    write(clock, timing, 1)
+    timing.drawn()
+    clock.advance(51)
+    expect(emitted).toEqual([])
+
+    write(clock, timing, 52)
+    expect(emitted).toHaveLength(1)
+    expect(emitted[0]).toMatchObject({ inputAt: 0, drawnAt: 1, writes: 1 })
+    expect(emitted[0]?.presentedAt).toBeUndefined()
+
+    clock.runFrame(53)
+    clock.runTasks(54)
+    timing.drawn()
+    clock.runFrame(55)
+    clock.runTasks(56)
+    clock.advance(102)
+    expect(emitted).toHaveLength(2)
+    expect(emitted[1]).toMatchObject({ drawnAt: 54, presentedAt: 56, writes: 1 })
+    expect(emitted[1]?.inputAt).toBeUndefined()
+  })
+
   it('stops its timer and clock on dispose', () => {
     const clock = new FakeClock()
     const { timing, emitted } = tracker(clock, {})

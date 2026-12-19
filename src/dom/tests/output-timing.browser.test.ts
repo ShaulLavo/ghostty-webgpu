@@ -74,10 +74,9 @@ it.for([
     const terminal = await openMain(rendererMode, presentation)
     const timing = nextTiming(terminal)
 
+    // A timer between writes can let the first burst go quiet before its frame is shown.
     terminal.sendInput('l')
-    await pause(5)
     terminal.write('first ')
-    await pause(5)
     terminal.write('second')
 
     const result = await timing
