@@ -21,6 +21,7 @@ import {
   type FrameworkResult,
 } from '@waffle-os/runtime/testing/page-runner/framework'
 import { AttachedGhosttyProvider, ghosttyFrameworkPlugin } from '../ios-browser.ts'
+import { ConfirmationStatus } from '../ios-browser-framework.ts'
 import { frameworkEndReporter } from '../ios-browser-report.ts'
 import { runFrameworkNode } from '../ios-browser-node.ts'
 import { combinedControlModes } from './ios-browser-bound-operations-modes.ts'
@@ -41,7 +42,7 @@ const results: { path: string; buffer: Buffer }[] = []
 const sdkBuffers: Buffer[] = []
 let captureLookups = 0
 let deniedBeforeMkdir = false
-let browser: Browser | undefined
+let sessionClose: Promise<void> | undefined
 let page: Page | undefined
 let active: Page | Frame | undefined
 let provider: AttachedGhosttyProvider | undefined
@@ -139,7 +140,7 @@ async function respond(request: IncomingMessage, response: ServerResponse): Prom
   const input = await body(request)
   requests.push(`${request.method} ${path}`)
   let value: unknown = null
-  if (request.method === 'DELETE') await browser?.close()
+  if (request.method === 'DELETE') await closeSession()
   if (path === '/session') value = { sessionId: 'bound-native-session', capabilities: caps }
   if (path.endsWith('/context')) {
     response.statusCode = 405
@@ -437,10 +438,17 @@ function makeProvider(project: TestProject): AttachedGhosttyProvider {
   return provider
 }
 
+// Fault teardown can deliver DELETE while the registered closer is still running.
+// The synthetic session owns the page context. The fixture owns Chromium and its profile.
+function closeSession(): Promise<void> {
+  if (!page) return Promise.resolve()
+  return (sessionClose ??= page.context().close())
+}
+
 async function closeContext(): Promise<void> {
   captureRelease.resolve()
   queueRelease.resolve()
-  await browser?.close()
+  await closeSession()
   await context?.close()
 }
 
@@ -495,7 +503,11 @@ async function verifyResult(result: FrameworkResult): Promise<void> {
   assert.equal(requests.length, before, 'No SDK work may start after closure')
   noPostClosureWork = true
   assert.equal(requests.filter((path) => path === 'DELETE /session/bound-native-session').length, 1)
-  assert.equal(result.cleanup.scratch.status, 'confirmed')
+  assert.equal(
+    result.cleanup.scratch.status,
+    ConfirmationStatus.confirmed,
+    JSON.stringify(result.cleanup),
+  )
   assert.equal(interruptCleanupFailed, false)
   assert.equal(result.rootBrowserSuiteComplete, false)
   assert.equal(
@@ -549,6 +561,7 @@ async function stopServer(): Promise<void> {
 }
 
 async function run(): Promise<void> {
+  let browser: Browser | undefined
   process.once('SIGTERM', interrupted)
   try {
     scratch = await mkdtemp(join(process.env.GHOSTTY_BOUND_SCRATCH ?? tmpdir(), 'gb-'))
@@ -580,6 +593,9 @@ async function run(): Promise<void> {
     )
     const result = await host.run(executeFramework)
     await verifyResult(result)
+    assert(page.isClosed(), 'The synthetic session left its page open')
+    assert.equal(browser.contexts().length, 0, 'The synthetic session left its context open')
+    assert(browser.isConnected(), 'Session teardown closed the fixture browser')
     await writeFile(
       join(report, `${mode}.json`),
       JSON.stringify(
