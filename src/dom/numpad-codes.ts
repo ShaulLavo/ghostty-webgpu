@@ -22,7 +22,7 @@ const remappableKeys = new Set(['Backspace', 'Delete', 'Enter', 'Escape'])
  * Ghostty's name for the pressed key. `code` is only the key's position: `key` tells what a number
  * pad key does with NumLock off, and what a remapped key has become.
  */
-export function terminalKeyCode(event: KeyboardEvent): string {
+export function terminalKeyCode(event: Pick<KeyboardEvent, 'key' | 'code' | 'keyCode'>): string {
   if (event.code === 'Numpad5' && event.keyCode === clearKeyCode) return 'NumpadBegin'
   const navigation = navigationCodes[event.key]
   if (navigation !== undefined && /^Numpad(?:\d|Decimal)$/.test(event.code)) return navigation

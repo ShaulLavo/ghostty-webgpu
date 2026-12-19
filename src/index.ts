@@ -1,5 +1,7 @@
 export * from './core-entry.js'
 export { calculateTerminalFittedFont, fitTerminalFont } from './dom/fit.js'
+export { terminalKeyCode } from './dom/numpad-codes.js'
+export { keyLetter } from './dom/option-as-alt.js'
 export { Terminal } from './dom/terminal.js'
 export { WebGpuTerminalRenderer } from './render/webgpu/renderer.js'
 export type { DomClipboardWriteDecision, DomClipboardWritePolicy } from './dom/clipboard.js'

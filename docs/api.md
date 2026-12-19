@@ -26,6 +26,15 @@ return promises, but the worker's native session applies the same origin labels.
 `sendInput()` sends text or bytes, and `paste()` applies the current bracketed paste mode. The
 main and worker entries apply queued output before encoding programmatic input.
 
+When handling a browser key before the terminal sees it, import these functions from `ghostty-webgpu`:
+
+- `terminalKeyCode(event)` returns the code to pass to `key()`. For example, Colemak Backspace on
+  Caps Lock gives `Backspace`, and keypad 4 with Num Lock off gives `NumpadLeft`. An empty
+  `event.code` stays empty so a soft keyboard can deliver the edit through an input event.
+- `keyLetter(event)` returns the uppercase shortcut letter or `undefined`. On Dvorak, V is on
+  the period key, so test `keyLetter(event) === 'V'` for paste. It uses the browser's `keyCode`
+  and falls back to the physical letter key only for a missing code (0) or composition (229).
+
 An external menu can call `selectAll()`, `selectRange()`, or `selectLines()` in its click handler.
 Selection survives the menu click and focus change. A primary click inside the terminal can clear it.
 

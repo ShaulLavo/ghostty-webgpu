@@ -34,7 +34,7 @@ const charactersByKeyCode: Readonly<Record<number, readonly [plain: string, shif
 }
 
 /** The letter a key types, following the layout; a dead key has only its position to go by. */
-export function keyLetter(event: KeyboardEvent): string | undefined {
+export function keyLetter(event: Pick<KeyboardEvent, 'code' | 'keyCode'>): string | undefined {
   const letter = String.fromCharCode(event.keyCode)
   if (/^[A-Z]$/.test(letter)) return letter
   if (event.keyCode !== 0 && event.keyCode !== composingKeyCode) return undefined
