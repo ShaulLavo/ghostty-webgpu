@@ -74,6 +74,14 @@ export class TakenText {
     return beside ? data : this.fresh()
   }
 
+  /** Takes back what an interrupted composition deleted, which the program must get again. */
+  restoreDeleted(): string {
+    if (this.stale || !this.takenBefore.startsWith(this.taken)) return ''
+    const deleted = this.takenBefore.slice(this.taken.length)
+    this.taken = this.takenBefore
+    return deleted
+  }
+
   take(): void {
     this.taken = this.textarea.value
     this.settleSoon()

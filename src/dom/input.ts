@@ -461,6 +461,8 @@ class BrowserInputController implements DomInputController {
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
       this.setCompositionValue('')
       this.composition = { phase: CompositionPhase.idle }
+      const deleted = this.text.restoreDeleted()
+      if (deleted.length > 0) this.invokeSession(TerminalInputType.text, deleted)
     }
     if (
       !compositionInput &&
