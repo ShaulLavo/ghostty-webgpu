@@ -521,3 +521,93 @@ it('wakes a pending surface on a DPR-only fit without a resize notification', as
   expect(await ready).toBe('ready')
   expect(terminal.submittedFrame?.grid.pixelRatio).toBe(2)
 })
+
+it.for([false, true])(
+  'recovers auto-fit when a later frame restores the last observed width (cancel %s)',
+  async (cancel) => {
+    const { terminal, host } = await fixture('canvas2d', { renderWhenOffscreen: true })
+    const resized = vi.fn()
+    terminal.onResize(resized)
+    const width = host.style.width
+    let pending: ReturnType<TerminalApi['prepareSurface']> | undefined
+    host.onclick = () => {
+      void terminal.releaseSurface()
+      host.style.width = '0'
+      void terminal.write(' hidden')
+      pending = terminal.prepareSurface()
+      requestAnimationFrame(() => {
+        if (cancel) void terminal.releaseSurface()
+        host.style.width = width
+      })
+    }
+    // Start outside the rendering turn so the next animation frame precedes resize delivery.
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    host.click()
+    expect(pending).toBeInstanceOf(Promise)
+    expect(await pending).toBe(cancel ? 'cancelled' : 'ready')
+    await frames(2)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe(cancel ? 'before' : 'before hidden')
+    expect(terminal.canvas!.width === 0).toBe(cancel)
+    expect(resized).not.toHaveBeenCalled()
+  },
+)
+
+it.for([false, true])(
+  'recovers a reentrant fixed-grid request after a same-width microtask restore (cancel %s)',
+  async (cancel) => {
+    const { terminal, host } = await fixture('canvas2d', {
+      autoFit: false,
+      renderWhenOffscreen: true,
+    })
+    const width = host.style.width
+    let pending: ReturnType<TerminalApi['prepareSurface']> | undefined
+    const sub = terminal.onFrame(() => {
+      sub.dispose()
+      host.style.width = '0'
+      pending = terminal.prepareSurface()
+      // The nested request checks the box in the microtask ahead of this one.
+      queueMicrotask(() => {
+        if (cancel) void terminal.releaseSurface()
+        host.style.width = width
+      })
+    })
+    await terminal.releaseSurface()
+    await terminal.write(' current')
+    expect(terminal.prepareSurface()).toBe('ready')
+    expect(pending).toBeInstanceOf(Promise)
+    expect(await pending).toBe(cancel ? 'cancelled' : 'ready')
+    await frames(2)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before current')
+    expect(terminal.canvas!.width === 0).toBe(cancel)
+  },
+)
+
+it.for([false, true])(
+  'parks one blocked request without polling an unusable nonzero box (autoFit %s)',
+  async (autoFit) => {
+    const { terminal, host } = await fixture('canvas2d', {
+      autoFit,
+      renderWhenOffscreen: true,
+      padding: 10,
+      scrollbar: false,
+    })
+    const root = terminal.element!
+    const resized = vi.fn()
+    terminal.onResize(resized)
+    const observe = vi.spyOn(ResizeObserver.prototype, 'observe')
+    cleanups.push(() => {
+      observe.mockRestore()
+    })
+    await terminal.releaseSurface()
+    host.style.width = '20px'
+    const pending = terminal.prepareSurface()
+    expect(terminal.prepareSurface()).toBe(pending)
+    await frames(4)
+    expect(observe.mock.calls.filter(([target]) => target === root)).toHaveLength(1)
+    expect(terminal.canvas!.width).toBe(0)
+    expect(terminal.hasPendingFrame).toBe(false)
+    expect(resized).not.toHaveBeenCalled()
+    await terminal.dispose()
+    expect(await pending).toBe('cancelled')
+  },
+)

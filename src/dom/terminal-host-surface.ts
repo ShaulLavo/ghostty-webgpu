@@ -112,25 +112,28 @@ export class TerminalHostSurface {
   }
 
   prepare(): SurfacePreparation | Promise<SurfacePreparation> {
-    // A box can shrink and return to its last observed size in one task. Rearm once
-    // on an explicit blocked request so that the return cannot be coalesced away.
-    if (this.execution.kind === 'sync') {
-      let blocked = false
-      const result = this.execution.surface.prepare(() => {
-        blocked = !this.prepareLayout()
-        return !blocked
-      })
-      if (blocked && this.foreground) {
-        this.host.fit()?.requestFit()
-        this.reobserve?.()
-      }
-      return result
-    }
+    if (this.execution.kind === 'sync') return this.execution.surface.prepare(this.layoutCheck())
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
     if (!hasTerminalContent(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
       this.reobserve?.()
     return this.execution.prepareSurface(layout, this.foreground)
+  }
+
+  private layoutCheck(): () => boolean {
+    let waitingForSize = false
+    return () => {
+      const ready = this.prepareLayout()
+      const blocked = this.foreground && !ready
+      // A request can first run after a frame callback. Rearm once on entry to a
+      // blocked size so returning to the last observed dimensions still wakes it.
+      if (blocked && !waitingForSize) {
+        this.host.fit()?.reobserve()
+        this.reobserve?.()
+      }
+      waitingForSize = blocked
+      return ready
+    }
   }
 
   private prepareLayout(): boolean {

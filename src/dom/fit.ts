@@ -356,6 +356,13 @@ export class TerminalFitController {
     return this.frameHandle !== undefined
   }
 
+  reobserve(): void {
+    const observer = this.resizeObserver
+    if (!observer) return
+    observer.disconnect()
+    observer.observe(this.options.container)
+  }
+
   requestFit(): void {
     if (this.disposed || this.frameHandle !== undefined) return
     this.frameHandle = this.requestFrame(this.runFit)
