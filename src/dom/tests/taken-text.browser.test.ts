@@ -48,6 +48,13 @@ function softBackspace(input: Fixture): void {
   document.execCommand('delete')
 }
 
+/** The iPhone's Korean keyboard, which sends each letter by replacing the syllable before it. */
+function iphoneKorean(input: Fixture, letter: string, syllable: string, replaced: boolean): void {
+  input.key('keydown', { key: letter, code: 'Unidentified', keyCode: 0 })
+  if (replaced) document.execCommand('delete')
+  type(syllable)
+}
+
 function compose(input: Fixture, kept: string, data: string): void {
   input.textarea.value = kept + data
   input.textarea.dispatchEvent(
@@ -135,6 +142,23 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     softBackspace(input)
 
     expect(input.output).toEqual(['hello', ' hello', '\x7f'])
+  })
+
+  it('joins into syllables with the Korean keyboard of an iPhone', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    iphoneKorean(input, 'ㅎ', 'ㅎ', false)
+    await settled()
+    iphoneKorean(input, 'ㅏ', '하', true)
+    await settled()
+    iphoneKorean(input, 'ㄴ', '한', true)
+    await settled()
+    expect(input.textarea.value).toBe('한')
+    input.key('keydown', { key: ' ', code: 'Space', keyCode: 32 })
+
+    expect(input.output).toEqual(['ㅎ', '\x7f', '하', '\x7f', '한', ' '])
+    expect(input.textarea.value).toBe('')
   })
 
   it('is deleted character by character when a keyboard deletes a word at once', async () => {
