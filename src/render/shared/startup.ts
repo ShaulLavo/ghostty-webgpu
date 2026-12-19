@@ -249,7 +249,11 @@ export class StartupTerminalRenderer {
     this.settleStartupBackend(undefined)
     if (this.pendingFrame !== undefined) this.view.cancelAnimationFrame(this.pendingFrame)
     if (state.kind === StartupState.ready) this.reportDisposal(state.gpu.dispose())
-    if (state.kind === StartupState.painting) state.previous.dispose()
+    if (state.kind === StartupState.canvas || state.kind === StartupState.ready) {
+      state.renderer.retire()
+      return
+    }
+    if (state.kind === StartupState.painting) state.previous.retire()
     this.reportDisposal(state.renderer.dispose())
   }
 
@@ -373,11 +377,13 @@ export class StartupTerminalRenderer {
           const canvas = takeCanvas()
           if (!canvas) return
           this.host.adopt(canvas)
+          // Restoring focus during adoption can close the terminal.
+          if (this.state !== state) return
           this.state = { kind: StartupState.gpu, renderer: state.renderer }
           this.unsubscribeRenderRequest?.()
           this.unsubscribeRenderRequest = undefined
           this.settleStartupBackend(state.renderer.backend)
-          state.previous.dispose()
+          state.previous.retire()
         }
         if (this.state.kind !== StartupState.gpu) return
         publisher ??= this.options[attachCanvasImage]?.()
