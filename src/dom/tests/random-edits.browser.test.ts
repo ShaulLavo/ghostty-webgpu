@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cdp, server } from 'vitest/browser'
 import { GhosttyRuntime } from '../../core/runtime.js'
+import { checkEnding, Ending } from './composition-edits.js'
 import { inputFixture } from './input-fixture.js'
 import { editRandomly, type Keyboard } from './keyboard-edits.js'
 
@@ -129,3 +130,17 @@ describe.each(keyboards)('random keyboard edits with $name', ({ create }) => {
     expect(edits).toBeGreaterThan(seeds.length * 2)
   }, 120_000)
 })
+
+it.skipIf(server.browser !== 'chromium').each(Object.values(Ending))(
+  'keeps the shell line after random IME edits followed by %s',
+  async (ending) => {
+    const errors: string[] = []
+    for (let seed = 1; seed <= 500; seed++) {
+      using input = await inputFixture(runtime, 'linux')
+      const mismatch = await checkEnding(input, seed, ending)
+      if (mismatch) errors.push(mismatch)
+    }
+    expect(errors).toEqual([])
+  },
+  300_000,
+)

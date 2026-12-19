@@ -326,6 +326,42 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     },
   )
 
+  it('commits new text once after a tap and Backspace', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'nih')
+    input.controller.releaseText()
+    plainBackspace(textarea, 'ni', 2)
+    expect(output).toEqual([])
+    endComposition(input, 'ni')
+    await emptied(textarea)
+    expect(output).toEqual(['ni'])
+  })
+
+  it('keeps the suffix when Delete empties a composition without ending it', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    softType(input, 'c한 ')
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'x한 ')
+    textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentForward' }))
+    textarea.value = '한 '
+    textarea.setSelectionRange(0, 0)
+    textarea.dispatchEvent(
+      new InputEvent('input', { inputType: 'insertCompositionText', isComposing: true }),
+    )
+    const deleted = `c한 ${'\x7f'.repeat(3)}한 `
+    expect(output.join('')).toBe(deleted)
+
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'a한 ')
+    endComposition(input, 'a')
+    expect(output.join('')).toBe(deleted + '\x7f\x7fa한 ')
+  })
+
   it('keeps a plain delete in new preedit local until commit', async () => {
     using input = await create()
     const { textarea, output } = input
@@ -337,6 +373,20 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     compose(input, '', '你')
     endComposition(input, '你')
     expect(output).toEqual(['你'])
+  })
+
+  it('restores the original line when undo clears the field after Delete', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    softType(input, 'hello world')
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'help world')
+    textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentForward' }))
+    compose(input, '', 'hel world')
+    textarea.value = ''
+    textarea.dispatchEvent(new InputEvent('input', { inputType: 'historyUndo' }))
+    expect(output.join('')).toBe(`hello world${'\x7f'.repeat(8)} world${'\x7f'.repeat(6)}lo world`)
   })
 
   it('comes back when an undo interrupts a composition that changed it', async () => {
