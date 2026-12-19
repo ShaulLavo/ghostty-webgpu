@@ -121,7 +121,8 @@ export interface TerminalAppearanceOptions {
 export type TerminalSessionRuntime =
   | {
       readonly kind: 'borrowed'
-      readonly runtime: GhosttyRuntime
+      /** Pass the pending runtime so the renderer downloads while it loads. */
+      readonly runtime: GhosttyRuntime | PromiseLike<GhosttyRuntime>
     }
   | {
       readonly kind: 'owned'
