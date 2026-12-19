@@ -86,3 +86,19 @@ it('uses the layout letter before Option composition when Option is Alt', async 
   input.key('keydown', { code: 'KeyQ', key: 'æ', keyCode: 65, altKey: true })
   expect(input.output).toEqual(['\x1b[97::113;3u'])
 })
+
+it.each([false, true])(
+  'keeps legacy Ctrl on the typed letter through Caps Lock and Shift, worker %s',
+  async (worker) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    const azerty = { code: 'KeyQ', key: 'A', ctrlKey: true }
+    const dvorak = { code: 'KeyI', key: 'C', ctrlKey: true }
+    for (const key of [azerty, dvorak]) {
+      input.key('keydown', { ...key, modifierCapsLock: true })
+      input.key('keyup', { ...key, modifierCapsLock: true })
+      input.key('keydown', { ...key, shiftKey: true })
+      input.key('keyup', { ...key, shiftKey: true })
+    }
+    expect(input.output).toEqual(['\x01', '\x1b[97;6u', '\x03', '\x1b[99;6u'])
+  },
+)

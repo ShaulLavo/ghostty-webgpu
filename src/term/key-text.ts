@@ -89,8 +89,10 @@ export function physicalCharacter(code: string): string | undefined {
 }
 
 export function unshiftedCodepoint(input: TerminalKeyInput, kitty: boolean): number {
-  // The legacy encoder uses the physical US character for control and Alt transformations.
   const physical = unshiftedCodepointByCode[input.code] ?? 0
-  if (!kitty) return physical
-  return layoutCharacter(input)?.codePointAt(0) ?? physical
+  if (kitty) return layoutCharacter(input)?.codePointAt(0) ?? physical
+  // For uppercase Ctrl chords, Ghostty uses the lowercase letter for both C0 and Shift detection.
+  if (input.modifiers?.control && /^[A-Z]$/.test(input.text))
+    return input.text.toLowerCase().charCodeAt(0)
+  return physical
 }
