@@ -1956,6 +1956,30 @@ describe('TerminalSession', () => {
     terminal.dispose()
   })
 
+  it('borrows a runtime that is still loading', async () => {
+    const loading = GhosttyRuntime.create()
+    const first = createSession({ runtime: { kind: 'borrowed', runtime: loading } })
+    const second = createSession({ runtime: { kind: 'borrowed', runtime: loading } })
+    const runtime = await loading
+    runtimes.push(runtime)
+    expect((await first).runtime).toBe(runtime)
+    expect((await second).runtime).toBe(runtime)
+    expect(runtime.bridge.terminalCount).toBe(2)
+    ;(await first).dispose()
+    ;(await second).dispose()
+    expect(runtime.bridge.terminalCount).toBe(0)
+    expect(() => runtime.ensureActive()).not.toThrow()
+  })
+
+  it('reports why a borrowed runtime failed to load', async () => {
+    const failure = new Error('no runtime')
+    await expect(
+      TerminalSession.create({
+        runtime: { kind: 'borrowed', runtime: Promise.reject(failure) },
+      }),
+    ).rejects.toBe(failure)
+  })
+
   it('disposes convenience runtimes, live anchors, and failed partial construction safely', async () => {
     const owned = await createSession({ appearance: { grid: grid() } })
     const ownedRuntime = owned.runtime

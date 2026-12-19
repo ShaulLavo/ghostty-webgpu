@@ -27,7 +27,7 @@ import {
 import type { MouseEncoderState, NormalizedKeyEvent, NormalizedMouseEvent } from '../core/input.js'
 import { measurePrintingText, printingText } from '../core/measurement.js'
 import type { GhosttyRenderState } from '../core/render-state.js'
-import { GhosttyRuntime } from '../core/runtime.js'
+import type { GhosttyRuntime } from '../core/runtime.js'
 import {
   GhosttySelectionGesture,
   type SelectionCoordinates,
@@ -88,6 +88,7 @@ import {
   type LinkResolverOptions,
   type ProjectedLogicalLinkLine,
 } from './links.js'
+import { acquireRuntime, type RuntimeLease } from './runtime-lease.js'
 import type {
   TerminalCustomOscSubscription,
   TerminalAppearance,
@@ -121,7 +122,6 @@ import type {
   TerminalSessionEventType,
   TerminalSessionListener,
   TerminalSessionOptions,
-  TerminalSessionRuntime,
   TerminalSessionSubscription,
   TerminalTheme,
 } from './types.js'
@@ -313,11 +313,6 @@ interface EffectState {
   vtWriteActive: boolean
 }
 
-interface RuntimeLease {
-  readonly owned: boolean
-  readonly runtime: GhosttyRuntime
-}
-
 interface NativeResources {
   readonly key: GhosttyKeyEncoder
   readonly mouse: GhosttyMouseEncoder
@@ -444,19 +439,6 @@ function disposeEmitters(emitters: SessionEmitters): void {
   emitters.selection.dispose()
   emitters.title.dispose()
   emitters.error.dispose()
-}
-
-async function acquireRuntime(source?: TerminalSessionRuntime): Promise<RuntimeLease> {
-  if (source?.kind === 'borrowed') {
-    source.runtime.ensureActive()
-    return { owned: false, runtime: source.runtime }
-  }
-  if (!source || source.kind === 'owned') {
-    return { owned: true, runtime: await GhosttyRuntime.create(source?.options) }
-  }
-  throw new TypeError(
-    `Unknown terminal runtime source: ${String((source as { kind?: unknown }).kind)}`,
-  )
 }
 
 function ignoreDisposal(dispose: (() => void) | undefined): void {

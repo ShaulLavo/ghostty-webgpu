@@ -1,5 +1,5 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { Terminal } from '../../../dist/index.js'
+import { GhosttyRuntime, Terminal } from '../../../dist/index.js'
 import { rendererPlatforms } from '../../render/tests/platforms.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
 import { requestUrl } from '../../tests/request-url.js'
@@ -101,4 +101,25 @@ it('downloads the selected renderer while the core wasm is still held', async ()
   await terminal.open(element)
   terminal.write('prefetched renderer')
   await expect.poll(() => terminal.visibleLines()[0]?.includes('prefetched renderer')).toBe(true)
+})
+
+it('downloads the renderer while a borrowed runtime is still loading', async () => {
+  stubRendererNavigator(linux.navigator)
+  const { scenario, release } = await heldScenario()
+  const fetches = vi.spyOn(globalThis, 'fetch')
+  onTestFinished(() => fetches.mockRestore())
+  const loading = GhosttyRuntime.create(runtime(scenario).options)
+  const created = Terminal.create({
+    // The tests above already loaded the renderer modules, but not its compositor from this URL.
+    compositorAsset: new URL('../../../canvas-compose.wasm?borrowed', import.meta.url).href,
+    runtime: { kind: 'borrowed', runtime: loading },
+  })
+  const requests = fetches.mock.calls.map(([input]) => requestUrl(input).split('/').at(-1))
+  expect(requests).toEqual(['ghostty-vt.wasm', 'bridge.wasm', 'canvas-compose.wasm?borrowed'])
+  expect(await events(scenario)).not.toContain('sent:ghostty-vt.wasm')
+  await release()
+  const shared = await loading
+  onTestFinished(() => shared.dispose())
+  await (await created).dispose()
+  expect(() => shared.ensureActive()).not.toThrow()
 })
