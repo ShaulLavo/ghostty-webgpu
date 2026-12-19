@@ -2,7 +2,11 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { Terminal } from '../../../dist/index.js'
 import { CanvasTerminalRenderer } from '../../../dist/render/canvas/renderer.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
-import { WebGpuTerminalRenderer } from '../../../dist/render/webgpu/renderer.js'
+import {
+  WebGpuTerminalRenderer,
+  WebGpuUnavailableError,
+} from '../../../dist/render/webgpu/renderer.js'
+import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
 
 const cleanups: (() => void)[] = []
 const hideCursor = '\x1b[?25l'
@@ -45,6 +49,10 @@ async function open(
   if (!canvas) throw new Error('Expected an open terminal canvas')
   expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
   return { host, terminal, canvas }
+}
+
+function pixels(canvas: HTMLCanvasElement): number {
+  return canvas.width * canvas.height
 }
 
 function image(canvas: HTMLCanvasElement): ImageData {
@@ -139,10 +147,12 @@ it.for(['webgl2', 'webgpu'] as const)(
     await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
     const before = image(canvas)
     expect(before.data.some((channel) => channel > 0)).toBe(true)
+    let retiredPixels: number | undefined
     let firstGpuFrame: ImageData | undefined
     terminal.on('frame', () => {
       const candidate = terminal.canvas
       if (candidate && terminal.diagnostics.rendererBackend === backend) {
+        retiredPixels ??= pixels(canvas)
         firstGpuFrame ??= image(candidate)
       }
     })
@@ -162,6 +172,7 @@ it.for(['webgl2', 'webgpu'] as const)(
     expect(firstGpuFrame).toBeDefined()
     if (!firstGpuFrame) throw new Error('Expected the first GPU frame')
     expect(canvas.isConnected).toBe(false)
+    expect(retiredPixels).toBe(0)
     expect(terminal.canvas?.style.padding).toBe(canvas.style.padding)
     expect(terminal.getSelection()).toBe('hel')
     expect(document.activeElement).toBe(terminal.textarea)
@@ -193,10 +204,12 @@ it('preserves scrollback and resize during warm-up and waits for synchronized ou
   await staged.value
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   expect(terminal.canvas).toBe(canvas)
+  expect(canvas.width).toBe(resizedWidth)
   expect(terminal.visibleLines()).toEqual(view)
 
   terminal.write(releaseOutput)
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(pixels(canvas)).toBe(0)
   expect(terminal.canvas?.width).toBe(resizedWidth)
   expect(terminal.visibleLines()).toEqual(view)
   terminal.scrollToBottom()
@@ -215,26 +228,72 @@ it('keeps Canvas live when the GPU fails to start', async () => {
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('still painting')
   expect(terminal.canvas).toBe(canvas)
   expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  expect(pixels(canvas)).toBeGreaterThan(0)
+})
+
+it.for(['paint', 'adoption'] as const)('keeps Canvas 2D live on failed GPU %s', async (failure) => {
+  const gpu = holdWebGl()
+  const { terminal, canvas } = await open('webgl2')
+  terminal.write(hideCursor + 'keep me')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('keep me')
+  const before = image(canvas)
+  const attempt =
+    failure === 'paint'
+      ? vi.spyOn(WebGlTerminalRenderer.prototype, 'paintPending').mockReturnValue(false)
+      : vi.spyOn(canvas, 'replaceWith').mockImplementationOnce(() => {
+          throw new Error('Cannot adopt the replacement canvas')
+        })
+  gpu.release()
+  await expect.poll(() => attempt.mock.calls.length).toBe(1)
+  expect(terminal.canvas).toBe(canvas)
+  expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  expect(image(canvas).data).toEqual(before.data)
+  terminal.write(' live')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('keep me live')
+})
+
+it('retires the startup canvas if the terminal closes during the first GPU paint', async () => {
+  const gpu = holdWebGl()
+  const { terminal, host, canvas } = await open('webgl2')
+  let beforeClose: number | undefined
+  vi.spyOn(WebGlTerminalRenderer.prototype, 'paintPending').mockImplementationOnce(() => {
+    beforeClose = pixels(canvas)
+    terminal.dispose()
+    return false
+  })
+  gpu.release()
+  await expect.poll(() => beforeClose).toBeGreaterThan(0)
+  expect(pixels(canvas)).toBe(0)
+  expect(host.querySelector('canvas')).toBeNull()
+  expect(terminal.hasPendingFrame).toBe(false)
 })
 
 it('disposes a GPU renderer returned after the terminal closes', async () => {
   const gpu = holdWebGl()
-  const { terminal, host } = await open('webgl2')
+  const { terminal, host, canvas } = await open('webgl2')
   terminal.write('before closing')
   await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
   const dispose = vi.spyOn(WebGlTerminalRenderer.prototype, 'dispose')
   terminal.dispose()
+  expect(pixels(canvas)).toBe(0)
   gpu.release()
   await expect.poll(() => dispose.mock.calls.length).toBe(1)
   expect(terminal.hasPendingFrame).toBe(false)
   expect(host.querySelector('canvas')).toBeNull()
 })
 
-it('keeps painting after the WebGL2 canvas is lost', async () => {
-  const { terminal } = await open('webgl2')
+it('retires only the startup canvas across WebGPU, WebGL2 and Canvas 2D fallback', async () => {
+  stubRendererNavigator({ platform: 'MacIntel', userAgent: '' })
+  cleanups.push(restoreRendererNavigator)
+  const unavailable = vi
+    .spyOn(WebGpuTerminalRenderer, 'create')
+    .mockRejectedValue(new WebGpuUnavailableError('adapter', 'No supported adapter'))
+  const { terminal, canvas: startup } = await open('auto')
   terminal.write('before loss')
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
   const canvas = terminal.canvas
+  expect(unavailable).toHaveBeenCalledOnce()
+  expect(pixels(startup)).toBe(0)
   const loss = canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')
   if (!loss) throw new Error('Expected WEBGL_lose_context')
   loss.loseContext()
@@ -242,6 +301,9 @@ it('keeps painting after the WebGL2 canvas is lost', async () => {
   terminal.write(' after loss')
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('before loss after loss')
   expect(terminal.canvas).not.toBe(canvas)
+  expect(terminal.canvas).not.toBe(startup)
+  expect(terminal.canvas?.width).toBeGreaterThan(0)
+  expect(terminal.canvas?.height).toBeGreaterThan(0)
 })
 
 it('restores the WebGPU device after the handoff', async (context) => {
@@ -256,15 +318,21 @@ it('restores the WebGPU device after the handoff', async (context) => {
     started.resolve(renderer)
     return renderer
   })
-  const { terminal } = await open('webgpu')
+  const { terminal, canvas: startup } = await open('webgpu')
   terminal.write('before loss')
-  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgpu')
   const renderer = await started.promise
-  const canvas = terminal.canvas
   const device: unknown = Reflect.get(renderer, 'device')
   if (!(device instanceof GPUDevice)) throw new Error('Expected a WebGPU device')
-  device.destroy()
+  let canvas: HTMLCanvasElement | undefined
+  terminal.onFrame(() => {
+    if (canvas || terminal.canvas === startup) return
+    canvas = terminal.canvas
+    device.destroy()
+  })
   await expect.poll(() => renderer.metrics.deviceRestores).toBe(1)
+  expect(pixels(startup)).toBe(0)
+  await expect.poll(() => renderer.metrics.submittedFrames).toBeGreaterThan(1)
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before loss')
   terminal.write(' after loss')
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('before loss after loss')
   expect(terminal.canvas).toBe(canvas)
