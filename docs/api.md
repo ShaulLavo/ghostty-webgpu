@@ -26,6 +26,13 @@ return promises, but the worker's native session applies the same origin labels.
 `sendInput()` sends text or bytes, and `paste()` applies the current bracketed paste mode. The
 main and worker entries apply queued output before encoding programmatic input.
 
+In Kitty keyboard mode, keep `code` at the physical position and set `text` to the character
+typed. For example, Dvorak Ctrl+C has `code: 'KeyI'` and `text: 'c'`. Ghostty reports C as the
+main key and I as the base layout key when requested. Supply `unshiftedText` when the character
+alone is ambiguous, such as `'é'` for French Shift+2. Browser input uses the keyboard layout map
+when available. If neither the event nor the map identifies the character, the US position is
+the fallback. Legacy encoding ignores `unshiftedText`.
+
 When handling a browser key before the terminal sees it, import these functions from `ghostty-webgpu`:
 
 - `terminalKeyCode(event)` returns the code to pass to `key()`. For example, Colemak Backspace on

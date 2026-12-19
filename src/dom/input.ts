@@ -1,3 +1,5 @@
+import { KeyboardLayout } from './keyboard-layout.js'
+import { isUnicodeScalar } from '../term/key-text.js'
 import { isSupportedTerminalKeyCode } from '../term/key-codes.js'
 import type { TerminalSession } from '../term/session.js'
 import type {
@@ -98,11 +100,6 @@ const modifierDefinitions: readonly ModifierDefinition[] = Object.freeze([
   { left: 'MetaLeft', name: 'super', right: 'MetaRight', state: 'Meta' },
 ])
 
-const c0Maximum = 0x1f
-const deleteCodepoint = 0x7f
-const macosFunctionKeyMinimum = 0xf700
-const macosFunctionKeyMaximum = 0xf8ff
-
 export type InputPlatform = 'mac' | 'linux' | 'windows'
 
 function inputPlatform(): InputPlatform {
@@ -160,22 +157,6 @@ function activeModifiers(
   return result
 }
 
-/** The single code point `value` holds, or -1; allocation-free because it runs per keydown. */
-function singleCodepoint(value: string): number {
-  if (value.length === 1) return value.charCodeAt(0)
-  if (value.length !== 2) return -1
-  const codepoint = value.codePointAt(0)!
-  return codepoint > 0xffff ? codepoint : -1
-}
-
-function isUnicodeScalar(value: string): boolean {
-  const codepoint = singleCodepoint(value)
-  if (codepoint < 0) return false
-  if (codepoint >= 0xd800 && codepoint <= 0xdfff) return false
-  if (codepoint <= c0Maximum || codepoint === deleteCodepoint) return false
-  return codepoint < macosFunctionKeyMinimum || codepoint > macosFunctionKeyMaximum
-}
-
 function browserKeyText(event: KeyboardEvent, composing: boolean): string {
   if (composing || !isUnicodeScalar(event.key)) return ''
   return event.key
@@ -205,6 +186,8 @@ function normalizedKeyInput(
   locallyComposing: boolean,
   platform: InputPlatform,
   macOptionIsMeta: boolean,
+  layout: KeyboardLayout,
+  held?: string,
 ): TerminalKeyInput {
   const isApplePlatform = platform === 'mac'
   const optionActsAsMeta = isApplePlatform && macOptionIsMeta && event.altKey
@@ -215,7 +198,7 @@ function normalizedKeyInput(
     platform === 'windows' && text.length > 0 && event.getModifierState('AltGraph')
   const active = activeModifiers(event, pressedCodes)
   const modifiers = altGraphText ? withoutAltGraph(active) : active
-  return {
+  const input: TerminalKeyInput = {
     action: keyAction(event),
     code: terminalKeyCode(event),
     composing,
@@ -224,6 +207,7 @@ function normalizedKeyInput(
     modifiers,
     text,
   }
+  return { ...input, unshiftedText: held ?? layout.character(event, input) }
 }
 
 function isPasteInput(inputType: string): boolean {
@@ -336,7 +320,11 @@ class BrowserInputController implements DomInputController {
   private disposed = false
   private readonly forwardedMacCommandPresses = new Set<string>()
   private readonly platform: InputPlatform
-  private readonly forwardedKeyPresses = new Map<string, KeyboardEvent>()
+  private readonly layout: KeyboardLayout
+  private readonly forwardedKeyPresses = new Map<
+    string,
+    { event: KeyboardEvent; unshiftedText?: string }
+  >()
   private readonly pressedModifierCodes = new Set<string>()
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
   private readonly text: TakenText
@@ -348,6 +336,7 @@ class BrowserInputController implements DomInputController {
       () => this.softKeyboard,
     )
     this.platform = options.platform ?? inputPlatform()
+    this.layout = new KeyboardLayout(options.textarea, this.abortController.signal)
     try {
       this.installListeners()
     } catch (cause) {
@@ -840,7 +829,7 @@ class BrowserInputController implements DomInputController {
 
   private isControlKeyForwarded(code: SoftControlKeyCode): boolean {
     // `terminalKeyCode` encodes these keys by `key`, so a press with this name has sent it.
-    for (const press of this.forwardedKeyPresses.values()) if (press.key === code) return true
+    for (const press of this.forwardedKeyPresses.values()) if (press.event.key === code) return true
     return false
   }
 
@@ -915,12 +904,16 @@ class BrowserInputController implements DomInputController {
         this.composing,
         this.platform,
         this.options.hooks?.macOptionIsMeta?.() === true,
+        this.layout,
+        event.repeat || event.type === 'keyup'
+          ? this.forwardedKeyPresses.get(event.code)?.unshiftedText
+          : undefined,
       )
       if (event.type === 'keydown' && !event.repeat) {
         if (input.composing) this.composingKeyPresses.add(event.code)
         if (!input.composing) {
           this.composingKeyPresses.delete(event.code)
-          this.forwardedKeyPresses.set(event.code, event)
+          this.forwardedKeyPresses.set(event.code, { event, unshiftedText: input.unshiftedText })
         }
       }
       const encoding = this.options.encoding
@@ -935,7 +928,7 @@ class BrowserInputController implements DomInputController {
           .then((bytes) => {
             if (this.disposed || generation !== this.encodingGeneration) return
             this.notifyKey(event, bytes)
-            if (bytes.length === 0 && this.forwardedKeyPresses.get(event.code) === event)
+            if (bytes.length === 0 && this.forwardedKeyPresses.get(event.code)?.event === event)
               this.forwardedKeyPresses.delete(event.code)
           })
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
@@ -944,7 +937,7 @@ class BrowserInputController implements DomInputController {
       const bytes = this.options.session!.key(input, {
         onEncoded: (data) => this.notifyKey(event, data),
       })
-      this.updateForwardedKeyPresses(event, bytes)
+      if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
       if (bytes.length === 0) return
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
@@ -969,14 +962,6 @@ class BrowserInputController implements DomInputController {
     if (event.type !== 'keydown') return false
     if (this.options.hooks?.screenReaderMode?.() !== true) return false
     return !event.altKey && !event.ctrlKey
-  }
-
-  private updateForwardedKeyPresses(event: KeyboardEvent, bytes: TerminalInputResult): void {
-    if (event.type === 'keyup') {
-      this.forwardedKeyPresses.delete(event.code)
-      return
-    }
-    if (!event.repeat && bytes.length > 0) this.forwardedKeyPresses.set(event.code, event)
   }
 
   private notifyKey(event: KeyboardEvent, bytes: TerminalInputResult): void {
