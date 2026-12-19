@@ -72,3 +72,23 @@ it('keeps legacy Ctrl and Alt encoding and falls back for absent text', async ()
   expect(await encode('', { ...key, modifiers: { alt: 'unknown' } })).toBe('\x1bc')
   expect(await encode('\x1b[>5u', { ...key, text: '', modifiers: ctrl })).toBe('\x1b[105;5u')
 })
+
+it.each([
+  ['AZERTY', 'KeyQ', 'A', '\x01', 97, '::113'],
+  ['Dvorak', 'KeyI', 'C', '\x03', 99, '::105'],
+  ['US', 'KeyA', 'A', '\x01', 97, ''],
+  ['US', 'KeyC', 'C', '\x03', 99, ''],
+] as const)(
+  'keeps the %s Ctrl shortcut on %s with Caps Lock and Shift',
+  async (_, code, text, control, point, alternate) => {
+    const key = { ...press, code, text }
+    const caps = { ...key, modifiers: { ...ctrl, capsLock: true } }
+    const shifted = { ...key, modifiers: { ...ctrl, ...shift } }
+    const both = { ...caps, text: text.toLowerCase(), modifiers: { ...caps.modifiers, ...shift } }
+    expect(await encode('', caps)).toBe(control)
+    expect(await encode('', shifted)).toBe(`\x1b[${point};6u`)
+    expect(await encode('', both)).toBe(control)
+    expect(await encode('\x1b[>5u', caps)).toBe(`\x1b[${point}${alternate};69u`)
+    expect(await encode('\x1b[>5u', both)).toBe(`\x1b[${point}${alternate};70u`)
+  },
+)
