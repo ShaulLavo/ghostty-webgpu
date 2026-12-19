@@ -82,6 +82,16 @@ fn reuseBlock(ptr: u32, bytes: u32) u32 {
     return ptr + block_bytes;
 }
 
+/// WebKit can copy the whole memory each time it grows, so a step is at least an eighth of it.
+fn growTo(end: u64) bool {
+    const available = memoryBytes();
+    if (end <= available) return true;
+    const needed = (end - available + 65535) / 65536;
+    const step = @min(available / 65536 / 8, (max_memory - available) / 65536);
+    if (step > needed and @wasmMemoryGrow(0, step) != -1) return true;
+    return @wasmMemoryGrow(0, @intCast(needed)) != -1;
+}
+
 fn appendBlock(bytes: u32) u32 {
     if (heap_start == 0) {
         heap_start = (@as(u32, @intCast(@intFromPtr(&__heap_base))) + 15) & ~@as(u32, 15);
@@ -89,8 +99,7 @@ fn appendBlock(bytes: u32) u32 {
     }
     const next = @as(u64, heap_end) + block_bytes + bytes;
     if (next > max_memory) return 0;
-    const available = memoryBytes();
-    if (next > available and @wasmMemoryGrow(0, @intCast((next - available + 65535) / 65536)) == -1) return 0;
+    if (!growTo(next)) return 0;
     blockAt(heap_end).* = .{ .bytes = bytes, .below = top_block, .newer = in_use, .older = in_use };
     top_block = heap_end;
     heap_end = @intCast(next);
