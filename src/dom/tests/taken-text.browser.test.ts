@@ -293,6 +293,24 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['xa RIGHT', test.typed])
   })
 
+  it('keeps the text after a reopened word when Backspace arrives as a plain edit', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    softType(input, 'hello world')
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'help world')
+    const cut = `hello world${'\x7f'.repeat(8)}`
+    expect(output.join('')).toBe(cut)
+
+    textarea.value = 'hel world'
+    textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }))
+    expect(output.join('')).toBe(cut + ' world')
+    endComposition(input, 'hel')
+    softType(input, '!')
+    expect(output.join('')).toBe(cut + ' world!')
+  })
+
   it('comes back when an undo interrupts a composition that changed it', async () => {
     using input = await create()
     input.textarea.focus()
@@ -544,6 +562,57 @@ it.each([
 })
 
 describe('compositions from a real input method', () => {
+  it.skipIf(server.browser !== 'chromium').each(['commit', 'correct', 'undo'])(
+    'keeps the rest of the line after Backspace in a reopened word and a subsequent %s',
+    async (action) => {
+      using input = await inputFixture(runtime, 'linux')
+      const { textarea, output } = input
+      textarea.focus()
+      softType(input, 'hello world')
+      const session = cdp()
+      await session.send('Input.imeSetComposition', {
+        text: 'help',
+        selectionStart: 4,
+        selectionEnd: 4,
+        replacementStart: 0,
+        replacementEnd: 5,
+      })
+      expect(textarea.value).toBe('help world')
+      const edits: string[] = []
+      textarea.addEventListener('input', (event) => {
+        const edit = event as InputEvent
+        if (!edit.isComposing) edits.push(edit.inputType)
+      })
+      const key = { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 }
+      await session.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key })
+      await session.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key })
+
+      expect(edits).toEqual(['deleteContentBackward'])
+      expect(textarea.value).toBe('hel world')
+      const deleted = `hello world${'\x7f'.repeat(8)} world`
+      expect(output.join('')).toBe(deleted)
+
+      if (action === 'commit') {
+        await session.send('Input.insertText', { text: 'hel' })
+        expect(output.join('')).toBe(deleted)
+        return
+      }
+      if (action === 'undo') {
+        document.execCommand('undo')
+        expect(textarea.value).toBe('help world')
+        expect(output.join('')).toBe(deleted + '\x7f'.repeat(6) + 'p world')
+        return
+      }
+      await session.send('Input.imeSetComposition', {
+        text: 'held',
+        selectionStart: 4,
+        selectionEnd: 4,
+      })
+      await session.send('Input.insertText', { text: 'held' })
+      expect(output.join('')).toBe(deleted + '\x7f'.repeat(6) + 'd world')
+    },
+  )
+
   it.skipIf(server.browser !== 'chromium')(
     'sends only what is new beside or over text that is still in the textarea',
     async () => {

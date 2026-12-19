@@ -457,6 +457,14 @@ class BrowserInputController implements DomInputController {
     this.invokeSession(TerminalInputType.composition, value)
   }
 
+  /** A plain edit can leave a suffix that earlier composition updates already deleted. */
+  private sendCompositionEdit(): void {
+    const value = this.text.fresh()
+    this.text.take()
+    this.setCompositionValue('')
+    if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
+  }
+
   private readonly handleInput = (event: Event): void => {
     if (this.disposed) return
     const input = event as InputEvent
@@ -464,10 +472,15 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
-      this.setCompositionValue('')
       this.composition = { phase: CompositionPhase.idle }
-      const deleted = this.text.restoreDeleted()
-      if (deleted.length > 0) this.invokeSession(TerminalInputType.text, deleted)
+      if (this.text.changedTaken) {
+        this.deleteTaken(this.text.cut())
+        this.sendCompositionEdit()
+      } else {
+        this.setCompositionValue('')
+      }
+      this.text.release()
+      return
     }
     if (
       !compositionInput &&
@@ -481,9 +494,12 @@ class BrowserInputController implements DomInputController {
       return
     }
     const removed = this.text.cut()
-    if (input.isComposing) {
+    // Chromium can report Backspace as a plain delete and keep the composition open.
+    const plainDelete = this.composing && !compositionInput && inputType.startsWith('delete')
+    if (input.isComposing || plainDelete) {
       this.deleteTaken(removed)
-      this.setCompositionValue(this.text.fresh())
+      if (plainDelete && this.text.changedTaken) this.sendCompositionEdit()
+      else this.setCompositionValue(this.text.fresh())
       return
     }
     const deleteSent = this.deleteSent

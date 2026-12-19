@@ -32,9 +32,16 @@ function replace(input: Fixture, start: number, end: number, text: string): void
   caretToEnd(input)
 }
 
+const Finish = {
+  end: 'end',
+  lateInput: 'lateInput',
+  backspace: 'backspace',
+} as const
+
 /** Compositions made of events. Firefox sends the last `input` after `compositionend`. */
-function eventKeyboard(input: Fixture, inputAfterEnd: boolean): Keyboard {
+function eventKeyboard(input: Fixture, finish: (typeof Finish)[keyof typeof Finish]): Keyboard {
   const { textarea } = input
+  const inputAfterEnd = finish === Finish.lateInput
   const inputEvent = (data: string, isComposing: boolean) =>
     textarea.dispatchEvent(
       new InputEvent('input', { data, inputType: 'insertCompositionText', isComposing }),
@@ -51,7 +58,13 @@ function eventKeyboard(input: Fixture, inputAfterEnd: boolean): Keyboard {
         textarea.value = before + text + after
         inputEvent(text, true)
       }
+      if (finish === Finish.backspace) {
+        textarea.value = before + last + 'p' + after
+        inputEvent(last + 'p', true)
+      }
       textarea.value = before + last + after
+      if (finish === Finish.backspace)
+        textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }))
       textarea.dispatchEvent(new CompositionEvent('compositionend', { data: last }))
       if (inputAfterEnd) inputEvent(last, false)
       caretToEnd(input)
@@ -86,8 +99,15 @@ function inputMethodKeyboard(input: Fixture): Keyboard {
 }
 
 const keyboards = [
-  { name: 'composition events', create: (input: Fixture) => eventKeyboard(input, false) },
-  { name: 'a late last input event', create: (input: Fixture) => eventKeyboard(input, true) },
+  { name: 'composition events', create: (input: Fixture) => eventKeyboard(input, Finish.end) },
+  {
+    name: 'a late last input event',
+    create: (input: Fixture) => eventKeyboard(input, Finish.lateInput),
+  },
+  {
+    name: 'a plain Backspace before compositionend',
+    create: (input: Fixture) => eventKeyboard(input, Finish.backspace),
+  },
 ]
 if (server.browser === 'chromium')
   keyboards.push({ name: 'a real input method', create: inputMethodKeyboard })
