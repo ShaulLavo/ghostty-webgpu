@@ -23,7 +23,20 @@
  	}
  	onSIGTERM = () => {
  		if (!this.browser) {
-@@ -1310,7 +1315,8 @@
+@@ -1156,6 +1161,12 @@
+ 						});
+ 					} else ;
+ 				});
++				if (this.browserName === "chromium") {
++					// Fetch.enable can reply before the tester receives its new URL loader.
++					// Round-trip to that renderer before acknowledging the mock over WebSocket.
++					const frame = await this.getCommandsContext(sessionId).frame();
++					await frame.evaluate(() => undefined);
++				}
+ 			},
+ 			delete: async (sessionId, id) => {
+ 				const page = this.getPage(sessionId);
+@@ -1310,7 +1321,8 @@
  		};
  	}
  	async close() {

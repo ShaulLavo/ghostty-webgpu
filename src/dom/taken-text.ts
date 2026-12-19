@@ -60,6 +60,13 @@ export class TakenText {
     return value.slice(this.freshStart, value.length - this.takenAfter)
   }
 
+  /** A soft Enter can insert a newline before a suffix the program already has. */
+  insertedLineBreak(): boolean {
+    const { selectionEnd, value } = this.textarea
+    if (value.length !== this.taken.length + 1 || value[selectionEnd - 1] !== '\n') return false
+    return value.slice(0, selectionEnd - 1) + value.slice(selectionEnd) === this.taken
+  }
+
   beginComposition(): void {
     this.takenBefore = this.taken
   }
@@ -90,8 +97,10 @@ export class TakenText {
     return this.fresh(value)
   }
 
-  take(): void {
+  take(sent?: string): void {
     this.taken = this.textarea.value
+    // Even after a tap, a field sent in full now stands at the program's cursor.
+    if (sent === this.taken) this.stale = false
     this.settleSoon()
   }
 
