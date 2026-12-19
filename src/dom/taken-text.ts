@@ -79,6 +79,11 @@ export class TakenText {
     return !this.stale && this.taken !== this.takenBefore
   }
 
+  /** A delete within new text is still preedit until the keyboard commits it. */
+  get onlyPreedit(): boolean {
+    return !this.stale && this.taken === this.takenBefore
+  }
+
   take(): void {
     this.taken = this.textarea.value
     this.settleSoon()

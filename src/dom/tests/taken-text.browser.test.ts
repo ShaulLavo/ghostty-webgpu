@@ -62,6 +62,12 @@ function compose(input: Fixture, kept: string, data: string): void {
   )
 }
 
+function plainBackspace(textarea: HTMLTextAreaElement, value: string, caret: number): void {
+  textarea.value = value
+  textarea.setSelectionRange(caret, caret)
+  textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }))
+}
+
 function endComposition(input: Fixture, data: string): void {
   input.textarea.dispatchEvent(new CompositionEvent('compositionend', { data }))
 }
@@ -293,22 +299,44 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['xa RIGHT', test.typed])
   })
 
-  it('keeps the text after a reopened word when Backspace arrives as a plain edit', async () => {
+  it.each([
+    { released: false, suffix: ' world' },
+    { released: true, suffix: '' },
+  ])(
+    'sends the suffix once on plain Backspace unless released ($released)',
+    async ({ released, suffix }) => {
+      using input = await create()
+      const { textarea, output } = input
+      textarea.focus()
+      softType(input, 'hello world')
+      textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+      compose(input, '', 'help world')
+      const cut = `hello world${'\x7f'.repeat(8)}`
+      expect(output.join('')).toBe(cut)
+      if (released) input.controller.releaseText()
+
+      plainBackspace(textarea, 'hel world', 3)
+      expect(output.join('')).toBe(cut + suffix)
+      endComposition(input, 'hel')
+      expect(output.join('')).toBe(cut + suffix)
+      if (released) await emptied(textarea)
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+      softType(input, '!')
+      expect(output.join('')).toBe(cut + suffix + '!')
+    },
+  )
+
+  it('keeps a plain delete in new preedit local until commit', async () => {
     using input = await create()
     const { textarea, output } = input
     textarea.focus()
-    softType(input, 'hello world')
     textarea.dispatchEvent(new CompositionEvent('compositionstart'))
-    compose(input, '', 'help world')
-    const cut = `hello world${'\x7f'.repeat(8)}`
-    expect(output.join('')).toBe(cut)
-
-    textarea.value = 'hel world'
-    textarea.dispatchEvent(new InputEvent('input', { inputType: 'deleteContentBackward' }))
-    expect(output.join('')).toBe(cut + ' world')
-    endComposition(input, 'hel')
-    softType(input, '!')
-    expect(output.join('')).toBe(cut + ' world!')
+    compose(input, '', 'nih')
+    plainBackspace(textarea, 'ni', 2)
+    expect(output).toEqual([])
+    compose(input, '', '你')
+    endComposition(input, '你')
+    expect(output).toEqual(['你'])
   })
 
   it('comes back when an undo interrupts a composition that changed it', async () => {

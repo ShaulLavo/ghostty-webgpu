@@ -459,7 +459,7 @@ class BrowserInputController implements DomInputController {
 
   /** A plain edit can leave a suffix that earlier composition updates already deleted. */
   private sendCompositionEdit(): void {
-    const value = this.text.fresh()
+    const value = this.text.changedTaken ? this.text.fresh() : ''
     this.text.take()
     this.setCompositionValue('')
     if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
@@ -473,12 +473,8 @@ class BrowserInputController implements DomInputController {
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
       this.composition = { phase: CompositionPhase.idle }
-      if (this.text.changedTaken) {
-        this.deleteTaken(this.text.cut())
-        this.sendCompositionEdit()
-      } else {
-        this.setCompositionValue('')
-      }
+      if (this.text.changedTaken) this.deleteTaken(this.text.cut())
+      this.sendCompositionEdit()
       this.text.release()
       return
     }
@@ -498,7 +494,7 @@ class BrowserInputController implements DomInputController {
     const plainDelete = this.composing && !compositionInput && inputType.startsWith('delete')
     if (input.isComposing || plainDelete) {
       this.deleteTaken(removed)
-      if (plainDelete && this.text.changedTaken) this.sendCompositionEdit()
+      if (plainDelete && !this.text.onlyPreedit) this.sendCompositionEdit()
       else this.setCompositionValue(this.text.fresh())
       return
     }
