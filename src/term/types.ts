@@ -183,6 +183,8 @@ export interface TerminalModifiers {
 
 export interface TerminalKeyInput {
   readonly action: TerminalKeyAction
+  /** One unmodified layout character when text alone is ambiguous, e.g. '&' for French Shift+1. */
+  readonly unshiftedText?: string
   /** W3C physical-key `code`; unsupported values map to `Unidentified`. */
   readonly code: string
   readonly composing: boolean

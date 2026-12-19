@@ -67,6 +67,7 @@ import {
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
+import { unshiftedCodepoint } from './key-text.js'
 import { physicalKeyFromInput } from './key-codes.js'
 import {
   captureNativeLinkSnapshot,
@@ -131,57 +132,6 @@ const encoder = new TextEncoder()
 // One native write retains at most 2 MiB of custom OSC payloads before publication.
 const customOscObservationLimit = 1024
 const pendingClearLimitBytes = 64 * 1024
-
-const unshiftedCodepointByCode: Readonly<Record<string, number>> = Object.freeze({
-  Backquote: 0x60,
-  Backslash: 0x5c,
-  BracketLeft: 0x5b,
-  BracketRight: 0x5d,
-  Comma: 0x2c,
-  Digit0: 0x30,
-  Digit1: 0x31,
-  Digit2: 0x32,
-  Digit3: 0x33,
-  Digit4: 0x34,
-  Digit5: 0x35,
-  Digit6: 0x36,
-  Digit7: 0x37,
-  Digit8: 0x38,
-  Digit9: 0x39,
-  Equal: 0x3d,
-  KeyA: 0x61,
-  KeyB: 0x62,
-  KeyC: 0x63,
-  KeyD: 0x64,
-  KeyE: 0x65,
-  KeyF: 0x66,
-  KeyG: 0x67,
-  KeyH: 0x68,
-  KeyI: 0x69,
-  KeyJ: 0x6a,
-  KeyK: 0x6b,
-  KeyL: 0x6c,
-  KeyM: 0x6d,
-  KeyN: 0x6e,
-  KeyO: 0x6f,
-  KeyP: 0x70,
-  KeyQ: 0x71,
-  KeyR: 0x72,
-  KeyS: 0x73,
-  KeyT: 0x74,
-  KeyU: 0x75,
-  KeyV: 0x76,
-  KeyW: 0x77,
-  KeyX: 0x78,
-  KeyY: 0x79,
-  KeyZ: 0x7a,
-  Minus: 0x2d,
-  Period: 0x2e,
-  Quote: 0x27,
-  Semicolon: 0x3b,
-  Slash: 0x2f,
-  Space: 0x20,
-})
 
 const mouseButtonByName = Object.freeze({
   eight: MouseButton.Eight,
@@ -249,11 +199,10 @@ function nativeModifiers(modifiers: TerminalModifiers | undefined): number {
   )
 }
 
-function unshiftedCodepoint(code: string): number {
-  return unshiftedCodepointByCode[code] ?? 0
-}
-
-export function normalizeTerminalKeyInput(input: TerminalKeyInput): NormalizedKeyEvent {
+export function normalizeTerminalKeyInput(
+  input: TerminalKeyInput,
+  kitty = false,
+): NormalizedKeyEvent {
   if (typeof input.composing !== 'boolean') throw new TypeError('key.composing must be a boolean')
   if (typeof input.text !== 'string') throw new TypeError('key.text must be a string')
   return {
@@ -264,7 +213,7 @@ export function normalizeTerminalKeyInput(input: TerminalKeyInput): NormalizedKe
     macos: input.macos === true,
     modifiers: nativeModifiers(input.modifiers),
     text: input.text,
-    unshiftedCodepoint: unshiftedCodepoint(input.code),
+    unshiftedCodepoint: unshiftedCodepoint(input, kitty),
   }
 }
 
@@ -964,7 +913,7 @@ export class TerminalSession<TEvent = unknown> {
 
   key(input: TerminalKeyInput, options: TerminalSessionKeyOptions = {}): TerminalInputResult {
     return this.runOperation(() => {
-      const event = normalizeTerminalKeyInput(input)
+      const event = normalizeTerminalKeyInput(input, this.terminal.kittyKeyboardFlags !== 0)
       const bytes = this.keyEncoder.encode(event)
       if (bytes.length > 0) options.onEncoded?.(Uint8Array.from(bytes))
       return this.publishUserInput(bytes, true)
