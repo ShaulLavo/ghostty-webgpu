@@ -62,6 +62,7 @@ export interface DomInputController {
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
   interrupt(): void
+  resume(): void
   resetTransientState(): void
 }
 
@@ -69,7 +70,7 @@ export interface DomInputLifecycleControllerOptions {
   readonly onDocumentVisible?: (visible: boolean) => void
   readonly onError: (cause: unknown, operation: string) => void
   readonly onFocused?: (focused: boolean) => void
-  readonly onResetTransientState?: () => void
+  readonly input?: Pick<DomInputController, 'interrupt' | 'resume'>
   readonly session: LifecycleSession
   readonly signal: AbortSignal
   readonly textarea: HTMLTextAreaElement
@@ -392,7 +393,6 @@ class BrowserInputController implements DomInputController {
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
     this.pendingDelete = PendingDelete.none
-    if (this.ignoreInterruptedEdit(input)) return
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
       return
@@ -419,7 +419,7 @@ class BrowserInputController implements DomInputController {
   }
 
   private readonly handleCompositionStart = (): void => {
-    if (this.disposed) return
+    if (this.disposed || this.composition.phase === CompositionPhase.interrupted) return
     this.commitAwaited()
     this.pendingDelete = PendingDelete.none
     this.keyEchoes = false
@@ -495,7 +495,11 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     const pendingDelete = this.pendingDelete
     this.pendingDelete = PendingDelete.none
-    if (this.ignoreInterruptedEdit(input)) {
+    // A trailing edit can repopulate the old field after the browser moved focus.
+    if (
+      this.composition.phase === CompositionPhase.interrupted &&
+      (compositionInput || inputType === 'insertText')
+    ) {
       this.text.empty()
       return
     }
@@ -1049,28 +1053,19 @@ class BrowserInputController implements DomInputController {
     this.text.release()
   }
 
-  /** Losing the input route settles finalized text. Explicit reset and disposal discard it. */
+  /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
-    const composition = this.composition
-    if (composition.phase !== CompositionPhase.idle)
+    const outgoing = this.composition
+    this.resetTransientState()
+    if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
-    if (composition.phase === CompositionPhase.awaiting)
-      this.invokeSession(TerminalInputType.composition, composition.value)
-    if (!this.disposed) this.resetTransientState()
+    if (outgoing.phase === CompositionPhase.awaiting)
+      this.invokeSession(TerminalInputType.composition, outgoing.value)
   }
 
-  private ignoreInterruptedEdit(input: InputEvent): boolean {
-    if (this.composition.phase !== CompositionPhase.interrupted) return false
-    const field = this.options.textarea
-    // A trailing edit can restore the cleared field after blur. A new focus owns new text.
-    if (input.isComposing || input.inputType?.includes('Composition')) return true
-    if (
-      input.inputType === 'insertText' &&
-      (field.ownerDocument.visibilityState === 'hidden' || !field.matches(':focus'))
-    )
-      return true
-    this.composition = { phase: CompositionPhase.idle }
-    return false
+  resume(): void {
+    if (this.composition.phase === CompositionPhase.interrupted)
+      this.composition = { phase: CompositionPhase.idle }
   }
 
   resetTransientState(): void {
@@ -1081,9 +1076,8 @@ class BrowserInputController implements DomInputController {
     if (
       this.composition.phase !== CompositionPhase.idle &&
       this.composition.phase !== CompositionPhase.interrupted
-    ) {
+    )
       this.composition = { phase: CompositionPhase.cancelled }
-    }
     this.setCompositionValue('')
     this.composingKeyPresses.clear()
     this.deferredMacCommandPresses.clear()
@@ -1144,7 +1138,7 @@ class BrowserInputLifecycleController implements DomInputLifecycleController {
 
   private readonly handleBlur = (): void => {
     if (this.disposed) return
-    this.handleFocusLoss()
+    this.setFocused(false)
   }
 
   private readonly handleWindowFocus = (): void => {
@@ -1154,31 +1148,33 @@ class BrowserInputLifecycleController implements DomInputLifecycleController {
 
   private readonly handleWindowBlur = (): void => {
     if (this.disposed || !this.textareaOwnsFocus()) return
-    this.handleFocusLoss()
+    this.setFocused(false)
+  }
+
+  private get visible(): boolean {
+    return this.options.textarea.ownerDocument.visibilityState !== 'hidden'
   }
 
   private readonly handleVisibilityChange = (): void => {
     if (this.disposed) return
-    const visible = this.options.textarea.ownerDocument.visibilityState !== 'hidden'
-    if (!visible) this.options.onResetTransientState?.()
-    if (!this.disposed) this.options.onDocumentVisible?.(visible)
+    if (!this.visible) this.options.input?.interrupt()
+    else if (this.focused) this.options.input?.resume()
+    if (!this.disposed) this.options.onDocumentVisible?.(this.visible)
   }
 
   private setFocused(focused: boolean): void {
     if (focused === this.focused) return
+    // A composition claim can focus the field again before we report focus loss.
+    this.focused = focused
+    if (!focused) this.options.input?.interrupt()
+    else if (this.visible) this.options.input?.resume()
+    if (this.disposed || this.focused !== focused) return
     try {
       this.options.session.setFocused(focused)
-      this.focused = focused
-      this.options.onFocused?.(focused)
+      if (!this.disposed && this.focused === focused) this.options.onFocused?.(focused)
     } catch (cause) {
       this.options.onError(cause, 'focus')
     }
-  }
-
-  private handleFocusLoss(): void {
-    if (!this.focused) return
-    this.options.onResetTransientState?.()
-    if (!this.disposed) this.setFocused(false)
   }
 
   private textareaOwnsFocus(): boolean {

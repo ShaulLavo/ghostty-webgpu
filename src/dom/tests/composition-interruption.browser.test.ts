@@ -190,3 +190,54 @@ it('does not let a trailing input reenter the pending claim during blur', async 
   edit(field, final)
   expect(output).toEqual([final])
 })
+
+it.each([
+  { windowBlur: true, decision: InputDecision.pass },
+  { windowBlur: true, decision: InputDecision.claim },
+  { windowBlur: false, decision: InputDecision.pass },
+  { windowBlur: false, decision: InputDecision.claim },
+])(
+  'keeps the old input route retired with windowBlur=$windowBlur and $decision',
+  async ({ windowBlur, decision }) => {
+    const { terminal, field, offers, output } = await open(decision)
+    compose(field)
+    finish(field)
+    if (windowBlur) window.dispatchEvent(new Event('blur'))
+    else terminal.blur()
+    const undo = new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true })
+    undo.preventDefault()
+    field.dispatchEvent(undo)
+    edit(field, final)
+    const first = decision === InputDecision.pass ? [final] : []
+    expect(offers).toEqual([final])
+    expect(output).toEqual(first)
+    if (windowBlur) window.dispatchEvent(new Event('focus'))
+    else terminal.focus()
+    edit(field, final)
+    expect(output).toEqual(first.concat(final))
+  },
+)
+
+it('keeps a new composition started by a claimant that regains focus', async () => {
+  let first = true
+  const { field, offers, output, errors } = await open(InputDecision.claim, (current) => {
+    if (!first) return
+    first = false
+    window.dispatchEvent(new Event('focus'))
+    compose(current.textarea!)
+    finish(current.textarea!)
+  })
+  compose(field)
+  finish(field)
+  window.dispatchEvent(new Event('blur'))
+  await nextTurn()
+  expect(offers).toEqual([final, final])
+  compose(field)
+  window.dispatchEvent(new Event('blur'))
+  finish(field)
+  await nextTurn()
+  expect(offers).toEqual([final, final])
+  expect(errors).toEqual([])
+  expect(output).toEqual([])
+  window.dispatchEvent(new Event('focus'))
+})

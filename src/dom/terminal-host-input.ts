@@ -153,7 +153,7 @@ export class TerminalHostInput {
       onDocumentVisible: (visible) => this.source.setDocumentVisible(visible),
       onError: (cause, operation) => this.source.onError(cause, `input.${operation}`),
       onFocused: (focused) => this.source.setFocused(focused),
-      onResetTransientState: () => input?.interrupt(),
+      input,
       session: this.source.execution.focus,
       signal: elements.signal,
       textarea: elements.textarea,
