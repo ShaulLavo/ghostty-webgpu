@@ -3,7 +3,8 @@ import type { TerminalKeyInput } from '../term/types.js'
 import { keyLetter } from './option-as-alt.js'
 
 type Layout = Pick<ReadonlyMap<string, string>, 'get'>
-interface Keyboard extends EventTarget {
+interface Keyboard {
+  addEventListener?: EventTarget['addEventListener']
   getLayoutMap(): Promise<Layout>
 }
 
@@ -12,21 +13,22 @@ export class KeyboardLayout {
   private map?: Layout
   private generation = 0
 
-  constructor(navigator: Navigator, signal: AbortSignal) {
+  constructor(textarea: HTMLTextAreaElement, signal: AbortSignal) {
     const keyboard = (navigator as Navigator & { keyboard?: Keyboard }).keyboard
     if (!keyboard?.getLayoutMap) return
     const refresh = () => void this.read(keyboard)
-    keyboard.addEventListener('layoutchange', refresh, { signal })
+    if (keyboard.addEventListener) keyboard.addEventListener('layoutchange', refresh, { signal })
+    else textarea.addEventListener('focus', refresh, { signal })
     refresh()
   }
 
   private async read(keyboard: Keyboard): Promise<void> {
-    this.map = undefined
     const generation = ++this.generation
     try {
       const map = await keyboard.getLayoutMap()
       if (generation === this.generation) this.map = map
     } catch {
+      if (generation === this.generation) this.map = undefined
       // Embedded terminals may be denied keyboard-map access.
     }
   }

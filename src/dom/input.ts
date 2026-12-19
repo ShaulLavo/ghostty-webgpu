@@ -336,7 +336,7 @@ class BrowserInputController implements DomInputController {
       () => this.softKeyboard,
     )
     this.platform = options.platform ?? inputPlatform()
-    this.layout = new KeyboardLayout(navigator, this.abortController.signal)
+    this.layout = new KeyboardLayout(options.textarea, this.abortController.signal)
     try {
       this.installListeners()
     } catch (cause) {

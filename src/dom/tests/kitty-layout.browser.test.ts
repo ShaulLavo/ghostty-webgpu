@@ -21,24 +21,29 @@ it.each([false, true])(
   },
 )
 
-it('uses the unshifted AZERTY symbol for a shifted digit and refreshes on layout change', async () => {
-  const original = Object.getOwnPropertyDescriptor(navigator, 'keyboard')
-  const map = new Map([['Digit2', 'é']])
-  const keyboard = Object.assign(new EventTarget(), { getLayoutMap: async () => new Map(map) })
-  Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard })
-  onTestFinished(() => {
-    if (original) Object.defineProperty(navigator, 'keyboard', original)
-    else Reflect.deleteProperty(navigator, 'keyboard')
-  })
-  using input = await inputFixture(runtime, 'linux')
-  input.session.write('\x1b[>13u')
-  input.key('keydown', { code: 'Digit2', key: '2', shiftKey: true })
-  map.set('Digit2', '2')
-  keyboard.dispatchEvent(new Event('layoutchange'))
-  await Promise.resolve()
-  input.key('keydown', { code: 'Digit2', key: '@', shiftKey: true })
-  expect(input.output).toEqual(['\x1b[233:50;2u', '\x1b[50:64;2u'])
-})
+it.each([true, false])(
+  'refreshes the AZERTY map with layout events available: %s',
+  async (events) => {
+    const original = Object.getOwnPropertyDescriptor(navigator, 'keyboard')
+    const map = new Map([['Digit2', 'é']])
+    const target = new EventTarget()
+    const keyboard = Object.assign(events ? target : {}, { getLayoutMap: async () => new Map(map) })
+    Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard })
+    onTestFinished(() => {
+      if (original) Object.defineProperty(navigator, 'keyboard', original)
+      else Reflect.deleteProperty(navigator, 'keyboard')
+    })
+    using input = await inputFixture(runtime, 'linux')
+    input.session.write('\x1b[>13u')
+    input.key('keydown', { code: 'Digit2', key: '2', shiftKey: true })
+    map.set('Digit2', '2')
+    if (events) target.dispatchEvent(new Event('layoutchange'))
+    else input.textarea.focus()
+    await Promise.resolve()
+    input.key('keydown', { code: 'Digit2', key: '@', shiftKey: true })
+    expect(input.output).toEqual(['\x1b[233:50;2u', '\x1b[50:64;2u'])
+  },
+)
 
 it('uses the shortcut letter when the browser withholds text, and ignores dead keys', async () => {
   using input = await inputFixture(runtime, 'linux')
