@@ -1,5 +1,19 @@
 # ghostty-webgpu
 
+## 0.3.44
+
+### Patch Changes
+
+- Pressing Backspace while a keyboard corrects an earlier word now keeps the rest of the line.
+- Deleting a word during a correction now keeps the text after it even when the browser skips the end of the composition. Backspace after a tap or a toolbar key also keeps the new word when the keyboard commits it.
+- Undoing while a keyboard corrects an earlier word no longer loses the rest of the line. The program gets back what the correction had deleted.
+- Enter now submits the line after Delete or Backspace removes the last character of a correction. A space left behind by the keyboard also survives the next correction.
+- Korean typed on an iPhone's keyboard now joins into syllables. Each letter used to arrive on its own.
+- Hosts can use `terminalKeyCode` and `keyLetter` to recognize remapped keys, keypad navigation and shortcut letters the same way the terminal does.
+- Kitty keyboard reports now use the active layout for shortcuts such as Dvorak Ctrl+C. Programs that request alternate keys also get the US key position when it differs.
+- After Enter at a shell prompt marked with OSC 133, the cursor now stays out of the first column for up to 50 ms while the next prompt arrives. Text and scrolling still appear on the usual frame.
+- Release the startup canvas's pixel buffer once WebGPU or WebGL has drawn the first frame and taken over the display.
+
 ## 0.3.43
 
 ### Patch Changes
