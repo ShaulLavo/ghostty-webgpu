@@ -1268,8 +1268,11 @@ export class TerminalSession<TEvent = unknown> {
 
   /** Returns whether a waiting clear ran and moved content, which forces a scroll event. */
   private writeOutput(data: TerminalInputData): boolean {
+    const cursor = this.promptCursor
+    if (!cursor) return this.applyOutput(data)
+    const lines = cursor.lineFeeds(data)
     const moved = this.applyOutput(data)
-    if (this.promptCursor && !this.promptCursor.observe(this.terminal, data))
+    if (this.promptCursor === cursor && !cursor.observe(this.terminal, lines))
       this.promptCursor = undefined
     return moved
   }

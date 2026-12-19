@@ -21,6 +21,29 @@ function accept() {
   session.key(enter)
 }
 
+it.each(['write', 'writeAndReadGeometry'] as const)(
+  '%s publishes the complete output when a clipboard callback transfers its bytes',
+  (method) => {
+    accept()
+    const input = new TextEncoder().encode('\r\n\x1b]52;c;QUJD\x07ABC')
+    const before = session.revision
+    const renders: number[] = []
+    session.on('renderRequest', ({ revision }) => renders.push(revision))
+    session.setClipboardWritePolicy(() => {
+      structuredClone(input.buffer, { transfer: [input.buffer] })
+      return 'success'
+    })
+
+    session[method](input)
+
+    expect(input.byteLength).toBe(0)
+    expect(session.revision).toBe(before + 1)
+    expect(renders).toEqual([before + 1])
+    expect(session.readLines(1, 2)[0]?.text).toBe('ABC')
+    expect(session[promptCursorHidden]).toBe(false)
+  },
+)
+
 it('accepts split writes without changing the cursor or delaying its position report', () => {
   const replies: string[] = []
   session.on('data', ({ bytes, origin }) => {
