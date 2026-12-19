@@ -61,6 +61,7 @@ export interface DomInputController {
   dispose(): void
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
+  interrupt(): void
   resetTransientState(): void
 }
 
@@ -296,11 +297,12 @@ const CompositionPhase = {
   awaiting: 'awaiting',
   ended: 'ended',
   cancelled: 'cancelled',
+  interrupted: 'interrupted',
 } as const
 
 type CompositionState =
   | { readonly phase: typeof CompositionPhase.idle }
-  | { readonly phase: typeof CompositionPhase.cancelled }
+  | { readonly phase: typeof CompositionPhase.cancelled | typeof CompositionPhase.interrupted }
   | { readonly phase: typeof CompositionPhase.deleted }
   | {
       readonly phase: typeof CompositionPhase.active
@@ -390,6 +392,7 @@ class BrowserInputController implements DomInputController {
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
     this.pendingDelete = PendingDelete.none
+    if (this.ignoreInterruptedEdit(input)) return
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
       return
@@ -438,6 +441,7 @@ class BrowserInputController implements DomInputController {
     this.setCompositionValue('')
     const nothingNew = composed.length > 0 && data.length === 0
     if (committed || nothingNew) {
+      if (committed) this.composition = { phase: CompositionPhase.ended, value: composed }
       this.text.take()
       return
     }
@@ -447,23 +451,29 @@ class BrowserInputController implements DomInputController {
       return
     }
     if (value.length === 0 || value !== data) {
-      this.composition = { phase: CompositionPhase.awaiting, value: data }
+      const pending = { phase: CompositionPhase.awaiting, value: data } as const
+      this.composition = pending
       // Browsers that deliver the final input do so in this task.
-      setTimeout(this.commitAwaited)
+      setTimeout(() => {
+        if (this.composition === pending) this.commitAwaited()
+      })
       return
     }
-    // Browsers may deliver the same final input after compositionend.
-    this.composition = { phase: CompositionPhase.ended, value }
     this.text.take()
-    this.invokeSession(TerminalInputType.composition, value)
+    this.commitComposition(value)
   }
 
   /** Sends a composition whose final input never came, before anything that follows it. */
-  private readonly commitAwaited = (): void => {
+  private commitAwaited(): void {
     if (this.composition.phase !== CompositionPhase.awaiting) return
     const { value } = this.composition
-    this.composition = { phase: CompositionPhase.idle }
     this.text.take()
+    this.commitComposition(value)
+  }
+
+  private commitComposition(value: string): void {
+    // Take ownership before a claim or data callback can reenter the controller.
+    this.composition = { phase: CompositionPhase.ended, value }
     this.invokeSession(TerminalInputType.composition, value)
   }
 
@@ -485,6 +495,10 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     const pendingDelete = this.pendingDelete
     this.pendingDelete = PendingDelete.none
+    if (this.ignoreInterruptedEdit(input)) {
+      this.text.empty()
+      return
+    }
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.editingComposition && !compositionInput && inputType.startsWith('history')) {
       this.undoComposition()
@@ -558,11 +572,8 @@ class BrowserInputController implements DomInputController {
     }
     if (this.composition.phase === CompositionPhase.awaiting) {
       const commit = value === this.composition.value || input.data === this.composition.value
+      if (commit) return this.commitComposition(value)
       this.composition = { phase: CompositionPhase.idle }
-      if (commit) {
-        this.invokeSession(TerminalInputType.composition, value)
-        return
-      }
     }
     if (this.composition.phase === CompositionPhase.active) {
       this.composition = { phase: CompositionPhase.active, value: '', committed: true }
@@ -1038,12 +1049,39 @@ class BrowserInputController implements DomInputController {
     this.text.release()
   }
 
+  /** Losing the input route settles finalized text. Explicit reset and disposal discard it. */
+  interrupt(): void {
+    const composition = this.composition
+    if (composition.phase !== CompositionPhase.idle)
+      this.composition = { phase: CompositionPhase.interrupted }
+    if (composition.phase === CompositionPhase.awaiting)
+      this.invokeSession(TerminalInputType.composition, composition.value)
+    if (!this.disposed) this.resetTransientState()
+  }
+
+  private ignoreInterruptedEdit(input: InputEvent): boolean {
+    if (this.composition.phase !== CompositionPhase.interrupted) return false
+    const field = this.options.textarea
+    // A trailing edit can restore the cleared field after blur. A new focus owns new text.
+    if (input.isComposing || input.inputType?.includes('Composition')) return true
+    if (
+      input.inputType === 'insertText' &&
+      (field.ownerDocument.visibilityState === 'hidden' || !field.matches(':focus'))
+    )
+      return true
+    this.composition = { phase: CompositionPhase.idle }
+    return false
+  }
+
   resetTransientState(): void {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
     this.pendingDelete = PendingDelete.none
     this.keyEchoes = false
-    if (this.composition.phase !== CompositionPhase.idle) {
+    if (
+      this.composition.phase !== CompositionPhase.idle &&
+      this.composition.phase !== CompositionPhase.interrupted
+    ) {
       this.composition = { phase: CompositionPhase.cancelled }
     }
     this.setCompositionValue('')
@@ -1123,7 +1161,7 @@ class BrowserInputLifecycleController implements DomInputLifecycleController {
     if (this.disposed) return
     const visible = this.options.textarea.ownerDocument.visibilityState !== 'hidden'
     if (!visible) this.options.onResetTransientState?.()
-    this.options.onDocumentVisible?.(visible)
+    if (!this.disposed) this.options.onDocumentVisible?.(visible)
   }
 
   private setFocused(focused: boolean): void {
@@ -1140,7 +1178,7 @@ class BrowserInputLifecycleController implements DomInputLifecycleController {
   private handleFocusLoss(): void {
     if (!this.focused) return
     this.options.onResetTransientState?.()
-    this.setFocused(false)
+    if (!this.disposed) this.setFocused(false)
   }
 
   private textareaOwnsFocus(): boolean {
