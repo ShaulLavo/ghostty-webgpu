@@ -218,6 +218,10 @@ function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
 
+function isLineBreakInput(inputType: string): boolean {
+  return inputType === 'insertLineBreak' || inputType === 'insertParagraph'
+}
+
 /** Undo and redo only bring back old text, and the program has no formatting. */
 function isIgnoredEdit(inputType: string): boolean {
   return /^(?:history|format)/.test(inputType)
@@ -243,9 +247,7 @@ const softDeleteKeys: ReadonlyMap<string, SoftControlKey> = new Map([
 // Mobile virtual keyboards often emit Unidentified keydown and deliver delete/enter via inputType.
 function softKeyboardControlKey(inputType: string, value: string): SoftControlKey | undefined {
   if (value.length === 0) return softDeleteKeys.get(inputType)
-  if ((inputType === 'insertLineBreak' || inputType === 'insertParagraph') && value === '\n') {
-    return enterKey
-  }
+  if (isLineBreakInput(inputType) && value === '\n') return enterKey
   return undefined
 }
 
@@ -500,7 +502,12 @@ class BrowserInputController implements DomInputController {
       return
     }
     // Chromium can label the next soft Enter as another composing edit.
-    if (this.composition.phase === CompositionPhase.deleted && this.text.insertedLineBreak()) {
+    if (
+      this.composition.phase === CompositionPhase.deleted &&
+      (isLineBreakInput(inputType) ||
+        (input.isComposing && inputType === 'insertCompositionText')) &&
+      this.text.insertedLineBreak()
+    ) {
       this.composition = { phase: CompositionPhase.idle }
       this.text.take()
       this.encodeSoftControlKey(enterKey)

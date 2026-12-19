@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { cdp, server, userEvent } from 'vitest/browser'
 import { GhosttyRuntime } from '../../core/runtime.js'
+import { TerminalInputType } from '../../extensions/types.js'
 import { editedLine } from './keyboard-edits.js'
 import { inputFixture } from './input-fixture.js'
 
@@ -88,21 +89,26 @@ function compose(text: string, caret = text.length, replace?: readonly [number, 
   })
 }
 
+async function deleteComposition(input: Fixture): Promise<void> {
+  const { textarea, output } = input
+  textarea.focus()
+  softKey(input)
+  document.execCommand('insertText', false, 'abc')
+  const ends: string[] = []
+  textarea.addEventListener('compositionend', (event) => ends.push(event.data))
+  await compose('x', 0, [2, 3])
+  await userEvent.keyboard('{Delete}')
+  expect(ends).toEqual([])
+  expect(output.join('')).toBe('abc\x7f')
+  expect(textarea.value).toBe('ab')
+}
+
 it.skipIf(server.browser !== 'chromium').each(['physical', 'soft'])(
   'sends one Enter from a %s keyboard after Delete empties a composition without compositionend',
   async (keyboard) => {
     using input = await inputFixture(runtime, 'linux')
-    const { textarea, output } = input
-    textarea.focus()
-    softKey(input)
-    document.execCommand('insertText', false, 'abc')
-    const ends: string[] = []
-    textarea.addEventListener('compositionend', (event) => ends.push(event.data))
-    await compose('x', 0, [2, 3])
-    await userEvent.keyboard('{Delete}')
-    expect(ends).toEqual([])
-    expect(output.join('')).toBe('abc\x7f')
-
+    const { output } = input
+    await deleteComposition(input)
     if (keyboard === 'physical') {
       await userEvent.keyboard('x{Enter}')
       expect(output.join('')).toBe('abc\x7fx\r')
@@ -111,6 +117,37 @@ it.skipIf(server.browser !== 'chromium').each(['physical', 'soft'])(
     softKey(input)
     document.execCommand('insertLineBreak')
     expect(output.join('')).toBe('abc\x7f\r')
+  },
+)
+
+it.skipIf(server.browser !== 'chromium').each([
+  { inputType: 'insertFromDrop', claim: true },
+  { inputType: 'insertFromDrop', claim: false },
+  { inputType: 'insertFromPaste', claim: true },
+  { inputType: 'insertFromPaste', claim: false },
+])(
+  'keeps a newline from $inputType as paste after Delete (claimed: $claim)',
+  async ({ inputType, claim }) => {
+    const pastes: unknown[] = []
+    using input = await inputFixture(
+      runtime,
+      'linux',
+      {},
+      {
+        claimText(type, data) {
+          if (type !== TerminalInputType.paste) return false
+          pastes.push(data)
+          return claim
+        },
+      },
+    )
+    input.session.write('\x1b[?2004h')
+    await deleteComposition(input)
+    const { textarea, output } = input
+    textarea.value += '\n'
+    textarea.dispatchEvent(new InputEvent('input', { inputType, data: '\n' }))
+    expect(pastes).toEqual(['\n'])
+    expect(output.join('')).toBe(claim ? 'abc\x7f' : 'abc\x7f\x1b[200~\n\x1b[201~')
   },
 )
 
