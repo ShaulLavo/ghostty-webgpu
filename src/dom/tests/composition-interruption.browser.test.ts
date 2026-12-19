@@ -241,3 +241,23 @@ it('keeps a new composition started by a claimant that regains focus', async () 
   expect(output).toEqual([])
   window.dispatchEvent(new Event('focus'))
 })
+
+it.each([InputDecision.claim, InputDecision.pass])(
+  'keeps a labelled composition tail separate from a fresh edit after refocus (%s)',
+  async (decision) => {
+    const { terminal, field, offers, output } = await open(decision)
+    compose(field)
+    finish(field)
+    terminal.blur()
+    terminal.focus()
+    field.value = final
+    field.dispatchEvent(
+      new InputEvent('input', { inputType: 'insertCompositionText', data: final }),
+    )
+    const accepted = decision === InputDecision.pass ? [final] : []
+    expect(offers).toEqual([final])
+    expect(output).toEqual(accepted)
+    edit(field, final)
+    expect(output).toEqual(accepted.concat(final))
+  },
+)

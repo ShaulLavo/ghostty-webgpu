@@ -1065,7 +1065,7 @@ class BrowserInputController implements DomInputController {
 
   resume(): void {
     if (this.composition.phase === CompositionPhase.interrupted)
-      this.composition = { phase: CompositionPhase.idle }
+      this.composition = { phase: CompositionPhase.cancelled }
   }
 
   resetTransientState(): void {
