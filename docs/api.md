@@ -488,7 +488,7 @@ identities or reader functions. Those rows remain readable after later captures 
 Raw callback objects may also carry private symbol metadata, which is not a public reader or
 lifetime contract. The terminal's private GPU publication channel keeps the no-demand path lazy.
 
-Both terminal entries pause painting when the document is hidden or the terminal root has no
+Both terminal entries normally pause painting when the document is hidden or the terminal root has no
 positive visible area in the viewport. The main and worker entries both default
 `renderWhenOffscreen` to `false`. Set it to `true` to keep painting panes
 with no viewport intersection, including collapsed panes. Document visibility still applies.
@@ -502,6 +502,42 @@ Visibility follows asynchronous browser observer notifications. IntersectionObse
 viewport and ancestor clipping; it does not detect opacity or another element covering a pane.
 A terminal that only touches the viewport boundary, or has zero width or height, has no visible
 area and pauses by default.
+
+### Releasing a covered terminal
+
+Call `releaseSurface()` on an open terminal only when the host can keep its pixels concealed.
+A result of `'released'` means the renderer has retired the backing. Repeated calls are safe.
+WebGPU unconfigures the canvas. Canvas 2D and both GPU backends clear their backing dimensions.
+WebGL keeps its context, which the browser may still evict. DOM and unsupported custom
+renderers return `'live'`. Leave those terminals under ordinary visibility control.
+
+Release stops painting even if the terminal becomes visible. Writes, replies, input, selection,
+scrollback and fitting continue. Displayed reads and the accessibility mirror keep the last
+accepted viewport. Changing focus or switching tabs never releases a backing on its own.
+
+Before uncovering a released terminal, call `prepareSurface()`. On the main thread, release
+returns a `SurfaceRelease` and preparation returns a `SurfacePreparation` immediately when
+possible, or a promise while work remains. Worker calls always return promises. Keep the
+terminal measurable behind its cover until preparation returns `'ready'` for the current request.
+
+- Preparation flushes earlier queued writes and uses the current fit. It waits for a visible
+  document and a positive content area. Even with `autoFit: false`, the width and height
+  left after padding and the scrollbar must be positive. The fixed grid keeps its dimensions.
+  A clipped terminal can paint and publish once, then returns to normal visibility rules.
+  A valid live image can be reused. A new backing always
+  receives a full draw, even when the text hasn't changed.
+- `'ready'` means the renderer submitted the image and the page applied its displayed state.
+  It does not guarantee physical scanout. Synchronized output can show the safe pre-hold image.
+  As with ordinary painting, a grid resize or full reset ends a synchronized hold.
+  Writes after capture, including writes in frame callbacks, belong to a later update.
+- Requests waiting on the same draw share its result. Release or disposal cancels outstanding
+  preparations with `'cancelled'`. An unsupported custom renderer also returns `'cancelled'`.
+  A restore failure rejects the promise. Retry only if the terminal is still open.
+- Check again at reveal after speculative preparation. Hidden writes, resize or device loss
+  can invalidate an earlier image. For a pane that can scroll into view without warning, keep
+  it painting with `renderWhenOffscreen` or keep a cover until a fresh preparation succeeds.
+
+### Accessibility
 
 Pass `accessibility: {}` to enable the text mirror at creation, or call
 `setAccessibilityEnabled(true)` after opening. `accessibleLabel` sets the input's accessible

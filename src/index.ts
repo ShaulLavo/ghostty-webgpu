@@ -15,7 +15,8 @@ export type {
   TerminalFontMeasurement,
 } from './dom/fit.js'
 export type { TerminalPointerOwner } from './dom/pointer.js'
-export type { TerminalApi, TerminalResult } from './dom/terminal-api.js'
+export type { SurfacePreparation, SurfaceRelease } from './render/shared/surface.js'
+export type { SurfaceResult, TerminalApi, TerminalResult } from './dom/terminal-api.js'
 export type { TerminalBatchedWriteOptions, TerminalWriteQueueOptions } from './dom/write-queue.js'
 export type {
   Contributions,

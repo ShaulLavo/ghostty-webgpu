@@ -1,3 +1,4 @@
+import type { SurfacePreparation, SurfaceRelease } from '../render/shared/surface.js'
 import type { LocalTerminalExecution } from '../dom/execution-local.js'
 import type { TerminalElementPadding } from '../dom/elements.js'
 import type { TerminalSubmittedSnapshot } from '../dom/submitted-frame.js'
@@ -13,6 +14,7 @@ import type { WorkerFailure } from '../transport/worker-errors.js'
 
 /** How long the page waits for a worker reply before treating the worker as hung. */
 export const workerOperationTimeout = 15_000
+export const workerSurfacePrepared = 'prepared'
 /**
  * The same hang guard for every request sent to a worker that still owes some terminal an `open`
  * reply. Opening creates the renderer's WebGL context, and Firefox blocks a worker's
@@ -135,7 +137,9 @@ export interface WorkerCommands extends NativeCommands {
   open(canvas: OffscreenCanvas, layout: WorkerLayout): TerminalFittedFont
   layout(layout: WorkerLayout): void
   focused(focused: boolean): void
-  visible(visible: boolean): void
+  visible(visible: boolean, foreground: boolean): void
+  releaseSurface(): SurfaceRelease
+  prepareSurface(layout: WorkerLayout, foreground: boolean): void
   reducedMotion(reduced: boolean): void
   inactiveCursor(style: InactiveCursorStyle | undefined): boolean
   refresh(start: number, end: number): void
@@ -186,6 +190,12 @@ export type WorkerMessage<Frame extends WorkerSubmission | WorkerFrameDelta = Wo
   | WorkerEvent
   | Frame
   | (WorkerWatermarks & { readonly type: 'replaceCanvas' })
+  | (WorkerWatermarks & {
+      readonly type: typeof workerSurfacePrepared
+      readonly id: number
+      readonly frame: number
+      readonly result: SurfacePreparation
+    })
   | (WorkerWatermarks & {
       readonly type: 'fatal'
       readonly failure: WorkerFailure
@@ -277,6 +287,8 @@ export const WorkerCommand = {
   layout: 'layout',
   focused: 'focused',
   visible: 'visible',
+  releaseSurface: 'releaseSurface',
+  prepareSurface: 'prepareSurface',
   reducedMotion: 'reducedMotion',
   inactiveCursor: 'inactiveCursor',
   refresh: 'refresh',

@@ -1,3 +1,4 @@
+import type { SurfacePreparation, SurfaceRelease } from '../../index.js'
 import type { TerminalGeometry, TerminalTextMeasurement } from '../../core/types.js'
 import { describe, expectTypeOf, it } from 'vitest'
 import type { TerminalInputResult, TerminalMutationResult } from '../../term/types.js'
@@ -10,6 +11,10 @@ import type { Extension, ExtensionHandle } from '../../extensions/types.js'
 describe('shared terminal return convention', () => {
   it('matches the concrete synchronous main entry', () => {
     expectTypeOf<Terminal>().toExtend<TerminalApi<'sync'>>()
+    expectTypeOf<ReturnType<Terminal['releaseSurface']>>().toEqualTypeOf<SurfaceRelease>()
+    expectTypeOf<ReturnType<Terminal['prepareSurface']>>().toEqualTypeOf<
+      SurfacePreparation | Promise<SurfacePreparation>
+    >()
     expectTypeOf<ReturnType<TerminalApi<'sync'>['write']>>().toEqualTypeOf<TerminalMutationResult>()
     expectTypeOf<ReturnType<TerminalApi<'sync'>['key']>>().toEqualTypeOf<TerminalInputResult>()
     expectTypeOf<ReturnType<TerminalApi<'sync'>['clear']>>().toEqualTypeOf<TerminalMutationResult>()

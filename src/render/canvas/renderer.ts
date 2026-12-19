@@ -20,6 +20,7 @@ import {
 } from '../shared/row-renderer.js'
 import { CanvasRowPainter, type Canvas2dContext } from './painter.js'
 import type { PixelTarget, PixelMetrics, PixelTargetFactory } from '../pixels/pixel-target.js'
+import { clearBacking, prepareBacking } from '../shared/surface.js'
 import { canvasScrollPlan, type CanvasScrollPlan } from './scroll.js'
 import { RendererMode } from '../shared/types.js'
 
@@ -182,6 +183,13 @@ class CanvasSurface implements RowRendererSurface {
     this.pixelTarget?.dispose()
   }
 
+  release(): void {
+    this.invalidate()
+    this.pending.clear()
+    this.pixelTarget?.releaseFrame?.()
+    clearBacking(this.canvas)
+  }
+
   invalidate(): void {
     this.painter.invalidate()
     this.image = undefined
@@ -336,12 +344,14 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas
   private readonly onContextLost = (event: Event): void => {
     event.preventDefault()
+    this.frames.invalidate()
     this.canvasSurface.contextLost = true
     this.canvasSurface.invalidate()
   }
   private readonly onContextRestored = (): void => {
     this.canvasSurface.contextLost = false
     this.clearTextureAtlas()
+    this.frames.demand?.wake()
   }
 
   protected constructor(
@@ -368,6 +378,11 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     this.pixelMetrics = surface.reuseMetrics
   }
 
+  override [prepareBacking](): boolean {
+    if (this.canvasSurface.contextLost) return false
+    return super[prepareBacking]()
+  }
+
   override dispose(): void {
     this.canvas.removeEventListener('contextlost', this.onContextLost)
     this.canvas.removeEventListener('contextrestored', this.onContextRestored)
@@ -377,8 +392,7 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
   /** Only the startup renderer owns the backing store of a canvas it has finished using. */
   retire(): void {
     this.dispose()
-    this.canvas.width = 0
-    this.canvas.height = 0
+    clearBacking(this.canvas)
   }
 
   override clearTextureAtlas(): void {

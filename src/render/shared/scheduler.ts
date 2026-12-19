@@ -124,6 +124,14 @@ export class RenderScheduler {
     this.deliverFrames()
   }
 
+  /** A single foreground preparation may paint a clipped element without restarting its timers. */
+  flushSurface(): boolean {
+    if (this.disposed || this.frameActive) return false
+    this.cancelFrame()
+    this.deliverFrames()
+    return true
+  }
+
   setCursorBlinkEnabled(enabled: boolean): void {
     if (this.disposed) return
     if (this.blinkEnabled === enabled) return

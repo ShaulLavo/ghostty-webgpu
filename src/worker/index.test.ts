@@ -3,6 +3,8 @@ import {
   Terminal,
   TerminalWorkerError,
   type TerminalApi,
+  type SurfacePreparation,
+  type SurfaceRelease,
   type TerminalResult,
   type TerminalSubmittedFrame,
   type TerminalOutputMessage,
@@ -21,6 +23,10 @@ it('exports the concrete worker factory and its asynchronous authority contract'
   expect(typeof TerminalWorkerError).toBe('function')
   expectTypeOf<ReturnType<typeof Terminal.create>>().toEqualTypeOf<Promise<Terminal>>()
   expectTypeOf<Terminal>().toExtend<TerminalApi<'async'>>()
+  expectTypeOf<ReturnType<Terminal['releaseSurface']>>().toEqualTypeOf<Promise<SurfaceRelease>>()
+  expectTypeOf<ReturnType<Terminal['prepareSurface']>>().toEqualTypeOf<
+    Promise<SurfacePreparation>
+  >()
   expectTypeOf<ReturnType<Terminal['write']>>().toEqualTypeOf<
     TerminalResult<'async', TerminalMutationResult>
   >()

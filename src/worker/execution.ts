@@ -1,7 +1,8 @@
+import { SurfacePreparation, type SurfaceRelease } from '../render/shared/surface.js'
 import type { LocalTerminalExecution } from '../dom/execution-local.js'
 import type { TerminalElements } from '../dom/elements.js'
 import type { TerminalSubmittedSnapshot } from '../dom/submitted-frame.js'
-import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
+import type { RendererFrameSnapshot, RendererTextFrameSnapshot } from '../render/shared/types.js'
 import { EventEmitter } from '../term/events.js'
 import {
   createProjectedLinkSession,
@@ -36,6 +37,7 @@ import {
   WorkerCommand,
   workerOpenTimeout,
   workerOperationTimeout,
+  workerSurfacePrepared,
 } from './protocol.js'
 import {
   dedicatedWorkerLease,
@@ -90,6 +92,13 @@ export class WorkerTerminalExecution {
   private submittedProducerOutput = 0
   private nextId = 0
   private state?: WorkerState
+  private readonly preparations = new Map<
+    number,
+    ReturnType<typeof Promise.withResolvers<SurfacePreparation>>
+  >()
+  private releasedAt = 0
+  private decodedFrame = 0
+  private styledFrame?: RendererFrameSnapshot
   private readonly frameDecoder = new RowDeltaDecoder()
   private summary?: TerminalSubmittedSnapshot
   private projection?: RendererTextFrameSnapshot
@@ -335,6 +344,17 @@ export class WorkerTerminalExecution {
 
   private receive(message: WorkerMessage<WorkerFrameDelta>): void {
     if (message?.terminal !== this.terminal || message.generation !== this.generation) return
+    if (message.type === workerSurfacePrepared) {
+      const demand = this.preparations.get(message.id)
+      if (!demand) return
+      if (message.result === SurfacePreparation.ready && this.summary?.frame !== message.frame) {
+        this.fail(workerError('protocol', WorkerCommand.prepareSurface, { frame: message.frame }))
+        return
+      }
+      this.preparations.delete(message.id)
+      demand.resolve(message.result)
+      return
+    }
     if (message.type === 'replaceCanvas') {
       this.replaceCanvas()
       return
@@ -421,7 +441,7 @@ export class WorkerTerminalExecution {
 
   private receiveFrame(message: WorkerFrameDelta): void {
     if (this.disposed) return
-    const frame = this.summary?.frame ?? 0
+    const frame = this.decodedFrame
     const nextFrame = message.summary?.frame
     if (message.base !== frame || !Number.isSafeInteger(nextFrame) || nextFrame <= frame) {
       this.fail(workerError('protocol', 'frame.base', { base: message.base, frame, nextFrame }))
@@ -439,6 +459,14 @@ export class WorkerTerminalExecution {
       )
       return
     }
+    // Consume cancelled deltas to keep the wire base, but leave displayed state untouched.
+    this.decodedFrame = nextFrame
+    if (message.control < this.releasedAt) return
+    if (message.base !== (this.summary?.frame ?? 0))
+      decoded = {
+        ...decoded,
+        summary: Object.freeze({ ...decoded.summary, rowPatches: decoded.summary.rows }),
+      }
     this.recordSubmittedOutput(decoded)
     if (this.state)
       this.state = freezeWorkerValue({
@@ -447,6 +475,7 @@ export class WorkerTerminalExecution {
         mouseTracking: decoded.mouseTracking,
         renderHeld: decoded.snapshot.renderHeld ?? false,
       })
+    this.styledFrame = undefined
     this.summary = decoded.summary
     this.projection = decoded.snapshot
     this.frameListener?.(decoded.snapshot)
@@ -515,6 +544,31 @@ export class WorkerTerminalExecution {
         }),
       )
     }
+  }
+
+  releaseSurface(): Promise<SurfaceRelease> {
+    this.cancelPreparations()
+    this.releasedAt = this.control + 1
+    return this.request(WorkerCommand.releaseSurface, [])
+  }
+
+  prepareSurface(layout: WorkerLayout, foreground: boolean): Promise<SurfacePreparation> {
+    const id = this.nextId + 1
+    const demand = Promise.withResolvers<SurfacePreparation>()
+    this.preparations.set(id, demand)
+    // Keep the normal timeout on command admission. A hidden document may wait indefinitely.
+    void this.request(WorkerCommand.prepareSurface, [layout, foreground]).catch(
+      (cause: unknown) => {
+        this.preparations.delete(id)
+        demand.reject(cause)
+      },
+    )
+    return demand.promise
+  }
+
+  private cancelPreparations(): void {
+    for (const demand of this.preparations.values()) demand.resolve(SurfacePreparation.cancelled)
+    this.preparations.clear()
   }
 
   layout(layout: WorkerLayout): Promise<void> {
@@ -634,11 +688,17 @@ export class WorkerTerminalExecution {
   setAppearance(...args: Parameters<WorkerCommands['setAppearance']>) {
     return this.request(WorkerCommand.setAppearance, args)
   }
-  frameSnapshot() {
-    return this.request(WorkerCommand.frameSnapshot, [])
+  async frameSnapshot() {
+    const snapshot = await this.request(WorkerCommand.frameSnapshot, [])
+    // A cancelled capture may still be the worker's most recent native snapshot.
+    if (this.decodedFrame !== this.summary?.frame) return this.styledFrame
+    this.styledFrame = snapshot
+    return snapshot
   }
-  captureViewport(...args: Parameters<WorkerCommands['captureViewport']>) {
-    return this.request(WorkerCommand.captureViewport, args)
+  async captureViewport(...args: Parameters<WorkerCommands['captureViewport']>) {
+    const viewport = await this.request(WorkerCommand.captureViewport, args)
+    if (this.decodedFrame === this.summary?.frame) return viewport
+    return undefined
   }
 
   selectionSnapshot(...args: Parameters<WorkerCommands['selectionSnapshot']>) {
@@ -682,6 +742,7 @@ export class WorkerTerminalExecution {
   dispose(): Promise<void> {
     if (this.disposePromise) return this.disposePromise
     this.disposed = true
+    this.cancelPreparations()
     this.links.dispose()
     this.rejectPending(workerError('disposed', 'dispose', { control: this.control }))
     this.disposePromise = this.failure
@@ -708,6 +769,8 @@ export class WorkerTerminalExecution {
   private fail(cause: TerminalWorkerError): void {
     if (this.failure) return
     this.failure = cause
+    for (const demand of this.preparations.values()) demand.reject(cause)
+    this.preparations.clear()
     // Error listeners may call sibling terminals on this worker; this open no longer holds it.
     this.openSettled()
     this.rejectPending(cause)
@@ -736,6 +799,7 @@ export class WorkerTerminalExecution {
     this.elements = undefined
     this.outputControls.clear()
     this.frameDecoder.reset()
+    this.styledFrame = undefined
     this.summary = undefined
     this.projection = undefined
   }

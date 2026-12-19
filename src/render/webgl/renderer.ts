@@ -9,6 +9,7 @@ import {
   cursorEquals,
   synchronizeCursorBlink,
 } from '../shared/gpu-frame.js'
+import { clearBacking, prepareBacking, releaseBacking, surfaceDemand } from '../shared/surface.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { RenderCursorSnapshot, RenderRow } from '../../core/types.js'
@@ -121,6 +122,7 @@ export class WebGlTerminalRenderer {
   private glyphsReset = false
   private readonly onError?: (cause: unknown) => void
   private readonly onContextLost?: () => void
+  private backed: boolean
   private readonly frames: FrameObserver
   private readonly overlayRows = new Set<number>()
   private rasterizer: CanvasGlyphRasterizer
@@ -148,6 +150,7 @@ export class WebGlTerminalRenderer {
     this.onError = options.onError
     this.onContextLost = options.onContextLost
     this.frames = new FrameObserver(options)
+    this.backed = this.frames.startsBacked
     this.textBlinkEnabled = options.textBlink ?? false
     this.cursorBlinkPreference = options.cursorBlink ?? false
     this.themeInput = mergeRendererTheme(options.theme)
@@ -185,8 +188,27 @@ export class WebGlTerminalRenderer {
       return new WebGlTerminalRenderer(options, font, grid, context, bidi)
     } catch (cause) {
       context.getExtension('WEBGL_lose_context')?.loseContext()
+      // Only a terminal owns the target. Standalone renderers borrow the caller's canvas.
+      if (surfaceDemand in options) clearBacking(options.canvas)
       throw cause
     }
+  }
+
+  [releaseBacking](): void {
+    if (!this.backed) return
+    this.backed = false
+    this.frames.resize()
+    clearBacking(this.canvas)
+  }
+
+  [prepareBacking](): boolean {
+    if (this.state.kind === WebGlState.lost || this.state.kind === WebGlState.disposed) return false
+    if (!this.backed) {
+      this.backed = true
+      this.needsFullRebuild = true
+      this.resizeCanvas()
+    }
+    return this.frames.prepare(this.scheduler)
   }
 
   get canPaint(): boolean {
@@ -246,6 +268,8 @@ export class WebGlTerminalRenderer {
   }
 
   paintPending(): boolean {
+    if (!this.backed && this.canPaint && !this.frames.demand?.released)
+      return this[prepareBacking]()
     if (this.state.kind === WebGlState.unavailable || !this.scheduler.hasPendingFrame) return false
     this.scheduler.flush()
     return true
@@ -353,6 +377,7 @@ export class WebGlTerminalRenderer {
     if (this.state.kind !== WebGlState.lost) return
     this.state = { kind: WebGlState.unavailable }
     this.schedule()
+    this.frames.demand?.wake()
   }
 
   private restoreContext(): void {
@@ -360,6 +385,7 @@ export class WebGlTerminalRenderer {
       this.state = { kind: WebGlState.ready, pass: this.createTextPass() }
     } catch (cause) {
       this.scheduler.setDocumentVisible(false)
+      this.frames.demand?.fail(cause)
       this.onError?.(cause)
       return
     }
@@ -386,9 +412,9 @@ export class WebGlTerminalRenderer {
       atlasLayout: this.atlas.textureLayout,
       textBlink: this.textBlinkEnabled,
       context: this.context,
-      height: this.canvas.height,
+      height: this.grid.rows * this.font.deviceCellHeight,
       instanceCount: this.grid.columns * this.grid.rows,
-      width: this.canvas.width,
+      width: this.grid.columns * this.font.deviceCellWidth,
     })
   }
 
@@ -398,9 +424,9 @@ export class WebGlTerminalRenderer {
     this.resizeCanvas()
     if (this.state.kind === WebGlState.ready) {
       this.state.pass.resize({
-        height: this.canvas.height,
+        height: this.grid.rows * this.font.deviceCellHeight,
         instanceCount: this.grid.columns * this.grid.rows,
-        width: this.canvas.width,
+        width: this.grid.columns * this.font.deviceCellWidth,
       })
     }
     this.frames.resize(this.grid.rows)
@@ -408,6 +434,7 @@ export class WebGlTerminalRenderer {
   }
 
   private resizeCanvas(): void {
+    if (!this.backed) return
     this.canvas.width = this.grid.columns * this.font.deviceCellWidth
     this.canvas.height = this.grid.rows * this.font.deviceCellHeight
     if (!('style' in this.canvas)) return
@@ -421,11 +448,13 @@ export class WebGlTerminalRenderer {
     try {
       this.drawFrame()
     } catch (cause) {
+      this.frames.demand?.fail(cause)
       this.onError(cause)
     }
   }
 
   private drawFrame(): void {
+    if (!this.backed) return
     if (this.state.kind === WebGlState.unavailable && this.context.isContextLost()) {
       return this.suspendContext()
     }
@@ -445,6 +474,7 @@ export class WebGlTerminalRenderer {
       this.drawZigFrame(pass, damage)
     } catch (cause) {
       this.needsFullRebuild = true
+      this.frames.demand?.fail(cause)
       if (this.frameFailed) return
       this.frameFailed = true
       this.onError?.(cause)

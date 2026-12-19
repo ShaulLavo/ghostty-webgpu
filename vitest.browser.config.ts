@@ -81,9 +81,9 @@ export function createBrowserTestConfig() {
   )
   return {
     cacheDir,
-    // Pre-bundle the mocked third-party module so lazy dep optimization never reloads mid-mock.
+    // Keep lazy dependency optimization from reloading an active browser test.
     optimizeDeps: {
-      include: ['@discoveryjs/json-ext'],
+      include: ['@discoveryjs/json-ext', '@shaulavo/hotkeys'],
     },
     plugins: [
       counterpartWasmServing(),

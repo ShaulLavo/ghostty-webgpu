@@ -13,6 +13,7 @@ import {
   type DisplayedTextFrame,
 } from './displayed-frame.js'
 import { promptCursorHidden } from '../../term/prompt-cursor.js'
+import { stagingCanvas, surfaceDemand } from './surface.js'
 import type { RenderScheduler } from './scheduler.js'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import type { CursorState } from './instances/types.js'
@@ -44,6 +45,8 @@ export interface PreparedFrame {
 }
 
 export class FrameObserver {
+  private presented = false
+  private awaitingPublication?: number
   private unpublished?: NativeDisplayedFrame
   private publisher?: CanvasImagePublisher
   private disposed = false
@@ -58,6 +61,25 @@ export class FrameObserver {
 
   constructor(private readonly options: FrameObserverOptions) {
     this.rowCount = options.rows
+  }
+
+  get startsBacked(): boolean {
+    return !this.demand?.released && !this.options[stagingCanvas]?.()
+  }
+
+  get demand() {
+    return this.options[surfaceDemand]
+  }
+
+  prepare(scheduler: RenderScheduler, submit?: () => void): boolean {
+    this.presented = false
+    // A peer may prepare us between this group's damage commit and our notification.
+    if (this.awaitingPublication === this.generation || !scheduler.flushSurface()) {
+      this.demand?.wake()
+      return false
+    }
+    submit?.()
+    return this.presented
   }
 
   cursorVisible(scheduler: RenderScheduler): boolean {
@@ -104,8 +126,8 @@ export class FrameObserver {
   }
 
   notifyCleanUpdate(state: RenderStateSource): void {
-    if (state.renderHeld) return
-    this.options.onCleanUpdate?.()
+    if (!state.renderHeld) this.options.onCleanUpdate?.()
+    this.presented = true
   }
 
   emit(
@@ -199,6 +221,7 @@ export class FrameObserver {
           nativeFrame?.discard()
           return
         }
+        this.awaitingPublication = generation
         this.unpublished = nativeFrame
         this.current = Boolean(preparedRows)
         this.fullRows = preparedRows?.fullRows ?? []
@@ -225,8 +248,11 @@ export class FrameObserver {
           if (rows) onRowsPainted?.(rows)
           if (!isCurrent()) return
           onRowsChanged?.(changedRows)
+          if (isCurrent()) this.presented = true
         } finally {
+          if (this.awaitingPublication === generation) this.awaitingPublication = undefined
           if (nativeFrame && this.unpublished === nativeFrame) this.dropUnpublished()
+          if (!isCurrent()) this.demand?.wake()
         }
       },
     }

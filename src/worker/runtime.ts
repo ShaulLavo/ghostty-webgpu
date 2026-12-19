@@ -13,6 +13,7 @@ import {
   calculateTerminalFittedFont,
   fittedFontEquals,
   gridEquals,
+  hasTerminalContent,
   paddingEquals,
 } from '../term/fit-math.js'
 import type { GhosttyWebGpuRenderer } from '../dom/types.js'
@@ -40,6 +41,7 @@ import {
   WorkerCommand,
   workerCommandNames,
   workerOperationTimeout,
+  workerSurfacePrepared,
 } from './protocol.js'
 import { RowDeltaEncoder } from './frame-codec.js'
 import {
@@ -104,6 +106,7 @@ export class TerminalWorkerRuntime {
   private readonly abort = new AbortController()
   private outputPort?: MessagePort
   private pageVisible = true
+  private foreground = true
   private deferredLayout?: {
     readonly font: TerminalFittedFont
     readonly columns: number
@@ -212,6 +215,7 @@ export class TerminalWorkerRuntime {
   private settle(covered: number): void {
     if (this.disposed) return
     this.applyDeferredLayout()
+    this.execution?.surface.wake()
     // Producer output parsed after the answered write is not ordered with this signal.
     if (this.output > covered) {
       this.shared.settled.release(this.settleTarget)
@@ -403,6 +407,7 @@ export class TerminalWorkerRuntime {
     const previous = this.layout
     const initial = previous === undefined
     this.layout = layout
+    execution.surface.wake()
     const padding = layout.padding
     const width = layout.width - padding.left - padding.right - layout.scrollbarWidth
     const height = layout.height - padding.top - padding.bottom
@@ -819,11 +824,17 @@ export class TerminalWorkerRuntime {
         return this.renderer?.setFocused(...request.args)
       case WorkerCommand.reducedMotion:
         return this.renderer?.setReducedMotion?.(...request.args)
+      case WorkerCommand.releaseSurface:
+        return native.surface.release()
+      case WorkerCommand.prepareSurface:
+        return this.prepareSurface(request.id, ...request.args)
       case WorkerCommand.visible:
         this.pageVisible = request.args[0]
+        this.foreground = request.args[1]
+        native.surface.wake()
         // A deferred layout restores the page's visibility when it applies.
         if (this.deferredLayout) return undefined
-        return this.renderer?.setDocumentVisible(...request.args)
+        return this.renderer?.setDocumentVisible(this.pageVisible)
       case WorkerCommand.inactiveCursor: {
         const [style] = request.args
         if (this.inactiveCursorStyle === style) return false
@@ -842,6 +853,28 @@ export class TerminalWorkerRuntime {
       case WorkerCommand.dispose:
         return this.cleanup()
     }
+  }
+
+  private prepareSurface(id: number, layout: WorkerLayout, foreground: boolean): void {
+    const execution = this.native()
+    this.foreground = foreground
+    this.applyLayout(layout)
+    const prepared = execution.surface.prepare(() => this.canPrepare())
+    // A later drain, layout, foreground transition or write may be needed to finish the draw.
+    void Promise.resolve(prepared)
+      .then((result) => {
+        if (this.disposed) return
+        const frame = execution.submittedFrame?.frame ?? 0
+        this.post({ ...this.watermarks(), type: workerSurfacePrepared, id, result, frame })
+      })
+      .catch((cause: unknown) => this.fail(cause))
+  }
+
+  private canPrepare(): boolean {
+    if (!this.foreground || !this.layout || this.deferredLayout) return false
+    if (this.shared.settled.holds(this.settleTarget)) return false
+    const { width, height, padding, scrollbarWidth } = this.layout
+    return hasTerminalContent(width, height, padding, scrollbarWidth)
   }
 
   // A page write; producer output is checked against each signal's watermark instead.

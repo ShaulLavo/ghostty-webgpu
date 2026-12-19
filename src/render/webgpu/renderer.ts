@@ -19,6 +19,7 @@ import {
   cursorEquals,
   synchronizeCursorBlink,
 } from '../shared/gpu-frame.js'
+import { clearBacking, prepareBacking, releaseBacking } from '../shared/surface.js'
 import { FrameObserver, type PreparedFrame } from '../shared/frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { ZigFrameBuilder } from '../../core/zig-frame.js'
@@ -159,6 +160,7 @@ export class WebGpuTerminalRenderer {
   private grid: RendererGridSize
   private frameFailed = false
   private needsFullRebuild = true
+  private backed: boolean
   private readonly frames: FrameObserver
   private readonly overlayRows = new Set<number>()
   private readonly onError?: (cause: unknown) => void
@@ -215,6 +217,7 @@ export class WebGpuTerminalRenderer {
     this.immediate = options.presentation === 'immediate'
     this.cursorBlinkPreference = options.cursorBlink ?? false
     this.frames = new FrameObserver(options)
+    this.backed = this.frames.startsBacked
     this.frames.resize(this.grid.rows)
     this.format = prepared.format
     this.resizeCanvas()
@@ -223,7 +226,7 @@ export class WebGpuTerminalRenderer {
     let textPass: WebGpuTextPass | undefined
     let scheduler: RenderScheduler | undefined
     try {
-      this.configureContext(device)
+      if (this.backed) this.configureContext(device)
       atlasTextures = this.sharedAtlas.acquireTextures(device)
       this.atlasTextures = atlasTextures
       textPass = this.createTextPass()
@@ -286,6 +289,39 @@ export class WebGpuTerminalRenderer {
     }
   }
 
+  [releaseBacking](): void {
+    if (!this.backed) return
+    this.backed = false
+    this.frames.resize()
+    this.coordinator?.flushOwner(this)
+    // Notifications can prepare a new backing while the old group drains.
+    if (this.backed || this.disposed) return
+    this.unconfigureContext()
+    clearBacking(this.canvas)
+  }
+
+  [prepareBacking](): boolean {
+    this.coordinator?.flushOwner(this)
+    if (this.disposed || this.frames.demand?.released) return false
+    if (this.deviceUnavailable) {
+      void this.restoreDevice(this.deviceGeneration).catch(() => {})
+      return false
+    }
+    if (!this.backed) {
+      this.needsFullRebuild = true
+      try {
+        this.backed = true
+        this.resizeCanvas()
+        this.configureContext(this.device)
+      } catch (cause) {
+        this[releaseBacking]()
+        this.reportFrameFailure(cause)
+        return false
+      }
+    }
+    return this.frames.prepare(this.scheduler, () => this.coordinator?.flushOwner(this))
+  }
+
   get canPaint(): boolean {
     return this.scheduler.canPaint
   }
@@ -324,6 +360,8 @@ export class WebGpuTerminalRenderer {
   }
 
   paintPending(): boolean {
+    if (!this.backed && this.canPaint && !this.frames.demand?.released)
+      return this[prepareBacking]()
     if (!this.scheduler.hasPendingFrame) return false
     this.scheduler.flush()
     return true
@@ -529,9 +567,9 @@ export class WebGpuTerminalRenderer {
       textBlink: this.textBlinkEnabled,
       device,
       format: this.format,
-      height: this.canvas.height,
+      height: this.grid.rows * this.font.deviceCellHeight,
       instanceCount: this.grid.columns * this.grid.rows,
-      width: this.canvas.width,
+      width: this.grid.columns * this.font.deviceCellWidth,
     })
   }
 
@@ -541,15 +579,17 @@ export class WebGpuTerminalRenderer {
     try {
       this.drawFrame()
     } catch (cause) {
+      this.frames.demand?.fail(cause)
       this.onError(cause)
     }
   }
 
   private drawFrame(): void {
+    if (!this.backed) return
     if (this.disposed) return
     if (this.atlas.hasEvictions(this)) this.needsFullRebuild = true
     this.coordinator?.flushOwner(this)
-    if (this.disposed) return
+    if (this.disposed || !this.backed) return
     if (this.deviceUnavailable) {
       void this.restoreDevice(this.deviceGeneration).catch(() => {})
       return
@@ -582,6 +622,7 @@ export class WebGpuTerminalRenderer {
 
   private reportFrameFailure(cause: unknown): void {
     this.needsFullRebuild = true
+    this.frames.demand?.fail(cause)
     if (this.frameFailed) return
     this.frameFailed = true
     this.coordinator?.flushPending()
@@ -680,7 +721,7 @@ export class WebGpuTerminalRenderer {
         this.submitAtlasFrame(this.context.getCurrentTexture().createView())
       } catch (cause) {
         this.reportFrameFailure(cause)
-        if (this.disposed) return
+        if (this.disposed || !this.backed) return
         // Retry once in this turn; an acquired canvas texture presents empty after an abandoned submit.
         this.submitAtlasFrame(this.context.getCurrentTexture().createView())
       }
@@ -713,7 +754,7 @@ export class WebGpuTerminalRenderer {
       command = this.encodeAtlasFrame(this.context.getCurrentTexture().createView())
     } catch (cause) {
       this.reportFrameFailure(cause)
-      if (this.disposed) return
+      if (this.disposed || !this.backed) return
       command = this.encodeAtlasFrame(this.context.getCurrentTexture().createView())
     }
     let rows: readonly RenderRow[] | undefined
@@ -883,7 +924,7 @@ export class WebGpuTerminalRenderer {
     this.coordinator?.flushOwner(this)
     if (this.disposed) return
     this.resizeCanvas()
-    this.configureContext(this.device)
+    if (this.backed && !this.deviceUnavailable) this.configureContext(this.device)
     this.replaceTextPass()
     this.frames.resize(this.grid.rows)
   }
@@ -974,6 +1015,7 @@ export class WebGpuTerminalRenderer {
   }
 
   private resizeCanvas(): void {
+    if (!this.backed) return
     const logicalWidth = this.grid.columns * this.font.cssCellWidth
     const logicalHeight = this.grid.rows * this.font.cssCellHeight
     this.canvas.width = this.grid.columns * this.deviceCellWidth
@@ -1052,7 +1094,7 @@ export class WebGpuTerminalRenderer {
       atlasTextures = this.sharedAtlas.acquireTextures(device)
       textPass = this.createTextPass(device)
       textPass.syncAtlas(atlasTextures)
-      this.configureContext(device)
+      if (this.backed) this.configureContext(device)
       return { atlasTextures, textPass }
     } catch (cause) {
       textPass?.destroy()
@@ -1075,6 +1117,8 @@ export class WebGpuTerminalRenderer {
   private clearRestorePromise(attempt: Promise<void>): void {
     if (this.restorePromise !== attempt) return
     this.restorePromise = undefined
+    // A caller may retry in the rejection handler before this attempt has unwound.
+    this.frames.demand?.wake()
   }
 
   private unconfigureContext(): void {

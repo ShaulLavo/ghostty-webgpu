@@ -42,7 +42,11 @@ if (parameters.has('allocationFailure')) {
   const allocation = parameters.get('allocationFailure')!
   Object.defineProperty(WebGL2RenderingContext.prototype, allocation, {
     configurable: true,
-    value: () => null,
+    value(this: WebGL2RenderingContext) {
+      const failed = this.canvas
+      if (channel) channel.onmessage = () => channel.postMessage([failed.width, failed.height])
+      return null
+    },
   })
 }
 

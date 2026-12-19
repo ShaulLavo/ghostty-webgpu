@@ -58,6 +58,7 @@ export interface TerminalFitMeasurementResult {
 export interface TerminalFitControllerOptions extends TerminalFitMeasurementOptions {
   readonly initialResult?: TerminalFitResult
   readonly onFit: (result: TerminalFitResult) => void
+  readonly onMeasure?: () => void
   readonly signal?: AbortSignal
 }
 
@@ -355,6 +356,13 @@ export class TerminalFitController {
     return this.frameHandle !== undefined
   }
 
+  reobserve(): void {
+    const observer = this.resizeObserver
+    if (!observer) return
+    observer.disconnect()
+    observer.observe(this.options.container)
+  }
+
   requestFit(): void {
     if (this.disposed || this.frameHandle !== undefined) return
     this.frameHandle = this.requestFrame(this.runFit)
@@ -437,12 +445,17 @@ export class TerminalFitController {
 
   private readonly runFit = (): void => {
     this.frameHandle = undefined
-    if (this.disposed) return
+    if (this.fitNow()) this.options.onMeasure?.()
+  }
+
+  fitNow(): boolean {
+    if (this.disposed) return false
     const result = this.calculateFit()
-    if (!result) return
-    if (this.lastResult && fitResultEquals(this.lastResult, result)) return
+    if (!result) return false
+    if (this.lastResult && fitResultEquals(this.lastResult, result)) return true
     this.options.onFit(result)
     this.lastResult = result
+    return true
   }
 
   private start(): void {
