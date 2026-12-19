@@ -1412,6 +1412,7 @@ describe('Terminal DOM host', () => {
 
         const text = 'A Ω世界🙂\nsecond'
         await commands.insertText(text)
+        await emptied(textarea)
         await commands.insertText(text)
 
         expect(output).toEqual([

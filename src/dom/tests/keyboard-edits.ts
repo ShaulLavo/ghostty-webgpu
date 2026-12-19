@@ -81,6 +81,11 @@ async function editOnce(
   return `compose ${range.join('-')} as ${JSON.stringify(texts)}`
 }
 
+/** Text as UTF-8 carries it. Chromium's input method can leave half of an emoji behind. */
+function sendable(text: string): string {
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(new TextEncoder().encode(text))
+}
+
 export interface RandomEdits {
   readonly keyboard: Keyboard
   readonly output: readonly string[]
@@ -99,7 +104,7 @@ export async function editRandomly(options: RandomEdits): Promise<number> {
   const edits: string[] = []
   // The controller may empty the textarea soon after an edit, when the caret is not at the end.
   let value = ''
-  const read = () => (value = textarea.value)
+  const read = () => (value = sendable(textarea.value))
   let composing = false
   textarea.addEventListener('input', read)
   textarea.addEventListener('compositionstart', () => (composing = true))
@@ -117,7 +122,7 @@ export async function editRandomly(options: RandomEdits): Promise<number> {
       const result = `${JSON.stringify(value)}, but the program has ${JSON.stringify(line)}`
       throw new Error(`seed ${seed}: ${edits.join(', ')} gives ${result}`)
     }
-    if (value.length === 0 || textarea.value !== value) break
+    if (value.length === 0 || sendable(textarea.value) !== value) break
   }
   return edits.length
 }

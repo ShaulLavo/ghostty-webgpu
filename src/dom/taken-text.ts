@@ -11,6 +11,9 @@ export class TakenText {
   private taken = ''
   /** What was taken when the current composition started. */
   private takenBefore = ''
+  /** Where new text starts, and how much taken text follows it. */
+  private freshStart = 0
+  private takenAfter = 0
   private wordDeleted = false
   private stale = false
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -23,28 +26,40 @@ export class TakenText {
     private readonly needed: () => boolean,
   ) {}
 
-  /** Forgets taken text from the first edited character on, and counts what must be deleted. */
+  /** Finds the new text, and counts the taken characters that must be deleted before it. */
   cut(): number {
-    const { value } = this.textarea
     this.wordDeleted = false
-    if (value.startsWith(this.taken)) return 0
-    const changed = firstDifference(this.taken, value)
-    // Stale text is not what the program would delete.
     if (this.stale) {
-      this.taken = this.taken.slice(0, changed)
+      this.findTyped()
       return 0
     }
+    const { value } = this.textarea
+    this.takenAfter = 0
+    this.freshStart = this.taken.length
+    if (value.startsWith(this.taken)) return 0
+    const changed = firstDifference(this.taken, value)
     const deletions = splitDeletions(this.taken)
     const kept = deletions.findLastIndex(({ index }) => index <= changed)
-    this.taken = this.taken.slice(0, deletions[kept]!.index)
+    this.freshStart = deletions[kept]!.index
+    this.taken = this.taken.slice(0, this.freshStart)
     const removed = deletions.length - kept
     this.wordDeleted = removed > 1
     return removed
   }
 
-  /** Text after what was taken. */
+  /** The program's cursor has left stale text, so only what was typed into it is new. */
+  private findTyped(): void {
+    const { selectionEnd, value } = this.textarea
+    const after = value.slice(selectionEnd)
+    this.takenAfter = this.taken.endsWith(after) ? after.length : 0
+    const before = this.taken.slice(0, this.taken.length - this.takenAfter)
+    this.freshStart = firstDifference(before, value.slice(0, value.length - this.takenAfter))
+  }
+
+  /** The new text that `cut` found. */
   fresh(): string {
-    return this.textarea.value.slice(this.taken.length)
+    const { value } = this.textarea
+    return value.slice(this.freshStart, value.length - this.takenAfter)
   }
 
   beginComposition(): void {

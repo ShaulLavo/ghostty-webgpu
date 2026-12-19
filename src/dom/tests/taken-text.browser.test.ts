@@ -240,6 +240,35 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     await emptied(input.textarea)
   })
 
+  it.each([
+    { name: 'typed', typed: 'ab', edit: () => type('ab') },
+    {
+      name: 'composed',
+      typed: '하나',
+      edit: ({ textarea }: Fixture) => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+        for (const data of ['하', '하나']) {
+          textarea.value = `x${data}a RIGHT`
+          textarea.setSelectionRange(1 + data.length, 1 + data.length)
+          const inputType = 'insertCompositionText'
+          textarea.dispatchEvent(new InputEvent('input', { data, inputType, isComposing: true }))
+        }
+        textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '하나' }))
+      },
+    },
+  ])('is not sent again when text is $name into it after the caret moved', async (test) => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'xa RIGHT')
+    input.textarea.setSelectionRange(1, 1)
+    input.textarea.dispatchEvent(new Event('selectionchange'))
+    test.edit(input)
+    await emptied(input.textarea)
+
+    expect(input.output).toEqual(['xa RIGHT', test.typed])
+  })
+
   it('is not sent again with a paste', async () => {
     using input = await create()
     input.textarea.focus()
