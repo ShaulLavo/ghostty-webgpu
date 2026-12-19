@@ -117,7 +117,7 @@ export class RowTerminalRenderer {
   }
 
   [captureBlinkPhase](): BlinkPhase {
-    return { cursorVisible: this.cursorPhaseVisible, textVisible: this.textPhaseVisible }
+    return { cursorVisible: this.scheduler.cursorVisible, textVisible: this.textPhaseVisible }
   }
 
   [seedBlinkPhase](phase: BlinkPhase): void {
@@ -237,7 +237,7 @@ export class RowTerminalRenderer {
     const cursor = this.renderState.readCursor()
     this.updateCursor(cursor)
     this.synchronizeCursorBlink()
-    const phaseVisible = this.scheduler.cursorVisible
+    const phaseVisible = this.frames.cursorVisible(this.scheduler)
     if (this.cursorPhaseVisible !== phaseVisible) this.addCursorRow(cursor)
     this.cursorPhaseVisible = phaseVisible
     if (this.scheduler.textBlink) this.updateTextBlinkPhase(this.scheduler.textBlink.visible)

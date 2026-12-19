@@ -21,6 +21,7 @@ import {
   type NativeLinkRequest,
   type NativeLinkDiscoveryRequest,
 } from '../term/link-snapshot.js'
+import { promptCursorHidden } from '../term/prompt-cursor.js'
 import { TerminalSession, type TerminalSessionKeyOptions } from '../term/session.js'
 import {
   NativeSelectionHistory,
@@ -532,6 +533,7 @@ export class LocalTerminalExecution {
       bidi: this.session.bidi,
       renderState: this.session.renderState,
       [captureSubmission]: () => this.sampleSubmission(),
+      [promptCursorHidden]: () => this.session[promptCursorHidden],
     }
     const renderer = await factory(rendererOptions, signal)
     if (this.disposed || signal.aborted) {

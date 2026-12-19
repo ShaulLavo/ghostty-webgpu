@@ -12,6 +12,8 @@ import {
   type DisplayedFrameSource,
   type DisplayedTextFrame,
 } from './displayed-frame.js'
+import { promptCursorHidden } from '../../term/prompt-cursor.js'
+import type { RenderScheduler } from './scheduler.js'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import type { CursorState } from './instances/types.js'
 import { copiedFrameRow } from './frame-row.js'
@@ -56,6 +58,13 @@ export class FrameObserver {
 
   constructor(private readonly options: FrameObserverOptions) {
     this.rowCount = options.rows
+  }
+
+  cursorVisible(scheduler: RenderScheduler): boolean {
+    if (!this.options[promptCursorHidden]?.()) return scheduler.cursorVisible
+    // Recheck even if the program goes silent. The scheduler owns cancellation on teardown.
+    scheduler.schedule()
+    return false
   }
 
   activateCanvasImage(): void {

@@ -218,6 +218,26 @@ it('preserves scrollback and resize during warm-up and waits for synchronized ou
     .toBe(true)
 })
 
+it('restores a nonblinking cursor in silence after GPU adoption during a prompt gap', async () => {
+  const gpu = holdWebGl()
+  const { terminal, canvas } = await open('webgl2')
+  terminal.focus()
+  terminal.write('\x1b]133;A\x07$ \x1b]133;B\x07')
+  const cursor = () => terminal.submittedFrame?.paintedCursor
+  await expect.poll(cursor).toMatchObject({ x: 2, visible: true })
+  const now = vi.spyOn(performance, 'now').mockReturnValue(0)
+  terminal.key({ code: 'Enter', action: 'press', composing: false, text: '' })
+  terminal.write('\r\n')
+  await expect.poll(cursor).toMatchObject({ x: 0, visible: false })
+
+  gpu.release()
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(pixels(canvas)).toBe(0)
+  expect(cursor()).toMatchObject({ x: 0, visible: false })
+  now.mockReturnValue(50)
+  await expect.poll(cursor).toMatchObject({ x: 0, visible: true })
+})
+
 it('keeps Canvas live when the GPU fails to start', async () => {
   const attempted = vi
     .spyOn(WebGlTerminalRenderer, 'create')
