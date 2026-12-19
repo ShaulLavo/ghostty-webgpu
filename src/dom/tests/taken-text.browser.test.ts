@@ -176,6 +176,44 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(input.output).toEqual(['say hello', '\x7f', '\x7f', 'p '])
   })
 
+  // As in bash, one Backspace deletes a character and the zero-width marks after it.
+  it.each([
+    { name: 'a Thai vowel', from: 'ที่', to: 'ทำ', deletes: 1, sent: 'ทำ' },
+    { name: 'a Hindi vowel', from: 'कुल', to: 'कूल', deletes: 2, sent: 'कूल' },
+    {
+      name: 'a Hindi vowel with its own column',
+      from: 'यह दिन',
+      to: 'यह दीन',
+      deletes: 2,
+      sent: 'ीन',
+    },
+    { name: 'a skin tone', from: '👍🏽', to: '👍🏿', deletes: 1, sent: '🏿' },
+    { name: 'an accent', from: 'cafe\u0301', to: 'cafe\u0300', deletes: 1, sent: 'e\u0300' },
+  ])('keeps its letter when a keyboard replaces $name', async ({ from, to, deletes, sent }) => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, from)
+    await settled()
+    replaceEnd(input, from.length, to)
+
+    expect(input.output.slice(1).join('')).toBe('\x7f'.repeat(deletes) + sent)
+  })
+
+  it('keeps its letter when a keyboard adds or deletes only a mark', async () => {
+    using input = await create()
+    input.textarea.focus()
+
+    softType(input, 'กี')
+    softType(input, '\u0E48')
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'กี')
+    compose(input, '', 'กี่')
+    endComposition(input, 'กี่')
+
+    expect(input.output).toEqual(['กี', '\u0E48', '\x7f', 'กี่'])
+  })
+
   it.each([
     { name: 'a line break', act: (input: Fixture) => softType(input, '\n') },
     { name: 'input from elsewhere', act: (input: Fixture) => input.controller.releaseText() },
@@ -265,6 +303,28 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
 
     expect(input.output).toEqual(['hello', ...sent, 'x'])
   })
+
+  it.each([
+    { from: 'helo ', word: 'hello', after: ' ', deletes: 2, sent: 'lo ' },
+    { from: 'teh ', word: 'the', after: ' ', deletes: 3, sent: 'he ' },
+    { from: 'hello world', word: 'help', after: ' world', deletes: 8, sent: 'p world' },
+    { from: 'hello world', word: 'hello', after: ' world', deletes: 0, sent: '' },
+    { from: 'hello world', word: '', after: ' world', deletes: 11, sent: ' world' },
+  ])(
+    'follows a composition that turns "$from" into "$word$after"',
+    async ({ from, word, after, deletes, sent }) => {
+      using input = await create()
+      input.textarea.focus()
+
+      softType(input, from)
+      input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+      compose(input, '', word + after)
+      endComposition(input, word)
+      await settled()
+
+      expect(input.output.slice(1).join('')).toBe('\x7f'.repeat(deletes) + sent)
+    },
+  )
 
   it('is not deleted by a composition that reopens it after input from elsewhere', async () => {
     using input = await create()
@@ -445,6 +505,11 @@ describe('compositions from a real input method', () => {
 
       vi.runAllTimers()
       expect(input.textarea.value).toBe('')
+
+      softType(input, 'helo ')
+      await setComposition('hello', [0, 4])
+      await session.send('Input.insertText', { text: 'hello' })
+      expect(input.output.slice(3).join('')).toBe('helo \x7f\x7flo ')
     },
   )
 })

@@ -405,6 +405,7 @@ class BrowserInputController implements DomInputController {
     this.commitAwaited()
     this.deleteSent = false
     this.keyEchoes = false
+    this.text.beginComposition()
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
@@ -488,8 +489,7 @@ class BrowserInputController implements DomInputController {
     if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
       const controlKey = softKeyboardControlKey(inputType, value)
       if (controlKey) {
-        const presses = controlKey === backspaceKey ? Math.max(1, removed) : 1
-        this.encodeSoftControlKey(controlKey, presses)
+        this.sendSoftControlKey(controlKey, removed)
         return
       }
     }
@@ -823,6 +823,16 @@ class BrowserInputController implements DomInputController {
     if (removed === 0) return
     this.claimedSoftInput = false
     this.encodeSoftControlKey(backspaceKey, removed)
+  }
+
+  private sendSoftControlKey(key: SoftControlKey, removed: number): void {
+    if (removed === 0 || key.word || this.claimedSoftInput) {
+      this.encodeSoftControlKey(key)
+      return
+    }
+    // The program's cursor is after the text, wherever the keyboard deleted in it.
+    this.encodeSoftControlKey(backspaceKey, removed)
+    if (key.code === 'Enter') this.encodeSoftControlKey(key)
   }
 
   private encodeSoftControlKey(key: SoftControlKey, presses = 1): void {

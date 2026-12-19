@@ -9,6 +9,8 @@ const standIn = ' '
  */
 export class TakenText {
   private taken = ''
+  /** What was taken when the current composition started. */
+  private takenBefore = ''
   private wordDeleted = false
   private stale = false
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -26,11 +28,16 @@ export class TakenText {
     const { value } = this.textarea
     this.wordDeleted = false
     if (value.startsWith(this.taken)) return 0
-    const start = firstDifference(this.taken, value)
-    const removed = characterCount(this.taken.slice(start))
-    this.taken = this.taken.slice(0, start)
+    const changed = firstDifference(this.taken, value)
     // Stale text is not what the program would delete.
-    if (this.stale) return 0
+    if (this.stale) {
+      this.taken = this.taken.slice(0, changed)
+      return 0
+    }
+    const deletions = splitDeletions(this.taken)
+    const kept = deletions.findLastIndex(({ index }) => index <= changed)
+    this.taken = this.taken.slice(0, deletions[kept]!.index)
+    const removed = deletions.length - kept
     this.wordDeleted = removed > 1
     return removed
   }
@@ -40,11 +47,16 @@ export class TakenText {
     return this.textarea.value.slice(this.taken.length)
   }
 
-  /** The new part of a composition's final text, which may have reopened taken text. */
+  beginComposition(): void {
+    this.takenBefore = this.taken
+  }
+
+  /** What a composition that ends with `data` adds. It may have edited taken text anywhere. */
   committed(data: string): string {
-    const fresh = this.fresh()
-    const reopened = fresh.length < data.length && (this.taken + fresh).endsWith(data)
-    return reopened ? fresh : data
+    const { taken, takenBefore, textarea } = this
+    if (taken !== takenBefore) return this.fresh()
+    const beside = taken.length === 0 || textarea.value.startsWith(taken + data)
+    return beside ? data : this.fresh()
   }
 
   take(): void {
@@ -96,6 +108,7 @@ export class TakenText {
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = ''
+    this.takenBefore = ''
     this.stale = false
     this.textarea.value = ''
   }
@@ -108,8 +121,16 @@ function firstDifference(before: string, after: string): number {
   return splitsPair ? index - 1 : index
 }
 
-/** One Backspace deletes one character as the user sees it, whatever its length. */
-function characterCount(text: string): number {
-  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-  return Array.from(segmenter.segment(text)).length
+/**
+ * Splits text into what one Backspace deletes: a character and the zero-width ones after it.
+ *
+ * That is what bash does. It is less than a whole grapheme for skin tones, flags, joined emoji,
+ * Thai's sara am and the vowels of Indian scripts that take their own column.
+ */
+function splitDeletions(text: string): RegExpExecArray[] {
+  return Array.from(
+    text.matchAll(
+      /.(?:(?![\u00AD\u0600-\u0605\u06DD])[\p{Mn}\p{Me}\p{Cf}\u1160-\u11FF\uD7B0-\uD7FF])*/gsu,
+    ),
+  )
 }
