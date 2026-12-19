@@ -210,6 +210,10 @@ function normalizedKeyInput(
   return { ...input, unshiftedText: held ?? layout.character(event, input) }
 }
 
+function isDeleteKey(key: string): boolean {
+  return key === 'Backspace' || key === 'Delete'
+}
+
 function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
@@ -227,6 +231,7 @@ interface SoftControlKey {
   readonly word: boolean
 }
 
+const enterKey: SoftControlKey = { code: 'Enter', word: false }
 const backspaceKey: SoftControlKey = { code: 'Backspace', word: false }
 const softDeleteKeys: ReadonlyMap<string, SoftControlKey> = new Map([
   ['deleteContentBackward', backspaceKey],
@@ -239,7 +244,7 @@ const softDeleteKeys: ReadonlyMap<string, SoftControlKey> = new Map([
 function softKeyboardControlKey(inputType: string, value: string): SoftControlKey | undefined {
   if (value.length === 0) return softDeleteKeys.get(inputType)
   if ((inputType === 'insertLineBreak' || inputType === 'insertParagraph') && value === '\n') {
-    return { code: 'Enter', word: false }
+    return enterKey
   }
   return undefined
 }
@@ -284,6 +289,8 @@ const PendingDelete = {
 const CompositionPhase = {
   idle: 'idle',
   active: 'active',
+  /** Chromium ended preedit on Delete but still edits the text around it. */
+  deleted: 'deleted',
   awaiting: 'awaiting',
   ended: 'ended',
   cancelled: 'cancelled',
@@ -292,6 +299,7 @@ const CompositionPhase = {
 type CompositionState =
   | { readonly phase: typeof CompositionPhase.idle }
   | { readonly phase: typeof CompositionPhase.cancelled }
+  | { readonly phase: typeof CompositionPhase.deleted }
   | {
       readonly phase: typeof CompositionPhase.active
       readonly value: string
@@ -312,15 +320,16 @@ class BrowserInputController implements DomInputController {
   /** The key just sent may also type into the textarea, for a screen reader to announce. */
   private keyEchoes = false
 
-  private get composing(): boolean {
-    return this.composition.phase === CompositionPhase.active
+  private get editingComposition(): boolean {
+    const { phase } = this.composition
+    return phase === CompositionPhase.active || phase === CompositionPhase.deleted
   }
 
   private get compositionHoldsText(): boolean {
-    return this.composing || this.composition.phase === CompositionPhase.awaiting
+    return this.editingComposition || this.composition.phase === CompositionPhase.awaiting
   }
   private encodingGeneration = 0
-  private readonly composingKeyPresses = new Set<string>()
+  private readonly composingKeyPresses = new Map<string, boolean>()
   private readonly deferredMacCommandPresses = new Map<string, KeyboardEvent>()
   private disposed = false
   private readonly forwardedMacCommandPresses = new Set<string>()
@@ -385,7 +394,7 @@ class BrowserInputController implements DomInputController {
     }
     const inputType = input.inputType ?? ''
     if (input.isComposing || inputType.includes('Composition')) return
-    if (this.composing) {
+    if (this.editingComposition) {
       // Chromium can announce Delete here but report its result as insertCompositionText.
       if (inputType.startsWith('delete')) this.pendingDelete = PendingDelete.composing
       return
@@ -475,7 +484,7 @@ class BrowserInputController implements DomInputController {
     const pendingDelete = this.pendingDelete
     this.pendingDelete = PendingDelete.none
     // Chromium ends a composition for an undo without a `compositionend`.
-    if (this.composing && !compositionInput && inputType.startsWith('history')) {
+    if (this.editingComposition && !compositionInput && inputType.startsWith('history')) {
       this.undoComposition()
       return
     }
@@ -490,10 +499,17 @@ class BrowserInputController implements DomInputController {
       this.text.discardFresh()
       return
     }
+    // Chromium can label the next soft Enter as another composing edit.
+    if (this.composition.phase === CompositionPhase.deleted && this.text.insertedLineBreak()) {
+      this.composition = { phase: CompositionPhase.idle }
+      this.text.take()
+      this.encodeSoftControlKey(enterKey)
+      return
+    }
     const removed = this.text.cut()
     // Deleting the entire composition can leave no compositionend to send the suffix.
     const deleting =
-      this.composing &&
+      this.editingComposition &&
       (pendingDelete === PendingDelete.composing ||
         (!compositionInput && inputType.startsWith('delete')))
     if (input.isComposing || deleting) {
@@ -553,7 +569,7 @@ class BrowserInputController implements DomInputController {
 
   /** A keyboard can move the textarea's caret, which the program's cursor does not follow. */
   private readonly handleSelectionChange = (): void => {
-    if (this.composing) return
+    if (this.editingComposition) return
     const { selectionStart, value } = this.options.textarea
     if (selectionStart < value.length) this.text.release()
   }
@@ -575,8 +591,15 @@ class BrowserInputController implements DomInputController {
     this.keyEchoes = false
     const unidentified = event.code === KeyCode.unidentified
     if (event.type === 'keydown') this.softKeyboard = event.code === '' || unidentified
+    if (this.composition.phase === CompositionPhase.deleted && event.type === 'keydown') {
+      const typesText =
+        !event.ctrlKey && !event.metaKey && !event.altKey && isUnicodeScalar(event.key)
+      const editsText = typesText || isDeleteKey(event.key)
+      if (!editsText && !isComposingKey(event, false))
+        this.composition = { phase: CompositionPhase.idle }
+    }
     // A soft keyboard's edit follows its key and still counts on the text being there.
-    if (event.type === 'keydown' && !isComposingKey(event, this.composing)) {
+    if (event.type === 'keydown' && !isComposingKey(event, this.editingComposition)) {
       this.commitAwaited()
       if (!unidentified) this.text.emptyTaken()
     }
@@ -721,7 +744,7 @@ class BrowserInputController implements DomInputController {
 
   private arbitrateShortcut(event: KeyboardEvent): boolean {
     if (event.type !== 'keydown') return false
-    if (isComposingKey(event, this.composing)) return false
+    if (isComposingKey(event, this.editingComposition)) return false
     if (event.getModifierState('AltGraph')) return false
     // ClipboardEvent/input carries browser paste; its key must not also encode.
     const modifier = this.platform === 'mac' ? event.metaKey : event.ctrlKey
@@ -782,14 +805,30 @@ class BrowserInputController implements DomInputController {
   }
 
   private suppressComposingKeyLifecycle(event: KeyboardEvent): boolean {
-    if (!this.composingKeyPresses.has(event.code)) return false
-    if (event.type === 'keyup') this.composingKeyPresses.delete(event.code)
-    return event.type === 'keyup' || event.repeat
+    const wasComposing = this.composingKeyPresses.get(event.code)
+    if (wasComposing === undefined) return false
+    if (event.type !== 'keyup') return event.repeat
+    this.composingKeyPresses.delete(event.code)
+    if (wasComposing && !event.isComposing && isDeleteKey(event.key)) {
+      this.finishDeletedComposition()
+    }
+    return true
+  }
+
+  /** An emptied composition can lose its composing flag at keyup without a compositionend. */
+  private finishDeletedComposition(): void {
+    if (this.composition.phase !== CompositionPhase.active) return
+    const { value } = this.composition
+    this.composition = { phase: CompositionPhase.deleted }
+    this.setCompositionValue('')
+    if (value.length === 0) return
+    this.text.take()
+    this.invokeSession(TerminalInputType.composition, value)
   }
 
   private sendMacEditingKey(event: KeyboardEvent): boolean {
     if (this.platform !== 'mac' || event.type !== 'keydown') return false
-    if (isComposingKey(event, this.composing)) return false
+    if (isComposingKey(event, this.editingComposition)) return false
     const text = macEditingText(event)
     if (text === undefined) return false
     this.deferredMacCommandPresses.clear()
@@ -804,7 +843,7 @@ class BrowserInputController implements DomInputController {
   private keepMacCommandKey(event: KeyboardEvent): boolean {
     if (this.platform !== 'mac' || event.type !== 'keydown') return false
     const optionIsMeta = event.altKey && this.options.hooks?.macOptionIsMeta?.() === true
-    if (!optionIsMeta && isComposingKey(event, this.composing)) return false
+    if (!optionIsMeta && isComposingKey(event, this.editingComposition)) return false
     const kept = isMacCommandKept(event, {
       alternateScreen: () => this.options.alternateScreen?.() === true,
       hasSelection: () => this.options.selectionReadback?.hasSelection() === true,
@@ -915,7 +954,7 @@ class BrowserInputController implements DomInputController {
       const input = normalizedKeyInput(
         event,
         this.pressedModifierCodes,
-        this.composing,
+        this.editingComposition,
         this.platform,
         this.options.hooks?.macOptionIsMeta?.() === true,
         this.layout,
@@ -924,7 +963,7 @@ class BrowserInputController implements DomInputController {
           : undefined,
       )
       if (event.type === 'keydown' && !event.repeat) {
-        if (input.composing) this.composingKeyPresses.add(event.code)
+        if (input.composing) this.composingKeyPresses.set(event.code, event.isComposing)
         if (!input.composing) {
           this.composingKeyPresses.delete(event.code)
           this.forwardedKeyPresses.set(event.code, { event, unshiftedText: input.unshiftedText })
