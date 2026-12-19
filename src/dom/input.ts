@@ -457,11 +457,13 @@ class BrowserInputController implements DomInputController {
     this.invokeSession(TerminalInputType.composition, value)
   }
 
-  /** A plain edit can leave a suffix that earlier composition updates already deleted. */
-  private sendCompositionEdit(): void {
-    const value = this.text.changedTaken ? this.text.fresh() : ''
-    this.text.take()
+  private undoComposition(): void {
+    this.composition = { phase: CompositionPhase.idle }
     this.setCompositionValue('')
+    if (this.text.undoingDelete) this.deleteTaken(this.text.cut())
+    const value = this.text.restoreDeleted()
+    this.text.take()
+    this.text.release()
     if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
   }
 
@@ -472,10 +474,7 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     // Chromium ends a composition for an undo without a `compositionend`.
     if (this.composing && !compositionInput && inputType.startsWith('history')) {
-      this.composition = { phase: CompositionPhase.idle }
-      if (this.text.changedTaken) this.deleteTaken(this.text.cut())
-      this.sendCompositionEdit()
-      this.text.release()
+      this.undoComposition()
       return
     }
     if (
@@ -494,8 +493,13 @@ class BrowserInputController implements DomInputController {
     const plainDelete = this.composing && !compositionInput && inputType.startsWith('delete')
     if (input.isComposing || plainDelete) {
       this.deleteTaken(removed)
-      if (plainDelete && !this.text.onlyPreedit) this.sendCompositionEdit()
-      else this.setCompositionValue(this.text.fresh())
+      const value = plainDelete ? this.text.takeCompositionDelete() : undefined
+      if (value === undefined) {
+        this.setCompositionValue(this.text.fresh())
+        return
+      }
+      this.setCompositionValue('')
+      if (value.length > 0) this.invokeSession(TerminalInputType.text, value)
       return
     }
     const deleteSent = this.deleteSent
