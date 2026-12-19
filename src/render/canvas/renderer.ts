@@ -374,6 +374,13 @@ export class CanvasTerminalRenderer extends RowTerminalRenderer {
     super.dispose()
   }
 
+  /** Only the startup renderer owns the backing store of a canvas it has finished using. */
+  retire(): void {
+    this.dispose()
+    this.canvas.width = 0
+    this.canvas.height = 0
+  }
+
   override clearTextureAtlas(): void {
     this.canvasSurface.invalidate()
     this.canvasSurface.refreshFontResources()
