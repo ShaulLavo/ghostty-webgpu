@@ -6,6 +6,7 @@ export const canvasWasmAssets = {
   canvasComposeScalar: runtimeWasmAssets.canvasComposeScalar,
 }
 
+/** Kept after its first use: painters share one kernel, so a second download would go unused. */
 let prefetch: { source: string | URL; bytes: Promise<ArrayBuffer> } | undefined
 
 export function prefetchComposeKernel(source: string | URL = canvasWasmAssets.canvasCompose): void {
@@ -19,9 +20,7 @@ export function prefetchComposeKernel(source: string | URL = canvasWasmAssets.ca
 
 export function loadComposeKernelBytes(source: string | URL): Promise<ArrayBuffer> {
   if (prefetch?.source !== source) return compositorAssetBytes(source)
-  const { bytes } = prefetch
-  prefetch = undefined
-  return bytes.catch(() => compositorAssetBytes(source))
+  return prefetch.bytes.catch(() => compositorAssetBytes(source))
 }
 
 async function compositorAssetBytes(source: string | URL): Promise<ArrayBuffer> {

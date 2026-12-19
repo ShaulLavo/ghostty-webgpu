@@ -83,8 +83,6 @@ async function sourceBytes(source: LigatureFontSource): Promise<Uint8Array> {
   } catch (error) {
     await reader.cancel().catch(() => {})
     throw error
-  } finally {
-    reader.releaseLock()
   }
 }
 

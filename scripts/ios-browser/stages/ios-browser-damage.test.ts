@@ -32,8 +32,8 @@ test('pixel damage selects every DPR row and the inherited-filter case with orig
     }))
     .concat([
       {
-        fullName: source.split('\n')[149]?.split("'")[1] ?? '',
-        sourceKey: `${file}:150:0`,
+        fullName: source.split('\n')[153]?.split("'")[1] ?? '',
+        sourceKey: `${file}:154:0`,
       },
     ])
   assert.deepEqual(

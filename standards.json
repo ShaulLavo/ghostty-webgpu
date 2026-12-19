@@ -50,6 +50,16 @@
   ],
   "oxlint": {
     "rules": {
+      // https://bugs.webkit.org/show_bug.cgi?id=326046: releasing a stream reader can freeze the
+      // page in Safari. Releasing a writer is safe.
+      "eslint-js/no-restricted-properties": [
+        "error",
+        {
+          "property": "releaseLock",
+          "allowObjects": ["writer"],
+          "message": "It can freeze the page in Safari. Read to the end or cancel(), then drop the reader."
+        }
+      ],
       // Three levels, the never-nester limit this codebase already meets; the preset allows two.
       "max-depth": ["error", 3],
       // The preset's rule plus this repository's underscore and rest-sibling escapes.

@@ -14,7 +14,7 @@ import { isMacCommandKept } from './mac-command-keys.js'
 import { macEditingText } from './mac-editing-keys.js'
 import { terminalKeyCode } from './numpad-codes.js'
 import { consumedModifiers } from './consumed-modifiers.js'
-import { composingKeyCode, textWithoutOption } from './option-as-alt.js'
+import { composingKeyCode, keyLetter, textWithoutOption } from './option-as-alt.js'
 import { TakenText } from './taken-text.js'
 
 type InputSession = Pick<
@@ -681,7 +681,8 @@ class BrowserInputController implements DomInputController {
     if (!policy) return false
     if (event.type === 'keyup') {
       this.suppressedShortcuts.delete(event.code)
-      return true
+      // macOS hides a release under Command, so the program may still wait for an earlier press's.
+      return !this.forwardedKeyPresses.has(event.code)
     }
     if (!event.repeat) {
       this.suppressedShortcuts.delete(event.code)
@@ -695,17 +696,18 @@ class BrowserInputController implements DomInputController {
     if (event.type !== 'keydown') return false
     if (isComposingKey(event, this.composing)) return false
     if (event.getModifierState('AltGraph')) return false
-    // ClipboardEvent/input carries browser paste; its physical key must not also encode.
+    // ClipboardEvent/input carries browser paste; its key must not also encode.
     const modifier = this.platform === 'mac' ? event.metaKey : event.ctrlKey
     const pasteModifiers =
       this.platform === 'mac' ? !event.ctrlKey && !event.shiftKey : !event.metaKey
-    if (modifier && !event.altKey && pasteModifiers && terminalKeyCode(event) === 'KeyV') {
+    if (modifier && !event.altKey && pasteModifiers && keyLetter(event) === 'V') {
       this.claimShortcut(event, pastePressPolicy, pasteRepeatPolicy)
       return true
     }
     const readback = this.options.selectionReadback
     if (!readback || !isCopyShortcut(event, this.platform) || !readback.hasSelection()) return false
-    const result = readback.copy()
+    // A repeat gets here only from a key that was held before the modifiers.
+    const result = event.repeat ? undefined : readback.copy()
     if (result)
       void Promise.resolve(result).catch((cause: unknown) => this.options.onError(cause, 'copy'))
     this.claimShortcut(

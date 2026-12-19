@@ -57,6 +57,26 @@ export interface ComposeExports {
   ): number
 }
 
+const sharedKernels = new Map<string, Promise<ComposeKernel>>()
+
+/**
+ * The one kernel all painters on the page draw with, kept while the page lives. Browsers limit a
+ * page's WebAssembly memories and count a dropped one until it is collected.
+ */
+export function sharedComposeKernel(
+  source: string | URL = canvasWasmAssets.canvasCompose,
+): Promise<ComposeKernel> {
+  const key = String(source)
+  const shared = sharedKernels.get(key)
+  if (shared) return shared
+  const kernel = ComposeKernel.create(source).catch((cause: unknown) => {
+    sharedKernels.delete(key)
+    throw cause
+  })
+  sharedKernels.set(key, kernel)
+  return kernel
+}
+
 export class ComposeKernel implements StampStorage {
   readonly memory: WebAssembly.Memory
 
