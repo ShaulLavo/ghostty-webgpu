@@ -15,6 +15,7 @@ import { macEditingText } from './mac-editing-keys.js'
 import { terminalKeyCode } from './numpad-codes.js'
 import { consumedModifiers } from './consumed-modifiers.js'
 import { composingKeyCode, keyLetter, textWithoutOption } from './option-as-alt.js'
+import { TakenText } from './taken-text.js'
 
 type InputSession = Pick<
   TerminalSession<unknown>,
@@ -56,6 +57,8 @@ export type DomInputControllerOptions = DomInputControllerBaseOptions &
 
 export interface DomInputController {
   dispose(): void
+  /** Tells the controller that input from elsewhere reached the program. */
+  releaseText(): void
   resetTransientState(): void
 }
 
@@ -227,9 +230,9 @@ function isPasteInput(inputType: string): boolean {
   return inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
 }
 
-/** The textarea is emptied after each edit, so undo, redo and deletes only bring back old text. */
-function restoresOldText(inputType: string): boolean {
-  return /^(?:history|delete|format)/.test(inputType)
+/** Undo and redo only bring back old text, and the program has no formatting. */
+function isIgnoredEdit(inputType: string): boolean {
+  return /^(?:history|format)/.test(inputType)
 }
 
 type SoftControlKeyCode = 'Backspace' | 'Delete' | 'Enter'
@@ -240,8 +243,9 @@ interface SoftControlKey {
   readonly word: boolean
 }
 
+const backspaceKey: SoftControlKey = { code: 'Backspace', word: false }
 const softDeleteKeys: ReadonlyMap<string, SoftControlKey> = new Map([
-  ['deleteContentBackward', { code: 'Backspace', word: false }],
+  ['deleteContentBackward', backspaceKey],
   ['deleteContentForward', { code: 'Delete', word: false }],
   ['deleteWordBackward', { code: 'Backspace', word: true }],
   ['deleteWordForward', { code: 'Delete', word: true }],
@@ -254,6 +258,13 @@ function softKeyboardControlKey(inputType: string, value: string): SoftControlKe
     return { code: 'Enter', word: false }
   }
   return undefined
+}
+
+/** A delete at the edge of the textarea's text changes nothing there. */
+function hasNothingToDelete(textarea: HTMLTextAreaElement, code: SoftControlKeyCode): boolean {
+  const { selectionEnd, selectionStart, value } = textarea
+  if (selectionStart !== selectionEnd) return false
+  return selectionEnd === (code === 'Delete' ? value.length : 0)
 }
 
 function inputWindow(textarea: HTMLTextAreaElement): Window {
@@ -299,6 +310,8 @@ type CompositionState =
 class BrowserInputController implements DomInputController {
   private readonly abortController = new AbortController()
   private claimedSoftInput = false
+  /** The last key came without a physical `code`, as soft keyboards send them. */
+  private softKeyboard = false
   private composition: CompositionState = { phase: CompositionPhase.idle }
   /** The current edit's `beforeinput` already sent a delete, so its `input` must not repeat it. */
   private deleteSent = false
@@ -307,6 +320,10 @@ class BrowserInputController implements DomInputController {
 
   private get composing(): boolean {
     return this.composition.phase === CompositionPhase.active
+  }
+
+  private get compositionHoldsText(): boolean {
+    return this.composing || this.composition.phase === CompositionPhase.awaiting
   }
   private encodingGeneration = 0
   private readonly composingKeyPresses = new Set<string>()
@@ -317,8 +334,14 @@ class BrowserInputController implements DomInputController {
   private readonly forwardedKeyPresses = new Map<string, KeyboardEvent>()
   private readonly pressedModifierCodes = new Set<string>()
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
+  private readonly text: TakenText
 
   constructor(private readonly options: DomInputControllerOptions) {
+    this.text = new TakenText(
+      options.textarea,
+      () => this.compositionHoldsText,
+      () => this.softKeyboard,
+    )
     this.platform = options.platform ?? inputPlatform()
     try {
       this.installListeners()
@@ -340,6 +363,7 @@ class BrowserInputController implements DomInputController {
     textarea.addEventListener('compositionend', this.handleCompositionEnd, listenerOptions)
     textarea.addEventListener('input', this.handleInput, listenerOptions)
     textarea.addEventListener('paste', this.handlePaste, listenerOptions)
+    textarea.addEventListener('selectionchange', this.handleSelectionChange, listenerOptions)
     options.signal.addEventListener('abort', this.dispose, {
       once: true,
       signal: this.abortController.signal,
@@ -368,19 +392,20 @@ class BrowserInputController implements DomInputController {
     ) {
       this.composition = { phase: CompositionPhase.idle }
     }
-    // Empty-textarea delete emits beforeinput without a follow-up input event in Chromium.
+    // A delete that changes nothing emits beforeinput without a follow-up input event in Chromium.
     if (this.composition.phase !== CompositionPhase.idle) return
-    if (this.options.textarea.value.length > 0) return
     const deleteKey = softDeleteKeys.get(inputType)
-    if (!deleteKey) return
+    if (!deleteKey || !hasNothingToDelete(this.options.textarea, deleteKey.code)) return
     this.deleteSent = true
     this.encodeSoftControlKey(deleteKey)
   }
 
   private readonly handleCompositionStart = (): void => {
     if (this.disposed) return
+    this.commitAwaited()
     this.deleteSent = false
     this.keyEchoes = false
+    this.text.beginComposition()
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
   }
@@ -390,23 +415,40 @@ class BrowserInputController implements DomInputController {
     this.claimedSoftInput = false
     if (this.composition.phase === CompositionPhase.cancelled) return
     if (this.composition.phase !== CompositionPhase.active) return
+    this.deleteTaken(this.text.cut())
     const { committed, value } = this.composition
-    const data = event.data ?? ''
+    const composed = event.data ?? ''
+    const data = this.text.committed(composed)
     this.composition = { phase: CompositionPhase.idle }
     this.setCompositionValue('')
-    if (committed) return
+    const nothingNew = composed.length > 0 && data.length === 0
+    if (committed || nothingNew) {
+      this.text.take()
+      return
+    }
     if (data.length === 0) {
       this.composition = { phase: CompositionPhase.cancelled }
-      this.options.textarea.value = ''
+      this.text.discardFresh()
       return
     }
     if (value.length === 0 || value !== data) {
       this.composition = { phase: CompositionPhase.awaiting, value: data }
+      // Browsers that deliver the final input do so in this task.
+      setTimeout(this.commitAwaited)
       return
     }
     // Browsers may deliver the same final input after compositionend.
     this.composition = { phase: CompositionPhase.ended, value }
-    this.options.textarea.value = ''
+    this.text.take()
+    this.invokeSession(TerminalInputType.composition, value)
+  }
+
+  /** Sends a composition whose final input never came, before anything that follows it. */
+  private readonly commitAwaited = (): void => {
+    if (this.composition.phase !== CompositionPhase.awaiting) return
+    const { value } = this.composition
+    this.composition = { phase: CompositionPhase.idle }
+    this.text.take()
     this.invokeSession(TerminalInputType.composition, value)
   }
 
@@ -415,6 +457,11 @@ class BrowserInputController implements DomInputController {
     const input = event as InputEvent
     const inputType = input.inputType ?? ''
     const compositionInput = input.isComposing || inputType.includes('Composition')
+    // Chromium ends a composition for an undo without a `compositionend`.
+    if (this.composing && !compositionInput && inputType.startsWith('history')) {
+      this.setCompositionValue('')
+      this.composition = { phase: CompositionPhase.idle }
+    }
     if (
       !compositionInput &&
       (this.composition.phase === CompositionPhase.ended ||
@@ -423,11 +470,13 @@ class BrowserInputController implements DomInputController {
       this.composition = { phase: CompositionPhase.idle }
     }
     if (this.composition.phase === CompositionPhase.cancelled) {
-      this.options.textarea.value = ''
+      this.text.discardFresh()
       return
     }
+    const removed = this.text.cut()
     if (input.isComposing) {
-      this.setCompositionValue(this.options.textarea.value)
+      this.deleteTaken(removed)
+      this.setCompositionValue(this.text.fresh())
       return
     }
     const deleteSent = this.deleteSent
@@ -435,17 +484,24 @@ class BrowserInputController implements DomInputController {
     const echoed = this.keyEchoes
     this.keyEchoes = false
     // A multi-line edit fires one event per line, and the first already took the whole text.
-    const value = this.options.textarea.value
-    this.options.textarea.value = ''
+    const value = this.text.fresh()
+    this.text.take()
     if (this.composition.phase === CompositionPhase.idle && !deleteSent) {
       const controlKey = softKeyboardControlKey(inputType, value)
       if (controlKey) {
-        this.encodeSoftControlKey(controlKey)
+        this.sendSoftControlKey(controlKey, removed)
         return
       }
     }
     this.claimedSoftInput = false
-    if (value.length === 0 || echoed || restoresOldText(inputType)) return
+    if (echoed || isIgnoredEdit(inputType)) {
+      this.text.release()
+      return
+    }
+    this.deleteTaken(removed)
+    // A delete that removed nothing the program has can only leave old text behind.
+    const leavesOldText = removed === 0 && inputType.startsWith('delete')
+    if (value.length === 0 || leavesOldText) return
     if (this.composition.phase === CompositionPhase.ended) {
       const duplicate = value === this.composition.value
       this.composition = { phase: CompositionPhase.idle }
@@ -469,13 +525,21 @@ class BrowserInputController implements DomInputController {
     this.invokeSession(operation, value)
   }
 
+  /** A keyboard can move the textarea's caret, which the program's cursor does not follow. */
+  private readonly handleSelectionChange = (): void => {
+    if (this.composing) return
+    const { selectionStart, value } = this.options.textarea
+    if (selectionStart < value.length) this.text.release()
+  }
+
   private readonly handlePaste = (event: ClipboardEvent): void => {
     if (this.disposed) return
     this.deleteSent = false
     if (!event.clipboardData) return
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
-    this.options.textarea.value = ''
+    this.commitAwaited()
+    this.text.empty()
     this.invokeSession(TerminalInputType.paste, value)
   }
 
@@ -483,6 +547,12 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     this.updateModifierTracking(event)
     this.keyEchoes = false
+    if (event.type === 'keydown') this.softKeyboard = event.code === ''
+    // A soft keyboard's edit follows its key and still counts on the text being there.
+    if (event.type === 'keydown' && !isComposingKey(event, this.composing)) {
+      this.commitAwaited()
+      this.text.emptyTaken()
+    }
     if (event.type === 'keyup') this.claimedSoftInput = false
     if (this.options.claimKey?.(event)) {
       // Only unsupported keydowns (e.g. mobile Unidentified) need suppression of follow-up soft edits.
@@ -492,6 +562,7 @@ class BrowserInputController implements DomInputController {
       }
       if (event.type === 'keyup') this.suppressedShortcuts.delete(event.code)
       this.deferredMacCommandPresses.clear()
+      this.text.release()
       event.preventDefault()
       return
     }
@@ -541,8 +612,11 @@ class BrowserInputController implements DomInputController {
     operation: TerminalTextInputType,
     value: TerminalInputData,
   ): TerminalInputResult {
-    if (this.isInputDisabled()) return new Uint8Array()
-    if (this.options.claimText?.(operation, value)) return new Uint8Array()
+    if (this.isInputDisabled() || this.options.claimText?.(operation, value)) {
+      this.text.release()
+      return new Uint8Array()
+    }
+    if (operation === TerminalInputType.paste) this.text.release()
     this.beforeUserInput()
     try {
       const encoding = this.options.encoding
@@ -746,16 +820,47 @@ class BrowserInputController implements DomInputController {
     return false
   }
 
-  private encodeSoftControlKey({ code, word }: SoftControlKey): void {
+  /** Deletes what a keyboard removed or replaced in text the program already has. */
+  private deleteTaken(removed: number): void {
+    if (removed === 0) return
+    this.claimedSoftInput = false
+    this.encodeSoftControlKey(backspaceKey, removed)
+  }
+
+  private sendSoftControlKey(key: SoftControlKey, removed: number): void {
+    if (removed === 0 || key.word || this.claimedSoftInput) {
+      this.encodeSoftControlKey(key)
+      return
+    }
+    // The program's cursor is after the text, wherever the keyboard deleted in it.
+    this.encodeSoftControlKey(backspaceKey, removed)
+    if (key.code === 'Enter') this.encodeSoftControlKey(key)
+  }
+
+  private encodeSoftControlKey(key: SoftControlKey, presses = 1): void {
     const claimed = this.claimedSoftInput
     this.claimedSoftInput = false
-    if (claimed || this.isControlKeyForwarded(code) || this.isInputDisabled()) return
+    if (claimed || this.isControlKeyForwarded(key.code) || this.isInputDisabled()) {
+      this.text.release()
+      return
+    }
+    // Programs disagree on what a word is.
+    if (key.word) this.text.release()
+    for (let press = 0; press < presses && !this.disposed; press += 1) {
+      this.pressSoftControlKey(key)
+    }
+  }
+
+  private pressSoftControlKey({ code, word }: SoftControlKey): void {
     const view = this.options.textarea.ownerDocument.defaultView
     const KeyboardEventCtor = view?.KeyboardEvent ?? KeyboardEvent
     const altKey = word && this.platform === 'mac'
     const ctrlKey = word && !altKey
     const event = new KeyboardEventCtor('keydown', { altKey, code, ctrlKey, key: code })
-    if (this.options.claimKey?.(event)) return
+    if (this.options.claimKey?.(event)) {
+      this.text.release()
+      return
+    }
     this.beforeUserInput()
     const modifiers = activeModifiers(event, this.pressedModifierCodes)
     const input: TerminalKeyInput = {
@@ -860,6 +965,10 @@ class BrowserInputController implements DomInputController {
     }
   }
 
+  releaseText(): void {
+    this.text.release()
+  }
+
   resetTransientState(): void {
     this.encodingGeneration += 1
     this.claimedSoftInput = false
@@ -875,7 +984,7 @@ class BrowserInputController implements DomInputController {
     this.pressedModifierCodes.clear()
     this.forwardedKeyPresses.clear()
     this.suppressedShortcuts.clear()
-    this.options.textarea.value = ''
+    this.text.empty()
   }
 }
 
