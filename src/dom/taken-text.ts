@@ -97,8 +97,10 @@ export class TakenText {
     return this.fresh(value)
   }
 
-  take(): void {
+  take(sent?: string): void {
     this.taken = this.textarea.value
+    // Even after a tap, a field sent in full now stands at the program's cursor.
+    if (sent === this.taken) this.stale = false
     this.settleSoon()
   }
 

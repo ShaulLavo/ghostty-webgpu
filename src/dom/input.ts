@@ -822,7 +822,7 @@ class BrowserInputController implements DomInputController {
     this.composition = { phase: CompositionPhase.deleted }
     this.setCompositionValue('')
     if (value.length === 0) return
-    this.text.take()
+    this.text.take(value)
     this.invokeSession(TerminalInputType.composition, value)
   }
 

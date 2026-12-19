@@ -115,11 +115,12 @@ it.skipIf(server.browser !== 'chromium').each(['physical', 'soft'])(
 )
 
 it.skipIf(server.browser !== 'chromium').each([
-  { tap: false, commit: '', expected: ' ' },
-  { tap: true, commit: ' ', expected: '  ' },
+  { tap: false, reopen: true, commit: '', expected: ' ' },
+  { tap: true, reopen: true, commit: ' ', expected: '  ' },
+  { tap: true, reopen: false, commit: 'cㄴ', expected: 'cㄴ ' },
 ])(
   'keeps a trailing space when Backspace ends preedit and the next commit is "$commit"',
-  async ({ tap, commit, expected }) => {
+  async ({ tap, reopen, commit, expected }) => {
     using input = await inputFixture(runtime, 'linux')
     input.textarea.focus()
     await compose('x ', 1)
@@ -128,7 +129,7 @@ it.skipIf(server.browser !== 'chromium').each([
     expect(input.textarea.value).toBe(' ')
     expect(editedLine(input.output)).toBe(' ')
 
-    await compose('q', 0)
+    if (reopen) await compose('q', 0)
     if (commit) await cdp().send('Input.insertText', { text: commit })
     else await compose('')
     expect(editedLine(input.output)).toBe(expected)
