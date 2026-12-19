@@ -87,9 +87,10 @@ export async function checkEnding(
   let before = initial
   let value = initial
   const read = () => (value = sendable(textarea.value))
-  textarea.addEventListener('compositionstart', () => (before = read()))
-  textarea.addEventListener('input', read)
-  textarea.addEventListener('compositionend', read)
+  // A cancelled composition can clear the field inside the controller's own event listener.
+  textarea.addEventListener('compositionstart', () => (before = read()), true)
+  textarea.addEventListener('input', read, true)
+  textarea.addEventListener('compositionend', read, true)
   textarea.focus()
   input.key('keydown', { key: 'Unidentified', keyCode: 229 })
   document.execCommand('insertText', false, initial)
