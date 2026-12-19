@@ -29,7 +29,7 @@ const command = [
   '--stack',
   '65536',
   '--initial-memory=131072',
-  '--max-memory=268435456',
+  '--max-memory=2147483648',
   '-fstrip',
 ].concat(
   ['alloc', 'free', 'clear', 'fill', 'stamp', 'move'].map((name) => `--export=compose_${name}`),

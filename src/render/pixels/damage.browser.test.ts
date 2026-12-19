@@ -70,10 +70,14 @@ it.each([1, 1.25, 1.5, 2])(
     expect(upload.mock.calls[0]![5]).toBeLessThan(canvas.width / 2)
     const referenceCanvas = document.createElement('canvas')
     const referenceClock = new TestClock()
+    const referenceAsset = new URL('../../../canvas-compose.wasm', import.meta.url)
+    // A memory of its own, so that its growth cannot empty the submitted frame compared below.
+    referenceAsset.searchParams.set('painter', 'reference')
     const reference = await CanvasTerminalRenderer.create({
       ...options,
       canvas: referenceCanvas,
       schedulerClock: referenceClock,
+      compositorAsset: referenceAsset,
     })
     cleanups.push(() => reference.dispose())
     const referenceUpload = vi.spyOn(referenceCanvas.getContext('2d')!, 'putImageData')
