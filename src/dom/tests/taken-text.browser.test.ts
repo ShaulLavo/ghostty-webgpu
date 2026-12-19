@@ -375,6 +375,20 @@ describe.each(modes)('text the $name terminal already took', ({ hooks, options }
     expect(output).toEqual(['你'])
   })
 
+  it('restores the original line when undo clears the field after Delete', async () => {
+    using input = await create()
+    const { textarea, output } = input
+    textarea.focus()
+    softType(input, 'hello world')
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    compose(input, '', 'help world')
+    textarea.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentForward' }))
+    compose(input, '', 'hel world')
+    textarea.value = ''
+    textarea.dispatchEvent(new InputEvent('input', { inputType: 'historyUndo' }))
+    expect(output.join('')).toBe(`hello world${'\x7f'.repeat(8)} world${'\x7f'.repeat(6)}lo world`)
+  })
+
   it('comes back when an undo interrupts a composition that changed it', async () => {
     using input = await create()
     input.textarea.focus()

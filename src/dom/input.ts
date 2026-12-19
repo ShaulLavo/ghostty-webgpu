@@ -470,8 +470,9 @@ class BrowserInputController implements DomInputController {
   private undoComposition(): void {
     this.composition = { phase: CompositionPhase.idle }
     this.setCompositionValue('')
-    if (this.text.undoingDelete) this.deleteTaken(this.text.cut())
-    const value = this.text.restoreDeleted()
+    const restored = this.text.undoValue()
+    this.deleteTaken(this.text.cut(restored))
+    const value = this.text.restoreDeleted(restored)
     this.text.take()
     this.text.release()
     if (value.length > 0) this.invokeSession(TerminalInputType.text, value)

@@ -9,8 +9,8 @@ const standIn = ' '
  */
 export class TakenText {
   private taken = ''
-  /** Text at composition start, until a plain delete gives the browser a separate undo step. */
-  private takenBefore: string | undefined
+  /** The line before the composition, even if a delete later sends part of it again. */
+  private takenBefore = ''
   /** Where new text starts, and how much taken text follows it. */
   private freshStart = 0
   private takenAfter = 0
@@ -27,13 +27,12 @@ export class TakenText {
   ) {}
 
   /** Finds the new text, and counts the taken characters that must be deleted before it. */
-  cut(): number {
+  cut(value = this.textarea.value): number {
     this.wordDeleted = false
     if (this.stale) {
       this.findTyped()
       return 0
     }
-    const { value } = this.textarea
     this.takenAfter = 0
     this.freshStart = this.taken.length
     if (value.startsWith(this.taken)) return 0
@@ -57,8 +56,7 @@ export class TakenText {
   }
 
   /** The new text that `cut` found. */
-  fresh(): string {
-    const { value } = this.textarea
+  fresh(value = this.textarea.value): string {
     return value.slice(this.freshStart, value.length - this.takenAfter)
   }
 
@@ -78,21 +76,18 @@ export class TakenText {
   takeCompositionDelete(): string | undefined {
     if (this.taken === this.takenBefore) return undefined
     const value = this.stale ? '' : this.fresh()
-    this.takenBefore = undefined
     this.take()
     return value
   }
 
-  get undoingDelete(): boolean {
-    return !this.stale && this.takenBefore === undefined
+  /** Chromium restores a separate edit on undo, but can clear the field for the whole composition. */
+  undoValue(): string {
+    return this.textarea.value || this.takenBefore
   }
 
-  /** Chromium can clear the textarea on undo, unless it is undoing a separate delete. */
-  restoreDeleted(): string {
+  restoreDeleted(value: string): string {
     if (this.stale) return ''
-    if (this.undoingDelete) return this.fresh()
-    if (!this.takenBefore?.startsWith(this.taken)) return ''
-    return this.takenBefore.slice(this.taken.length)
+    return this.fresh(value)
   }
 
   take(): void {
@@ -144,7 +139,7 @@ export class TakenText {
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = ''
-    this.takenBefore = undefined
+    this.takenBefore = ''
     this.stale = false
     this.textarea.value = ''
   }
