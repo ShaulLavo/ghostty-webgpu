@@ -1,4 +1,4 @@
-import { isUnicodeScalar, layoutCharacter } from '../term/key-text.js'
+import { isUnicodeScalar, layoutCharacter, physicalCharacter } from '../term/key-text.js'
 import type { TerminalKeyInput } from '../term/types.js'
 import { keyLetter } from './option-as-alt.js'
 
@@ -42,6 +42,8 @@ export class KeyboardLayout {
       if (letter) return letter.toLowerCase()
     }
     const mapped = this.map?.get(event.code)
-    return mapped && isUnicodeScalar(mapped) ? mapped : undefined
+    if (mapped && isUnicodeScalar(mapped)) return mapped
+    // Keep the fallback with the press even if Shift is released or the layout arrives later.
+    return physicalCharacter(input.code)
   }
 }

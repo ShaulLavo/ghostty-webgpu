@@ -83,6 +83,11 @@ export function layoutCharacter(input: TerminalKeyInput): string | undefined {
   return modifiers.shift ? undefined : text
 }
 
+export function physicalCharacter(code: string): string | undefined {
+  const point = unshiftedCodepointByCode[code]
+  return point === undefined ? undefined : String.fromCodePoint(point)
+}
+
 export function unshiftedCodepoint(input: TerminalKeyInput, kitty: boolean): number {
   // The legacy encoder uses the physical US character for control and Alt transformations.
   const physical = unshiftedCodepointByCode[input.code] ?? 0

@@ -21,18 +21,45 @@ it.each([false, true])(
   },
 )
 
+function setKeyboard(keyboard: unknown) {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'keyboard')
+  Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard })
+  onTestFinished(() => {
+    if (original) Object.defineProperty(navigator, 'keyboard', original)
+    else Reflect.deleteProperty(navigator, 'keyboard')
+  })
+}
+
+it.each([false, true])(
+  'keeps the AZERTY fallback after Shift is released without a layout map, worker %s',
+  async (worker) => {
+    setKeyboard(undefined)
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>15u')
+    const shift = { code: 'ShiftLeft', key: 'Shift' }
+    const digit = { code: 'Digit2', key: 'é' }
+    input.key('keydown', { ...shift, shiftKey: true })
+    input.key('keydown', { code: 'Digit2', key: '2', shiftKey: true })
+    input.key('keyup', shift)
+    input.key('keydown', { ...digit, repeat: true })
+    input.key('keyup', digit)
+    expect(input.output).toEqual([
+      '\x1b[57441;2u',
+      '\x1b[50;2u',
+      '\x1b[57441;1:3u',
+      '\x1b[50;1:2u',
+      '\x1b[50;1:3u',
+    ])
+  },
+)
+
 it.each([true, false])(
   'refreshes the AZERTY map with layout events available: %s',
   async (events) => {
-    const original = Object.getOwnPropertyDescriptor(navigator, 'keyboard')
     const map = new Map([['Digit2', 'é']])
     const target = new EventTarget()
     const keyboard = Object.assign(events ? target : {}, { getLayoutMap: async () => new Map(map) })
-    Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard })
-    onTestFinished(() => {
-      if (original) Object.defineProperty(navigator, 'keyboard', original)
-      else Reflect.deleteProperty(navigator, 'keyboard')
-    })
+    setKeyboard(keyboard)
     using input = await inputFixture(runtime, 'linux')
     input.session.write('\x1b[>13u')
     input.key('keydown', { code: 'Digit2', key: '2', shiftKey: true })
