@@ -1,5 +1,23 @@
 # ghostty-webgpu
 
+## 0.3.43
+
+### Patch Changes
+
+- Fix Backspace and replaced words with Android keyboards. After typed, swiped or clipboard text,
+  HeliBoard's Backspace did nothing, and neither did the first Backspace after a word swiped on
+  Google's keyboard. A suggestion tapped after a swiped word now replaces it, and fast Korean typing
+  keeps its syllables together. A composition that an undo interrupts no longer blocks the keys after
+  it, and one that a line break interrupts is no longer lost.
+- A borrowed runtime may still be loading. Pass the promise from `GhosttyRuntime.create()` as `runtime: { kind: 'borrowed', runtime }` and the terminal downloads its renderer at the same time, instead of after the runtime is ready.
+- The paste shortcut follows the keyboard layout. On Dvorak, Ctrl+V sent `^V` instead of pasting and
+  Ctrl+K sent nothing. Holding C and then adding the copy modifiers no longer copies on every repeat,
+  and on macOS a key released while Command was down no longer stays held for the program.
+- Loading a font for ligatures from a URL no longer risks freezing the page in Safari. A WebKit bug can hang a page for good when a stream's reader is released, and the download ended with that call.
+- All Canvas pixel painters on a page now share one WebAssembly memory instead of making one each.
+  Browsers limit how many memories a page and its workers may have, and every terminal's startup
+  painter used one until garbage collection. The page keeps the shared memory, which can grow to 2 GiB.
+
 ## 0.3.42
 
 ### Patch Changes
