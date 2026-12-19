@@ -63,7 +63,8 @@ export const Terminal = Object.freeze({
 })
 export { TerminalWorkerError } from '../transport/worker-errors.js'
 export { TerminalWorkerPool, type TerminalWorkerPoolOptions } from './pool.js'
-export type { TerminalApi, TerminalResult } from '../dom/terminal-api.js'
+export type { SurfacePreparation, SurfaceRelease } from '../render/shared/surface.js'
+export type { SurfaceResult, TerminalApi, TerminalResult } from '../dom/terminal-api.js'
 export type {
   TerminalLogicalCell,
   TerminalLogicalLine,

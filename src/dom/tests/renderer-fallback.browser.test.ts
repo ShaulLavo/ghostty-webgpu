@@ -279,3 +279,22 @@ describe('runtime renderer fallback in the DOM host', () => {
     expect(errors).toEqual([])
   })
 })
+
+it('keeps the replacement surface empty after WebGL loss until an explicit draw', async () => {
+  const { terminal, errors, observations } = await fixture()
+  const canvas = requiredCanvas(terminal)
+  const frames = observations.frames
+  const before = terminal.visibleLines()
+  expect(terminal.releaseSurface()).toBe('released')
+  terminal.write('\r\x1b[2Kreplacement')
+  await loseContext(terminal)
+  const replacement = requiredCanvas(terminal)
+  expect(replacement).not.toBe(canvas)
+  expect([canvas.width, canvas.height, replacement.width, replacement.height]).toEqual([0, 0, 0, 0])
+  expect(observations.frames).toBe(frames)
+  expect(terminal.visibleLines()).toEqual(before)
+  expect(terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[1]?.trimEnd()).toBe('replacement')
+  expect(replacement.width).toBeGreaterThan(0)
+  expect(errors).toEqual([])
+})

@@ -276,6 +276,20 @@ describe('Terminal DOM host', () => {
     return terminal
   }
 
+  it('keeps an unsupported custom renderer live without clearing its surface', async () => {
+    const recording: RendererRecording = {}
+    const terminal = await trackedTerminal({ rendererFactory: recordingRendererFactory(recording) })
+    await terminal.open(trackedHost())
+    const canvas = terminal.canvas!
+    const dimensions = [canvas.width, canvas.height]
+    expect(terminal.releaseSurface()).toBe('live')
+    expect(terminal.prepareSurface()).toBe('cancelled')
+    terminal.write('still live')
+    expect(recording.renderer?.notifications).toContain('write')
+    expect(recording.renderer?.documentVisible.at(-1)).toBe(true)
+    expect([canvas.width, canvas.height]).toEqual(dimensions)
+  })
+
   it('projects constructor cursor text before the first renderer opens', async () => {
     const seed = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
     const cursorText = { b: 30, g: 20, r: 10 }

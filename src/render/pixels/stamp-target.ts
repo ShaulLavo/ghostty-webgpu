@@ -162,10 +162,8 @@ export class StampTarget implements PixelTarget, PaintTarget {
       height % rowHeight !== 0
     )
       throw createGhosttyError('canvas.frame', 'Canvas pixels require integer device geometry')
-    this.frame.dispose()
+    this.releaseFrame()
     this.cache.resize(width, height)
-    if (this.offset) this.kernel.release(this.offset)
-    this.offset = 0
     this.width = width
     this.height = height
     this.rowHeight = rowHeight
@@ -237,11 +235,16 @@ export class StampTarget implements PixelTarget, PaintTarget {
     this.rasterizer = undefined
     this.primitiveCanvas = undefined
     this.primitiveContext = undefined
+    this.releaseFrame()
+    this.disposed = true
+  }
+
+  releaseFrame(): void {
+    this.requireWritable()
     this.frame.dispose()
     this.cache.dispose()
     if (this.offset) this.kernel.release(this.offset)
     this.offset = 0
-    this.disposed = true
   }
 
   save(): void {

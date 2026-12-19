@@ -90,3 +90,24 @@ it.each(['webgl', 'webgpu'] as const)(
     }
   },
 )
+
+it.each(['webgl', 'webgpu'] as const)(
+  'admits pooled %s surface requests without blocking the drain or cancellation',
+  async (backend) => {
+    const terminal = await open(backend, true)
+    await terminal.releaseSurface()
+    await terminal.write('first')
+    await terminal.setFont({ size: 21 })
+    const obsolete = terminal.prepareSurface()
+    await terminal.write(' second')
+    await terminal.releaseSurface()
+    expect(await obsolete).toBe('cancelled')
+    const current = terminal.prepareSurface()
+    await terminal.write(' third')
+    expect(terminal.submittedFrame).toBeUndefined()
+    releaseSignals()
+    expect(await current).toBe('ready')
+    expect(shown(terminal)).toContain('first second third')
+    expect(terminal.submittedFrame?.font.settings.size).toBe(21)
+  },
+)

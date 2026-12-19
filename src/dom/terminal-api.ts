@@ -1,3 +1,4 @@
+import type { SurfacePreparation, SurfaceRelease } from '../render/shared/surface.js'
 import type { Extension, ExtensionHandle, TerminalInputHandler } from '../extensions/types.js'
 import type { SelectionCoordinates, SelectionPoint } from '../core/selection.js'
 import type {
@@ -42,6 +43,10 @@ export type TerminalResult<Mode extends 'sync' | 'async', Value> = Mode extends 
   ? Promise<Value>
   : Value
 
+export type SurfaceResult<Mode extends 'sync' | 'async'> = Mode extends 'async'
+  ? Promise<SurfacePreparation>
+  : SurfacePreparation | Promise<SurfacePreparation>
+
 /** Host operations keep their return convention across execution actors. */
 export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   readonly inputModes: TerminalInputModes
@@ -60,6 +65,10 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   /** Send input from an extension or input owner without offering it back to input handlers. */
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult>
   open(parent: HTMLElement): Promise<void>
+  /** Pause painting and retire the owned backing, or report that the renderer stayed live. */
+  releaseSurface(): TerminalResult<Mode, SurfaceRelease>
+  /** Submit and publish a current image before revealing a covered terminal. */
+  prepareSurface(): SurfaceResult<Mode>
   connectInput(handler: TerminalInputHandler): TerminalResult<Mode, TerminalInputConnection>
   use<Api = void>(extension: Extension<Api>): TerminalResult<Mode, ExtensionHandle<Api>>
   on<Type extends GhosttyWebGpuTerminalEventType>(

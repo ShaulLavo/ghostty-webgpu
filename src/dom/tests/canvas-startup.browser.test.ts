@@ -598,3 +598,30 @@ it('opens already fitted so the first frame and GPU handoff never flash an 80x24
     expect(rect).toEqual({ width: expectedWidth, height: expectedHeight })
   }
 })
+
+it.for(['webgl2', 'webgpu'] as const)(
+  'keeps a delayed %s startup surface empty until preparation',
+  async (backend, context) => {
+    if (backend === 'webgpu' && !(await navigator.gpu?.requestAdapter()))
+      return context.skip('No WebGPU adapter')
+    const gpu = backend === 'webgl2' ? holdWebGl() : holdWebGpu()
+    const { terminal, canvas, host } = await open(backend)
+    terminal.write('before')
+    await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
+    const pending = gpu.create.mock.calls[0]![0].canvas as HTMLCanvasElement
+    expect(terminal.releaseSurface()).toBe('released')
+    terminal.write(' later')
+    host.style.width = '400px'
+    gpu.release()
+    await gpu.create.mock.results[0]!.value
+    expect(pixels(pending)).toBe(0)
+    expect(pixels(canvas)).toBe(0)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    expect(terminal.prepareSurface()).toBe('ready')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before later')
+    await expect.poll(() => terminal.diagnostics.rendererBackend).toBe(backend)
+    expect(terminal.canvas).toBe(pending)
+    expect(pixels(pending)).toBeGreaterThan(0)
+    expect(pixels(canvas)).toBe(0)
+  },
+)

@@ -3,6 +3,7 @@ import type { CanvasTerminalRenderer } from '../canvas/renderer.js'
 import type { FallbackTerminalRenderer } from './fallback.js'
 import type { WebGlTerminalRenderer } from '../webgl/renderer.js'
 import type { WebGpuTerminalRenderer } from '../webgpu/renderer.js'
+import { clearBacking, prepareBacking, releaseBacking, surfaceDemand } from './surface.js'
 import { copyFittedFont, normalizeRendererGrid } from './config.js'
 import type { InactiveCursorStyle } from './cursor.js'
 import {
@@ -161,6 +162,17 @@ export class StartupTerminalRenderer {
     if (this.state.kind === StartupState.ready) this.scheduleHandoff()
   }
 
+  [releaseBacking](): void {
+    const state = this.state
+    if (state.kind === StartupState.ready) state.gpu[releaseBacking]()
+    if (state.kind === StartupState.painting) state.previous[releaseBacking]()
+    this.active?.[releaseBacking]()
+  }
+
+  [prepareBacking](): boolean {
+    return this.active?.[prepareBacking]() ?? false
+  }
+
   clearTextureAtlas(): void {
     this.active?.clearTextureAtlas()
   }
@@ -248,7 +260,10 @@ export class StartupTerminalRenderer {
     this.unsubscribeRenderRequest = undefined
     this.settleStartupBackend(undefined)
     if (this.pendingFrame !== undefined) this.view.cancelAnimationFrame(this.pendingFrame)
-    if (state.kind === StartupState.ready) this.reportDisposal(state.gpu.dispose())
+    if (state.kind === StartupState.ready) {
+      state.gpu[releaseBacking]()
+      this.reportDisposal(state.gpu.dispose())
+    }
     if (state.kind === StartupState.canvas || state.kind === StartupState.ready) {
       state.renderer.retire()
       return
@@ -296,7 +311,11 @@ export class StartupTerminalRenderer {
 
   private async startGpu(): Promise<void> {
     const { signal } = this
-    const makeCanvas = () => this.view.document.createElement('canvas')
+    const makeCanvas = () => {
+      const target = this.view.document.createElement('canvas')
+      clearBacking(target)
+      return target
+    }
     let canvas: HTMLCanvasElement | undefined = makeCanvas()
     try {
       const gpu = await this.createGpu({
@@ -318,6 +337,7 @@ export class StartupTerminalRenderer {
         onError: this.handleGpuError,
       })
       if (!gpu) {
+        if (canvas) clearBacking(canvas)
         this.settleStartupBackend(
           this.state.kind === StartupState.disposed || signal.aborted
             ? undefined
@@ -327,10 +347,12 @@ export class StartupTerminalRenderer {
       }
       if (this.state.kind !== StartupState.canvas || signal.aborted) {
         this.settleStartupBackend(undefined)
+        gpu[releaseBacking]()
         await gpu.dispose()
         return
       }
       gpu.setDocumentVisible(false)
+      if (this.options[surfaceDemand]?.released) gpu[releaseBacking]()
       this.state = { kind: StartupState.ready, renderer: this.state.renderer, gpu }
       if (!this.documentVisible) this.resolveBackendWaiters(gpu.backend)
       this.scheduleHandoff()
@@ -340,6 +362,7 @@ export class StartupTerminalRenderer {
           ? undefined
           : RendererBackend.canvas2d,
       )
+      if (canvas) clearBacking(canvas)
       this.handleGpuError(cause)
     }
   }
@@ -403,6 +426,7 @@ export class StartupTerminalRenderer {
     if (state.kind !== StartupState.painting) return
     this.state = { kind: StartupState.canvas, renderer: state.previous }
     this.settleStartupBackend(RendererBackend.canvas2d)
+    state.renderer[releaseBacking]()
     this.reportDisposal(state.renderer.dispose())
     state.previous.setDocumentVisible(this.documentVisible)
     state.previous[seedBlinkPhase](phase)

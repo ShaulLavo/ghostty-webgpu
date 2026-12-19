@@ -1,3 +1,4 @@
+import { surfaceDemand, TerminalSurface } from '../render/shared/surface.js'
 import { captureSubmission, capturedSubmission, displayedRows } from '../core/frame-observers.js'
 import { createGhosttyError } from '../core/error.js'
 import {
@@ -142,7 +143,9 @@ export class LocalTerminalExecution {
   private layout?: SubmittedLayout
   private lastFrame?: SubmittedTextFrame
   private lastFullFrame?: RendererFrameSnapshot
+  readonly surface = new TerminalSurface(() => this.rendererValue)
   private rendererValue?: GhosttyWebGpuRenderer
+  private unsubscribeSurface?: () => void
   private summaryValue?: TerminalSubmittedSnapshot
   private linkEpoch = 0
 
@@ -188,7 +191,7 @@ export class LocalTerminalExecution {
       resize: (grid) => this.rendererValue?.resize(grid),
       schedule: () => this.rendererValue?.schedule(),
       setCursorBlinkEnabled: (enabled) => this.rendererValue?.setCursorBlinkEnabled(enabled),
-      setDocumentVisible: (visible) => this.rendererValue?.setDocumentVisible(visible),
+      setDocumentVisible: (visible) => this.surface.setVisible(visible),
       setReducedMotion: (reduced) => this.rendererValue?.setReducedMotion?.(reduced),
       setFocused: (focused) => this.rendererValue?.setFocused(focused),
       setInactiveCursorStyle: (style) => this.rendererValue?.setInactiveCursorStyle?.(style),
@@ -532,6 +535,7 @@ export class LocalTerminalExecution {
       ...options,
       bidi: this.session.bidi,
       renderState: this.session.renderState,
+      [surfaceDemand]: this.surface,
       [captureSubmission]: () => this.sampleSubmission(),
       [promptCursorHidden]: () => this.session[promptCursorHidden],
     }
@@ -545,6 +549,9 @@ export class LocalTerminalExecution {
       )
     }
     this.rendererValue = renderer
+    this.unsubscribeSurface = rendererOptions.renderState.subscribeRenderRequest?.(() =>
+      this.surface.wake(),
+    )
     return this.renderer
   }
 
@@ -554,6 +561,9 @@ export class LocalTerminalExecution {
   }
 
   private disposeRenderer(): void {
+    this.surface.dispose()
+    this.unsubscribeSurface?.()
+    this.unsubscribeSurface = undefined
     const renderer = this.rendererValue
     this.rendererValue = undefined
     renderer?.dispose()

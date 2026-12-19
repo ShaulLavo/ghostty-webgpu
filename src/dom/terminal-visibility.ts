@@ -1,6 +1,7 @@
 export function observeTerminalVisibility(
   root: HTMLElement,
   onVisible: (visible: boolean) => void,
+  onResize?: () => void,
 ): () => void {
   let stopped = false
   const intersection = new IntersectionObserver(
@@ -19,6 +20,7 @@ export function observeTerminalVisibility(
   const resize = new ResizeObserver(() => {
     if (stopped) return
     // Zero-size targets can keep the same intersection ratio, so request a fresh entry.
+    onResize?.()
     intersection.unobserve(root)
     intersection.observe(root)
   })

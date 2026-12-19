@@ -1,3 +1,10 @@
+import {
+  clearBacking,
+  prepareBacking,
+  releaseBacking,
+  surfaceDemand,
+  type SurfaceOptions,
+} from './surface.js'
 import type { DomTerminalRenderer } from '../dom/renderer.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import type { CanvasTerminalRenderer } from '../canvas/renderer.js'
@@ -48,7 +55,7 @@ export class FallbackTerminalRenderer {
   private documentVisible = true
   private focused = false
   private inactiveCursorStyle?: InactiveCursorStyle
-  private readonly options: WebGpuTerminalRendererOptions
+  private readonly options: WebGpuTerminalRendererOptions & SurfaceOptions
   private state: FallbackState
 
   private constructor(
@@ -125,6 +132,16 @@ export class FallbackTerminalRenderer {
 
   [seedBlinkPhase](phase: BlinkPhase): void {
     this.activeRenderer?.[seedBlinkPhase](phase)
+  }
+
+  [releaseBacking](): void {
+    this.activeRenderer?.[releaseBacking]()
+    if (!this.activeRenderer) clearBacking(this.options.canvas)
+  }
+
+  [prepareBacking](): boolean {
+    if (this.state.kind === FallbackPhase.failed) this.switchRenderer()
+    return this.activeRenderer?.[prepareBacking]() ?? false
   }
 
   clearTextureAtlas(): void {
@@ -232,13 +249,16 @@ export class FallbackTerminalRenderer {
   }
 
   private switchRenderer(): void {
-    if (this.state.kind !== RendererBackend.webgl2) return
+    if (this.state.kind !== RendererBackend.webgl2 && this.state.kind !== FallbackPhase.failed)
+      return
     const renderer = this.state.renderer
     this.state = { kind: FallbackPhase.switching, renderer }
     this.reportDisposal(renderer.dispose())
+    if (this.options[surfaceDemand]) clearBacking(this.options.canvas)
     void this.createReplacement().catch((cause: unknown) => {
       if (this.state.kind === FallbackPhase.disposed) return
       this.state = { kind: FallbackPhase.failed, renderer }
+      this.options[surfaceDemand]?.fail(cause)
       this.options.onError?.(cause)
     })
   }
@@ -248,19 +268,23 @@ export class FallbackTerminalRenderer {
     const canvas = this.replaceCanvas()
     if (this.state.kind === FallbackPhase.disposed) return
     this.options.canvas = canvas
+    if (this.options[surfaceDemand]?.released) clearBacking(canvas)
     const renderer = await this.createReplacementRenderer(canvas)
     if (!renderer) return
     if (this.state.kind !== FallbackPhase.switching) {
+      if (this.options[surfaceDemand]) renderer[releaseBacking]()
       await renderer.dispose()
       return
     }
     try {
+      if (this.options[surfaceDemand]?.released) renderer[releaseBacking]()
       this.applySettings(renderer)
     } catch (cause) {
       this.reportDisposal(renderer.dispose())
       throw cause
     }
     this.state = { kind: renderer.backend, renderer }
+    this.options[surfaceDemand]?.wake()
   }
 
   private async createReplacementRenderer(

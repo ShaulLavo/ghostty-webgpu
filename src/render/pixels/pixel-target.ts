@@ -24,6 +24,7 @@ export interface PixelTarget {
   /** Moves framebuffer rows after the output canvas has copied the same rows. */
   copyRows(offset: number): void
   present(): void
+  releaseFrame?(): void
   dispose(): void
 }
 

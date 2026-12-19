@@ -1,6 +1,7 @@
 import type { RowBidiMapper } from '../../bidi/row.js'
 import { paintedBidiCursor } from '../../bidi/loader.js'
 import { rowNeedsTextBlink } from './text-blink.js'
+import { prepareBacking, releaseBacking } from './surface.js'
 import { FrameObserver } from './frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { ReadRowsOptions, RenderCursorSnapshot, RenderRow } from '../../core/types.js'
@@ -29,6 +30,7 @@ export type RowThemeInvalidation = 'all' | 'cursor'
 export interface RowRendererSurface {
   readonly paintsCanvas: boolean
   beginFrame?(): void
+  release?(): void
   dispose(): void
   paint(
     row: RenderRow,
@@ -59,7 +61,8 @@ export class RowTerminalRenderer {
     submittedFrames: 0,
   }
   private needsFullRebuild = true
-  private readonly frames: FrameObserver
+  private backed = true
+  protected readonly frames: FrameObserver
   private readonly overlayRows = new Set<number>()
   private readonly renderState: RenderStateSource
   private readonly unsubscribeRenderRequest?: () => void
@@ -84,6 +87,7 @@ export class RowTerminalRenderer {
         ? { ...options, retainDisplayedText: false, needsFrameRows: () => true }
         : options,
     )
+    this.backed = !this.frames.demand?.released
     this.renderState = options.renderState
     this.themeInput = mergeRendererTheme(options.theme)
     this.theme = canonicalRendererTheme(this.themeInput)
@@ -102,6 +106,23 @@ export class RowTerminalRenderer {
     )
     if (surface.paintsCanvas) this.frames.activateCanvasImage()
     this.scheduler.schedule()
+  }
+
+  [releaseBacking](): void {
+    if (!this.backed || !this.surface.paintsCanvas) return
+    this.backed = false
+    this.frames.resize()
+    this.needsFullRebuild = true
+    this.surface.release?.()
+  }
+
+  [prepareBacking](): boolean {
+    if (this.disposed) return false
+    if (!this.backed) {
+      this.surface.resize(this.font, this.grid)
+      this.backed = true
+    }
+    return this.frames.prepare(this.scheduler)
   }
 
   get canPaint(): boolean {
@@ -186,7 +207,7 @@ export class RowTerminalRenderer {
   setFont(font: TerminalFittedFont): void {
     const next = copyFittedFont(font)
     if (fittedFontsEqual(this.font, next)) return
-    this.surface.resize(next, this.grid)
+    if (this.backed) this.surface.resize(next, this.grid)
     this.font = next
     this.frames.resize(this.grid.rows)
     this.invalidateAll()
@@ -231,7 +252,7 @@ export class RowTerminalRenderer {
   }
 
   private drawFrame(): void {
-    if (this.disposed) return
+    if (this.disposed || !this.backed) return
     const damage = this.renderState.update()
     if (this.renderState.hasSnapshot === false) return
     const cursor = this.renderState.readCursor()
@@ -339,7 +360,7 @@ export class RowTerminalRenderer {
   }
 
   private resizeCanvas(): void {
-    this.surface.resize(this.font, this.grid)
+    if (this.backed) this.surface.resize(this.font, this.grid)
   }
 
   protected readRows(options: ReadRowsOptions = {}): readonly RenderRow[] {

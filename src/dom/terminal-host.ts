@@ -33,7 +33,7 @@ import { TerminalHostInput } from './terminal-host-input.js'
 import { isTouch } from './touch.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
-import { observeTerminalVisibility } from './terminal-visibility.js'
+import { TerminalHostSurface } from './terminal-host-surface.js'
 import {
   browserOutputTimingClock,
   outputTimingLimits,
@@ -49,9 +49,9 @@ import type {
   TerminalSubmittedSnapshot,
   TerminalSubmittedText,
 } from './submitted-frame.js'
-import type { TerminalApi, TerminalResult } from './terminal-api.js'
+import type { SurfaceRelease } from '../render/shared/surface.js'
+import type { SurfaceResult, TerminalApi, TerminalResult } from './terminal-api.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
-import { observeWorkerLayout, workerLayout } from './worker-layout.js'
 import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
 import type {
   TerminalAppearance,
@@ -157,9 +157,7 @@ function fittedFontSettingsEqual(
 export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements TerminalApi<Mode> {
   private readonly commands: LocalTerminalExecution['commands'] | WorkerTerminalExecution
   private readonly accessibility: TerminalHostAccessibility
-  private documentVisible = true
-  private elementVisible = true
-  private readonly renderWhenOffscreen: boolean
+  private readonly surface: TerminalHostSurface
   private publicFrameSource?: TerminalSubmittedSnapshot
   private publicFrame?: TerminalSubmittedFrame
   private readonly autoFit: boolean
@@ -231,7 +229,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       options.accessibleLabel,
       {
         frame: () => this.execution.submittedFrame,
-        visible: () => this.documentVisible,
+        visible: () => this.surface.foreground,
         onError: (cause, operation) => this.reportError(cause, operation),
       },
     )
@@ -256,7 +254,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         lastFrame: () => this.lastFrame,
         noteInput: () => this.writeQueue.noteInput(),
         onError: (cause, operation) => this.reportError(cause, operation),
-        setDocumentVisible: (visible) => this.setDocumentVisible(visible),
+        setDocumentVisible: (visible) => {
+          this.surface.setForeground(visible)
+          this.accessibility.visibilityChanged(visible)
+        },
         setFocused: (focused) => this.handleFocused(focused),
         setReducedMotion: (reduced) => this.renderer?.setReducedMotion?.(reduced),
       },
@@ -278,7 +279,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.bidi = options.bidi ?? false
     this.textBlink = options.textBlink ?? false
     this.ligatures = options.ligatures
-    this.renderWhenOffscreen = options.renderWhenOffscreen === true
     this.rendererMode = options.rendererMode
     this.presentation = options.presentation
     this.outputTimingLimits = outputTimingLimits(options.outputTiming)
@@ -290,6 +290,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.scrollbarWidthValue =
       options.scrollbar === false ? 0 : scrollbarWidth(options.scrollbar?.width)
 
+    this.surface = new TerminalHostSurface(execution, {
+      autoFit: this.autoFit,
+      renderWhenOffscreen: options.renderWhenOffscreen === true,
+      environment: this.fitEnvironment,
+      scrollbarWidth: this.scrollbarWidthValue,
+      elements: () => this.elementsValue,
+      fit: () => this.fit,
+      fixedRatio: () => this.fittedFont?.pixelRatio,
+      measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
+      flush: () => this.writeQueue.flush(),
+      visibilityChanged: (visible) => this.outputTimingTracker?.visibilityChanged(visible),
+      report: (cause, operation) => this.reportError(cause, operation),
+    })
     const elements = options.elements
     if (elements) {
       this.elementsValue = elements
@@ -447,8 +460,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (renderer) this.installRenderer(renderer)
       renderer = undefined
       this.reconcileRendererAppearance(elements, initialAppearance)
-      this.setDocumentVisible(elements.root.ownerDocument.visibilityState !== 'hidden')
-      this.installVisibility(elements)
+      this.cleanup.add(this.surface.attach(elements))
+      this.accessibility.visibilityChanged(this.surface.foreground)
       this.cleanup.add(() => this.accessibility.dispose())
       this.accessibility.attach(elements)
       this.installScrollbar(elements, initialFit?.result.scrollbarWidth)
@@ -753,6 +766,17 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(undefined)
   }
 
+  releaseSurface(): TerminalResult<Mode, SurfaceRelease> {
+    this.ensureOpen()
+    if (this.execution.kind === 'async') return this.result(this.execution.releaseSurface())
+    return this.result(this.execution.surface.release())
+  }
+
+  prepareSurface(): SurfaceResult<Mode> {
+    this.ensureOpen()
+    return this.surface.prepare() as SurfaceResult<Mode>
+  }
+
   clearTextureAtlas(): TerminalResult<Mode, void> {
     this.ensureOpen()
     if (this.execution.kind === 'async') return this.result(this.execution.clearTextureAtlas())
@@ -999,10 +1023,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
           internal: { actor: 'worker', capability: 'presentation' },
         })
       this.execution.setFrameListener((snapshot) => this.handleFrame(snapshot))
-      this.fittedFont = await this.execution.open(
-        elements,
-        workerLayout(elements, 1, this.scrollbarWidthValue, this.autoFit, this.fitEnvironment),
-      )
+      this.fittedFont = await this.execution.open(elements, this.surface.measure(elements))
       this.layoutCommitted = true
       return undefined
     }
@@ -1122,7 +1143,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return new OutputTimingTracker({
       clock: browserOutputTimingClock(),
       limits: this.outputTimingLimits,
-      visible: () => this.renderVisible,
+      visible: () => this.surface.visible,
       renderHeld: () => this.execution.renderHeld,
       measuresPresentation: this.execution.kind === 'sync',
       pendingFrame: () => this.execution.kind === 'sync' && this.renderer?.hasPendingFrame === true,
@@ -1229,22 +1250,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialDesiredPadding?: TerminalElementPadding,
   ): void {
     if (this.execution.kind === 'async') {
-      const execution = this.execution
-      let identity = 1
-      const update = () => {
-        const layout = workerLayout(
-          elements,
-          ++identity,
-          this.scrollbarWidthValue,
-          this.autoFit,
-          this.fitEnvironment,
-        )
-        this.writeQueue.flush()
-        void execution.layout(layout).catch((cause: unknown) => this.reportError(cause, 'layout'))
-      }
-      this.cleanup.add(observeWorkerLayout(elements, update, this.fitEnvironment))
+      this.cleanup.add(this.surface.observeLayout(elements, this.execution))
       return
     }
+    const surface = this.execution.surface
     const refreshFontResources = () => {
       this.runUiOperation('appearance.font-resources', () => {
         if (this.autoFit) this.fit?.refreshFontResources()
@@ -1271,6 +1280,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       getScrollbarWidth: () => this.scrollbarWidthValue,
       initialResult: initialFit,
       onFit: (result) => this.applyFit(result),
+      onMeasure: () => surface.wake(),
       padding: this.padding ?? initialDesiredPadding,
       paddingElement: elements.canvas,
       signal: elements.signal,
@@ -1393,41 +1403,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private handleSelection(selection: GhosttyWebGpuTerminalEventMap['selection']): void {
     this.renderer?.notifySelectionChange()
     this.events.emit('selection', selection)
-  }
-
-  private get renderVisible(): boolean {
-    return this.documentVisible && this.elementVisible
-  }
-
-  private installVisibility(elements: TerminalElements): void {
-    if (this.renderWhenOffscreen) return
-    this.cleanup.add(
-      observeTerminalVisibility(elements.root, (visible) => this.setElementVisible(visible)),
-    )
-  }
-
-  private setElementVisible(visible: boolean): void {
-    if (this.stateValue === TerminalLifecycle.disposed || this.elementVisible === visible) return
-    this.elementVisible = visible
-    this.synchronizeRenderVisibility()
-  }
-
-  private setDocumentVisible(visible: boolean): void {
-    this.documentVisible = visible
-    this.accessibility.visibilityChanged(visible)
-    this.synchronizeRenderVisibility()
-  }
-
-  private synchronizeRenderVisibility(): void {
-    const visible = this.renderVisible
-    this.outputTimingTracker?.visibilityChanged(visible)
-    if (this.execution.kind === 'async') {
-      void this.execution
-        .visible(visible)
-        .catch((cause: unknown) => this.reportError(cause, 'visibility'))
-      return
-    }
-    this.renderer?.setDocumentVisible(visible)
   }
 
   private handleFocused(focused: boolean): void {

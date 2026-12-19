@@ -1,7 +1,7 @@
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
-import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
+import { Terminal as WorkerTerminal, TerminalWorkerPool } from '../../../dist/worker/index.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { CanvasTerminalRenderer } from '../../render/canvas/renderer.js'
 import { DomTerminalRenderer } from '../../render/dom/renderer.js'
@@ -53,7 +53,11 @@ async function intersection(element: Element, visible: boolean): Promise<void> {
 
 async function fixture(
   backend: Backend,
-  options: { renderWhenOffscreen?: boolean; presentation?: 'immediate' } = {},
+  options: {
+    renderWhenOffscreen?: boolean
+    presentation?: 'immediate'
+    pool?: TerminalWorkerPool
+  } = {},
 ) {
   if (backend === 'webgpu' || backend === 'worker-webgpu') requireWebGpu()
   if (backend === 'worker-webgl2') await requireWorkerWebGl()
@@ -65,6 +69,7 @@ async function fixture(
   let terminal: TerminalApi
   if (backend === 'worker-webgpu' || backend === 'worker-webgl2') {
     terminal = await WorkerTerminal.create({
+      pool: options.pool,
       renderWhenOffscreen: options.renderWhenOffscreen,
       accessibility: {},
       backend: backend === 'worker-webgpu' ? 'webgpu' : 'webgl',
@@ -297,5 +302,149 @@ it.for(areaOptOuts)(
     await frames(5)
     await terminal.write(' opted out')
     await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('before opted out')
+  },
+)
+
+const surfaceCases = backends
+  .filter((name) => name !== 'dom')
+  .map((backend) => ({ backend, pooled: false }))
+const workerCases = (['worker-webgpu', 'worker-webgl2'] as const).map((backend) => ({
+  backend,
+  pooled: true,
+}))
+const surfaceBackends = surfaceCases.concat(workerCases)
+
+it.for(surfaceBackends)(
+  'prepares $backend (pooled $pooled) once with current clipped output, then resumes visibility',
+  async ({ backend, pooled }) => {
+    const pool = pooled ? new TerminalWorkerPool({ workers: 1 }) : undefined
+    const { terminal, host } = await fixture(backend, { pool })
+    const canvas = terminal.canvas!
+    const first = terminal.submittedFrame!
+    const output: string[] = []
+    terminal.onFrame(() => output.push(terminal.visibleLines()[0]!.trimEnd()))
+    expect(await terminal.releaseSurface()).toBe('released')
+    expect(await terminal.releaseSurface()).toBe('released')
+    const input: string[] = []
+    terminal.onData(({ bytes }) => {
+      input.push(new TextDecoder().decode(bytes))
+    })
+    await terminal.sendInput('typed')
+    expect(input).toEqual(['typed'])
+    await terminal.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+    expect(await terminal.getSelection()).toBe('bef')
+    await terminal.clearSelection()
+    await terminal.setFont({ size: 19 })
+    host.style.top = '200vh'
+    await intersection(terminal.element!, false)
+    host.style.top = '0'
+    await intersection(terminal.element!, true)
+    host.style.top = '200vh'
+    await intersection(terminal.element!, false)
+    expect(output).toEqual([])
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    if (!backend.startsWith('worker')) expect([canvas.width, canvas.height]).toEqual([0, 0])
+    const bytes = new TextEncoder().encode('\r\x1b[2Khidden 界')
+    const a = terminal.writeBatched(bytes.subarray(0, bytes.length - 1))
+    const b = terminal.writeBatched(bytes.subarray(bytes.length - 1))
+    host.style.width = '720px'
+    expect(await terminal.prepareSurface()).toBe('ready')
+    await Promise.all([a, b])
+    expect(output).toEqual(['hidden 界'])
+    expect(terminal.submittedFrame!.grid.columns).toBeGreaterThan(first.grid.columns)
+    expect(terminal.submittedFrame!.font.settings.size).toBe(19)
+    expect(terminal.canvas).toBe(canvas)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(output).toHaveLength(1)
+    await terminal.write(' next')
+    await frames()
+    expect(output).toHaveLength(1)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('hidden 界 next')
+    await terminal.releaseSurface()
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(output.at(-1)).toBe('hidden 界 next')
+    expect(output).toHaveLength(3)
+  },
+)
+
+it.for(surfaceBackends)(
+  'cancels $backend (pooled $pooled) at zero area and waits for a usable fit',
+  async ({ backend, pooled }) => {
+    const pool = pooled ? new TerminalWorkerPool({ workers: 1 }) : undefined
+    const { terminal, host } = await fixture(backend, { pool })
+    await terminal.releaseSurface()
+    const initial = terminal.appearance.grid
+    host.style.width = '0'
+    const pending = terminal.prepareSurface()
+    await terminal.write(' hidden')
+    expect(terminal.appearance.grid).toEqual(initial)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    await terminal.releaseSurface()
+    expect(await pending).toBe('cancelled')
+    const first = terminal.prepareSurface()
+    const second = terminal.prepareSurface()
+    await terminal.write(' later')
+    host.style.width = '640px'
+    expect(await Promise.all([first, second])).toEqual(['ready', 'ready'])
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before hidden later')
+    expect(terminal.submittedFrame!.grid.columns).toBeGreaterThan(initial.columns)
+    await terminal.releaseSurface()
+    host.style.height = '0'
+    const cancelled = terminal.prepareSurface()
+    await terminal.dispose()
+    expect(await cancelled).toBe('cancelled')
+  },
+)
+
+it.for(['canvas2d', 'worker-webgpu'] as const)(
+  'waits for foreground while the %s surface stays clipped',
+  async (backend) => {
+    const { terminal, host } = await fixture(backend)
+    host.style.top = '200vh'
+    await intersection(terminal.element!, false)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    cleanups.push(() => {
+      visibility.mockRestore()
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await terminal.releaseSurface()
+    await terminal.write(' pending')
+    const ready = terminal.prepareSurface()
+    await terminal.write(' later')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    visibility.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(await ready).toBe('ready')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before pending later')
+  },
+)
+
+it.for(workerCases)(
+  'decodes a cancelled $backend surface without publishing it or stalling a sibling',
+  async ({ backend }) => {
+    const pool = new TerminalWorkerPool({ workers: 1 })
+    const { terminal } = await fixture(backend, { pool })
+    const { terminal: peer } = await fixture(backend, { pool })
+    await terminal.releaseSurface()
+    const styled = await terminal.frameSnapshot()
+    await terminal.write(' cancelled')
+    const frames: string[] = []
+    terminal.onFrame(() => frames.push(terminal.visibleLines()[0]!.trimEnd()))
+    const prepare = terminal.prepareSurface()
+    const release = terminal.releaseSurface()
+    await peer.write(' peer')
+    expect(await prepare).toBe('cancelled')
+    expect(await release).toBe('released')
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before')
+    expect(frames).toEqual([])
+    expect(await terminal.frameSnapshot()).toEqual(styled)
+    expect(await terminal.captureViewport()).toBeUndefined()
+    await expect.poll(() => peer.visibleLines()[0]?.trimEnd()).toBe('before peer')
+    await terminal.write('\r\nnext')
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.visibleLines()[1]?.trimEnd()).toBe('next')
+    expect(frames).toEqual(['before cancelled'])
   },
 )

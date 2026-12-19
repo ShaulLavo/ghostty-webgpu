@@ -1,3 +1,4 @@
+import type { SurfaceOptions } from './surface.js'
 import type { promptCursorHidden } from '../../term/prompt-cursor.js'
 import type { NativeDisplayedFrame } from '../../core/displayed-frame.js'
 import {
@@ -52,7 +53,7 @@ export interface StartupCanvas {
   canAdopt(): boolean
 }
 
-export interface DisplayedFrameOptions {
+export interface DisplayedFrameOptions extends SurfaceOptions {
   [promptCursorHidden]?: () => boolean
   [startupCanvas]?: StartupCanvas
   [captureSubmission]?: () => object
