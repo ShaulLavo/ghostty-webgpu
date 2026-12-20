@@ -1,5 +1,13 @@
 # ghostty-webgpu
 
+## 0.3.46
+
+### Patch Changes
+
+- Deliver finalized IME text once when focus leaves the terminal or the document becomes hidden. Discard unfinished preedit and ignore trailing edits on the inactive field.
+- Move an open local terminal to a new document with `moveTo`. The terminal keeps its scrollback, input connection and event subscriptions while it rebuilds the display for the receiving window.
+- Use `releaseSurface()` to free a covered terminal's canvas backing while output continues. Call `prepareSurface()` before uncovering it to submit the current image and publish its text. Both methods work on the main thread and in dedicated and pooled workers.
+
 ## 0.3.45
 
 ### Patch Changes
