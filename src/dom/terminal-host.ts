@@ -73,23 +73,19 @@ import { createDomClipboardPolicyAdapter } from './clipboard.js'
 import { CleanupStack, invokeCleanup, type Cleanup } from './cleanup.js'
 import {
   createTerminalElements,
-  type TerminalElementPadding,
   type TerminalElements,
   type TerminalElementsOptions,
 } from './elements.js'
 import {
-  createTerminalFitController,
   fitTerminalFont,
   gridEquals,
   measurePresentation,
   fittedFontSettingsEqual,
   terminalPixelRatio,
-  type TerminalFitController,
   type TerminalFitEnvironment,
   type TerminalFitMeasurementResult,
   type TerminalFitResult,
 } from './fit.js'
-import { observeFontResources } from './font-resources.js'
 import type { LigatureFinder, TerminalLigatures } from '../render/shared/ligatures/finder.js'
 import { createTerminalScrollbar, type TerminalScrollbarController } from './scrollbar.js'
 import type {
@@ -147,10 +143,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly cleanup = new CleanupStack()
   private binding = new CleanupStack()
   private moving?: AbortController
+  private pendingFit = false
   private readonly movable: boolean
   private readonly compositorAsset?: string | URL
   private elementsValue?: TerminalElements
-  private fit?: TerminalFitController
   private fittedFont?: TerminalFittedFont
   private workerCanvasSize?: {
     readonly canvas: HTMLCanvasElement
@@ -205,7 +201,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     options: GhosttyWebGpuTerminalFromSessionOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
-    this.movable = !options.elements && !options.rendererFactory
+    this.movable =
+      execution.kind === 'sync' &&
+      options.autoFit !== false &&
+      !options.elements &&
+      !options.rendererFactory
     this.commands = execution.kind === 'sync' ? execution.commands : execution
     bindCanvasImage(this, this.canvasImages)
     bindStartupBackend(this, () => this.resolveStartupBackend())
@@ -284,7 +284,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       environment: this.fitEnvironment,
       scrollbarWidth: this.scrollbarWidthValue,
       elements: () => this.elementsValue,
-      fit: () => this.fit,
+      padding: this.padding,
+      applyFit: (result) => this.applyFit(result),
+      commitFixed: () => {
+        if (!this.fittedFont) throw new Error('Fixed terminal layout requires a measured font')
+        this.commitFixedFont(this.fittedFont)
+      },
+      clearAtlas: () => this.renderer?.clearTextureAtlas?.(),
       fixedRatio: () => this.fittedFont?.pixelRatio,
       measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
       flush: () => this.writeQueue.flush(),
@@ -404,7 +410,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   get hasPendingFrame(): boolean {
     if (this.execution.kind === 'async') return this.execution.hasPendingRequest
-    return this.renderer?.hasPendingFrame === true || this.fit?.hasPendingFrame === true
+    return this.renderer?.hasPendingFrame === true || this.surface.fit?.hasPendingFrame === true
   }
 
   get hasPendingLinkResolution(): boolean {
@@ -472,7 +478,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   ): Promise<void> {
     this.ensureOpen()
     const execution = this.execution
-    if (execution.kind !== 'sync' || !this.movable || !this.autoFit)
+    if (execution.kind !== 'sync' || !this.movable)
       throw new Error('Moving requires a local, auto-fit terminal with built-in rendering')
     if (this.moving) throw new Error('A terminal move is already in progress')
     const move = new AbortController()
@@ -499,8 +505,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         },
         rollback: () => {
           if (this.elementsValue && this.stateValue === TerminalLifecycle.open) {
-            execution.surface.release()
-            this.runUiOperation('move.rollback', () => this.prepareSurface())
+            this.runUiOperation('move.rollback', () => execution.restoreBacking())
           }
         },
         commit: (elements, staged, fit) => this.commitMove(elements, staged, fit, bidi),
@@ -544,18 +549,20 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = fit.font
     this.layoutCommitted = true
     execution.commitLayout(fit.font, fit.padding)
-    staged.commit()
-    if (elements.signal.aborted) return
+    this.pendingFit = true
+    observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     try {
+      staged.commit()
+      if (elements.signal.aborted) return
+      execution.focus.setFocused(false)
+      if (elements.signal.aborted) return
+      if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
       this.attachPresentation(elements, bidiMapper, appearance)
       this.renderer?.setInactiveCursorStyle?.(this.inactiveCursorStyle)
-      this.renderer?.refreshRows?.(0, execution.grid.rows - 1)
-      elements.root.style.removeProperty('visibility')
-      elements.root.inert = false
     } catch (cause) {
+      // The switch is irreversible. An unbound terminal remains available for recovery.
       this.losePresentation(elements)
       this.reportError(cause, 'move')
-      throw cause
     }
   }
 
@@ -565,19 +572,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.elementsValue !== elements) return
     if (documentClosing) elements.dispose({ documentClosing })
     this.retirePresentation()
+    if (this.execution.kind === 'sync') this.execution.focus.setFocused(false)
   }
 
   private retirePresentation(): void {
     if (this.execution.kind !== 'sync') return
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
-    this.fit = undefined
     this.scrollbar = undefined
     this.elementsValue = undefined
     this.fittedFont = undefined
     this.lastFrame = undefined
     this.layoutCommitted = false
+    this.pendingFit = false
     this.execution.detachRenderer()
-    this.execution.focus.setFocused(false)
   }
 
   private attachPresentation(
@@ -586,7 +593,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialAppearance: TerminalAppearance,
     initialFit?: TerminalFitMeasurementResult,
   ): void {
-    if (this.movable) observeDocumentLoss(elements, () => this.losePresentation(elements, true))
+    if (this.movable && !this.pendingFit)
+      observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     this.binding.add(this.surface.attach(elements))
     this.accessibility.visibilityChanged(this.surface.foreground)
     this.binding.add(() => this.accessibility.dispose())
@@ -599,7 +607,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       gridEquals(this.execution.grid, initialFit.result.grid)
         ? initialFit.result
         : undefined
-    this.installFit(elements, initialFitResult, initialFit?.desiredPadding)
+    if (!this.pendingFit)
+      this.binding.add(
+        this.surface.installFit(elements, initialFitResult, initialFit?.desiredPadding),
+      )
     this.binding.add(() => this.pointer.dispose())
     this.pointer.attach(elements, bidiMapper)
     this.replayLastFrame()
@@ -887,6 +898,14 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   prepareSurface(): SurfaceResult<Mode> {
     this.ensureOpen()
+    const elements = this.elementsValue
+    if (elements && this.pendingFit) {
+      this.binding.add(this.surface.installFit(elements))
+      this.pendingFit = false
+      this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
+      elements.root.style.removeProperty('visibility')
+      elements.root.inert = false
+    }
     return this.surface.prepare() as SurfaceResult<Mode>
   }
 
@@ -1038,7 +1057,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.extensions?.dispose()
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.cleanup.dispose((cause) => this.events.emitError(cause, 'dispose'))
-    this.fit = undefined
     this.fittedFont = undefined
     this.lastFrame = undefined
     this.layoutCommitted = false
@@ -1198,7 +1216,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         this.events.emit('frame', Object.freeze({ rows }))
       },
       replaceCanvas: elements.replaceCanvas
-        ? () => this.replaceRendererCanvas(elements)
+        ? () => {
+            if (elements !== this.elementsValue) return elements.replaceCanvas!()
+            return this.replaceRendererCanvas(elements)
+          }
         : undefined,
       rows: grid.rows,
       rendererMode: this.rendererMode,
@@ -1348,51 +1369,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer.listen(elements)
   }
 
-  private installFit(
-    elements: TerminalElements,
-    initialFit?: TerminalFitResult,
-    initialDesiredPadding?: TerminalElementPadding,
-  ): void {
-    if (this.execution.kind === 'async') {
-      this.binding.add(this.surface.observeLayout(elements, this.execution))
-      return
-    }
-    const surface = this.execution.surface
-    const refreshFontResources = () => {
-      this.runUiOperation('appearance.font-resources', () => {
-        if (this.autoFit) this.fit?.refreshFontResources()
-        if (!this.autoFit) this.measureFixedFont(this.execution.appearance.font)
-        this.renderer?.clearTextureAtlas?.()
-      })
-    }
-    observeFontResources({
-      fonts: elements.root.ownerDocument.fonts,
-      family: () => this.execution.appearance.font.family,
-      refresh: refreshFontResources,
-      signal: elements.signal,
-    })
-    if (!this.autoFit) {
-      const font = this.fittedFont
-      if (!font) throw new Error('Fixed terminal layout requires a measured font')
-      this.commitFixedFont(font)
-      return
-    }
-    const fit = createTerminalFitController({
-      container: elements.root,
-      environment: this.fitEnvironment,
-      font: this.execution.appearance.font,
-      getScrollbarWidth: () => this.scrollbarWidthValue,
-      initialResult: initialFit,
-      onFit: (result) => this.applyFit(result),
-      onMeasure: () => surface.wake(),
-      padding: this.padding ?? initialDesiredPadding,
-      paddingElement: elements.canvas,
-      signal: elements.signal,
-    })
-    this.fit = fit
-    this.binding.add(() => fit.dispose())
-  }
-
   private wakeStartupHandoff(): void {
     const renderer = this.renderer
     if (renderer && wakeStartupHandoff in renderer) {
@@ -1416,6 +1392,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
+    const previous = this.execution.grid
     const paddingChanged = this.elementsValue?.setPadding(result.padding) === true
     const scrollbarWidthChanged = this.scrollbar?.setWidth(result.scrollbarWidth) === true
     this.execution.commitLayout(result.font, result.padding)
@@ -1426,7 +1403,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.writeQueue.flush()
     this.execution.commands.resize(result.grid)
     // Padding can change without native cells changing; submit its new layout with owned rows.
-    if (paddingChanged || scrollbarWidthChanged)
+    if (
+      paddingChanged ||
+      scrollbarWidthChanged ||
+      (previous.rows === result.grid.rows &&
+        previous.columns === result.grid.columns &&
+        !gridEquals(previous, result.grid))
+    )
       this.renderer?.refreshRows?.(0, result.grid.rows - 1)
     if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
@@ -1479,7 +1462,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       return
     }
     const renderer = this.renderer
-    if (this.autoFit) this.fit?.setFont(appearance.font)
+    if (this.autoFit) this.surface.fit?.setFont(appearance.font)
     if (!this.autoFit) {
       this.runUiOperation('appearance.font', () => this.remeasureFixedFont(appearance.font))
     }

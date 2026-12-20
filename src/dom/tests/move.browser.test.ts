@@ -113,6 +113,7 @@ it('refuses an active composition and leaves the source edit intact', async () =
 it.each([true, false])('returns after loss during composition, finalized %s', async (finalized) => {
   const { terminal, second, first, input, offers, other } = await setup()
   await terminal.moveTo(second)
+  await terminal.prepareSurface()
   terminal.focus()
   const old = terminal.textarea!
   old.dispatchEvent(new CompositionEvent('compositionstart'))
@@ -150,6 +151,7 @@ it('paints unsolicited output after reparenting in the receiving document', asyn
 it('retiring a closing document leaves its focused subtree in place until pageshow', async () => {
   const { terminal, second, other, first } = await setup()
   await terminal.moveTo(second)
+  await terminal.prepareSurface()
   terminal.focus()
   const field = terminal.textarea!
   const view = other.defaultView!
@@ -166,6 +168,7 @@ it('retiring a closing document leaves its focused subtree in place until pagesh
 it('cancels outstanding preparation on loss and retains output until a successful return', async () => {
   const { terminal, second, other, first } = await setup()
   await terminal.moveTo(second)
+  await terminal.prepareSurface()
   expect(terminal.releaseSurface()).toBe('released')
   second.hidden = true
   const pending = terminal.prepareSurface()
@@ -191,27 +194,104 @@ it('refuses a synchronized hold and accepts the final UTF-8 byte after moving', 
   expect(terminal.visibleLines()[0]).toContain('界')
 })
 
-it('retires the outgoing field before an earlier pagehide listener starts recovery', async () => {
+it('leaves the closing document intact when an earlier pagehide listener starts recovery', async () => {
   const { terminal, first, second, other, input } = await setup()
   const view = other.defaultView!
-  let attached: boolean | undefined
+  let retiredAtReturn: boolean | undefined
   let recovery: Promise<void> | undefined
   view.addEventListener(
     'pagehide',
     () => {
-      attached = Boolean(terminal.element)
-      recovery = terminal.moveTo(first)
+      recovery = terminal.moveTo(first).then(() => {
+        retiredAtReturn = terminal.element?.ownerDocument === document
+      })
     },
     { once: true },
   )
   await terminal.moveTo(second)
+  await terminal.prepareSurface()
   terminal.focus()
   const old = terminal.textarea!
   view.dispatchEvent(new PageTransitionEvent('pagehide'))
   await recovery
-  expect(attached).toBe(false)
+  expect(retiredAtReturn).toBe(true)
   expect(old.isConnected).toBe(true)
   edit(old, 'late')
   expect(input).toEqual([])
+  await checkFrame(terminal, first)
+})
+
+it('defers native sizing until the receiving host is in its final place', async () => {
+  const { terminal, second } = await setup()
+  const sizes: number[] = []
+  terminal.onResize(({ cols }) => sizes.push(cols))
+  second.style.width = '240px'
+  await terminal.moveTo(second)
+  expect(sizes).toEqual([])
+  second.style.width = '355px'
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(sizes).toEqual([terminal.geometry().columns])
+  expect(terminal.submittedFrame?.grid.columns).toBe(terminal.geometry().columns)
+})
+
+it('reports focus loss only after the winner owns the matching text and elements', async () => {
+  const { terminal, second } = await setup()
+  const observations: unknown[] = []
+  terminal.write('\x1b[?1004h')
+  terminal.focus()
+  terminal.onData(({ bytes }) => {
+    if (new TextDecoder().decode(bytes) !== '\x1b[O') return
+    observations.push([
+      terminal.element?.parentElement === second,
+      terminal.visibleLines()[0]?.trimEnd(),
+    ])
+  })
+  terminal.write('\rchange')
+  await terminal.moveTo(second)
+  expect(observations).toEqual([[true, 'change']])
+})
+
+it.each([true, false])(
+  'releases an admitted key exactly once on secondary loss, prior blur %s',
+  async (blur) => {
+    const { terminal, second, other, input, first } = await setup()
+    await terminal.moveTo(second)
+    await terminal.prepareSurface()
+    terminal.write('\x1b[>11u')
+    terminal.focus()
+    const old = terminal.textarea!
+    const event = { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }
+    old.dispatchEvent(new KeyboardEvent('keydown', event))
+    if (blur) old.blur()
+    other.defaultView!.dispatchEvent(new PageTransitionEvent('pagehide'))
+    await terminal.moveTo(first)
+    old.dispatchEvent(new KeyboardEvent('keyup', event))
+    expect(input).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+  },
+)
+
+it('retains a runtime change to accessibility across documents', async () => {
+  const { terminal, first, second } = await setup()
+  expect(terminal.setAccessibilityEnabled(true)).toBe(true)
+  await terminal.moveTo(second)
+  expect(terminal.setAccessibilityEnabled(true)).toBe(false)
+  expect(terminal.setAccessibilityEnabled(false)).toBe(true)
+  await terminal.moveTo(first)
+  expect(terminal.setAccessibilityEnabled(false)).toBe(false)
+})
+
+it('makes a removed winner recoverable when the focus subscriber closes the target', async () => {
+  const { terminal, first, second } = await setup()
+  terminal.write('\x1b[?1004h')
+  terminal.focus()
+  const errors: unknown[] = []
+  terminal.on('error', (event) => errors.push(event.cause))
+  terminal.onData(({ bytes }) => {
+    if (new TextDecoder().decode(bytes) === '\x1b[O') second.remove()
+  })
+  await terminal.moveTo(second)
+  expect(terminal.element).toBeUndefined()
+  expect(errors).toHaveLength(1)
+  await terminal.moveTo(first)
   await checkFrame(terminal, first)
 })

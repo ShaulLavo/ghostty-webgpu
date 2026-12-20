@@ -106,7 +106,7 @@ export class TerminalHostPointer {
     const elements = this.source.elements()
     if (!elements) return
     if (isTouch(event)) {
-      if (event.target === elements.root) this.handleRootTouchDown(event)
+      if (event.target === elements.root) this.pointer?.handleRootTouchDown(event)
       return
     }
     if (!this.isSurfaceTarget(event.target)) return
@@ -115,29 +115,29 @@ export class TerminalHostPointer {
 
   private readonly handleScrollbarPointerMove = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) {
-      this.cancelRootTouch(event.pointerId)
+      this.pointer?.cancelRootTouch(event.pointerId)
       return
     }
     if (this.source.scrollbar()?.consumePointerMove(event)) return
-    this.handleRootTouchMove(event)
+    this.pointer?.handleRootTouchMove(event)
   }
 
   private readonly handleScrollbarPointerUp = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) {
-      this.cancelRootTouch(event.pointerId)
+      this.pointer?.cancelRootTouch(event.pointerId)
       return
     }
     if (this.source.scrollbar()?.consumePointerUp(event)) return
     if (event.type === 'pointercancel') {
-      this.cancelRootTouch(event.pointerId)
+      this.pointer?.cancelRootTouch(event.pointerId)
       return
     }
-    this.handleRootTouchUp(event)
+    this.pointer?.handleRootTouchUp(event)
   }
 
   private readonly handleRootLostPointerCapture = (event: PointerEvent): void => {
     if (event.target !== this.source.elements()?.root) return
-    this.cancelRootTouch(event.pointerId)
+    this.pointer?.cancelRootTouch(event.pointerId)
   }
 
   private readonly handleScrollbarWheel = (event: WheelEvent): void => {
@@ -217,22 +217,6 @@ export class TerminalHostPointer {
 
   cancelSelection(): void {
     this.pointer?.cancelSelection()
-  }
-
-  handleRootTouchDown(event: PointerEvent): void {
-    this.pointer?.handleRootTouchDown(event)
-  }
-
-  handleRootTouchMove(event: PointerEvent): void {
-    this.pointer?.handleRootTouchMove(event)
-  }
-
-  handleRootTouchUp(event: PointerEvent): void {
-    this.pointer?.handleRootTouchUp(event)
-  }
-
-  cancelRootTouch(pointerId: number): void {
-    this.pointer?.cancelRootTouch(pointerId)
   }
 
   focusNextLink(): Promise<boolean> {

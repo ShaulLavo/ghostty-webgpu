@@ -1,8 +1,11 @@
 import { hasTerminalContent } from '../term/fit-math.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
-import type { TerminalElements } from './elements.js'
+import type { TerminalElements, TerminalElementPaddingInput } from './elements.js'
+import { observeFontResources } from './font-resources.js'
 import {
+  createTerminalFitController,
+  type TerminalFitResult,
   terminalPixelRatio,
   type TerminalFitController,
   type TerminalFitEnvironment,
@@ -17,7 +20,10 @@ interface SurfaceHost {
   readonly environment?: Partial<TerminalFitEnvironment>
   readonly scrollbarWidth: number
   elements(): TerminalElements | undefined
-  fit(): TerminalFitController | undefined
+  readonly padding?: TerminalElementPaddingInput
+  applyFit(result: TerminalFitResult): void
+  commitFixed(): void
+  clearAtlas(): void
   fixedRatio(): number | undefined
   measureFixedFont(): void
   flush(): void
@@ -28,6 +34,7 @@ interface SurfaceHost {
 /** The page supplies visibility and current dimensions. Only the execution owner draws. */
 export class TerminalHostSurface {
   foreground = true
+  fit?: TerminalFitController
   private intersecting = true
   private layoutIdentity = 0
   private reobserve?: () => void
@@ -64,6 +71,51 @@ export class TerminalHostSurface {
     return observation.dispose
   }
 
+  installFit(
+    elements: TerminalElements,
+    initialResult?: TerminalFitResult,
+    initialPadding?: TerminalElementPaddingInput,
+  ): () => void {
+    const { execution, host } = this
+    if (execution.kind === 'async') return this.observeLayout(elements, execution)
+    observeFontResources({
+      fonts: elements.root.ownerDocument.fonts,
+      family: () => execution.appearance.font.family,
+      refresh: () => {
+        if (elements.signal.aborted) return
+        try {
+          if (host.autoFit) this.fit?.refreshFontResources()
+          else host.measureFixedFont()
+          host.clearAtlas()
+        } catch (cause) {
+          host.report(cause, 'appearance.font-resources')
+        }
+      },
+      signal: elements.signal,
+    })
+    if (!host.autoFit) {
+      host.commitFixed()
+      return () => {}
+    }
+    const fit = createTerminalFitController({
+      container: elements.root,
+      environment: host.environment,
+      font: execution.appearance.font,
+      getScrollbarWidth: () => host.scrollbarWidth,
+      initialResult,
+      onFit: host.applyFit,
+      onMeasure: () => execution.surface.wake(),
+      padding: host.padding ?? initialPadding,
+      paddingElement: elements.canvas,
+      signal: elements.signal,
+    })
+    this.fit = fit
+    return () => {
+      if (this.fit === fit) this.fit = undefined
+      fit.dispose()
+    }
+  }
+
   private trackSize(observation: { reobserve(): void; dispose(): void }): () => void {
     this.reobserve = observation.reobserve
     return () => {
@@ -98,7 +150,7 @@ export class TerminalHostSurface {
     )
   }
 
-  observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
+  private observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
     return this.trackSize(
       observeWorkerLayout(
         elements,
@@ -129,7 +181,7 @@ export class TerminalHostSurface {
       // A request can first run after a frame callback. Rearm once on entry to a
       // blocked size so returning to the last observed dimensions still wakes it.
       if (blocked && !waitingForSize) {
-        this.host.fit()?.reobserve()
+        this.fit?.reobserve()
         this.reobserve?.()
       }
       waitingForSize = blocked
@@ -141,7 +193,7 @@ export class TerminalHostSurface {
     this.host.flush()
     const elements = this.host.elements()
     if (!this.foreground || !elements) return false
-    const fit = this.host.fit()
+    const fit = this.fit
     if (fit) return fit.fitNow()
     const { root, canvas } = elements
     if (

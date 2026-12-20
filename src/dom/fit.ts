@@ -267,7 +267,7 @@ function measureTerminalFit(
   return Object.freeze({ desiredPadding, result })
 }
 
-function fitResultEquals(left: TerminalFitResult, right: TerminalFitResult): boolean {
+export function fitResultEquals(left: TerminalFitResult, right: TerminalFitResult): boolean {
   if (!fittedFontEquals(left.font, right.font)) return false
   if (!gridEquals(left.grid, right.grid)) return false
   if (!paddingEquals(left.padding, right.padding)) return false

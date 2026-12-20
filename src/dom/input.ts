@@ -354,7 +354,7 @@ class BrowserInputController implements DomInputController {
   private readonly layout: KeyboardLayout
   private readonly forwardedKeyPresses = new Map<
     string,
-    { event: KeyboardEvent; unshiftedText?: string }
+    { event: KeyboardEvent; input: TerminalKeyInput }
   >()
   private readonly pressedModifierCodes = new Set<string>()
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
@@ -993,14 +993,14 @@ class BrowserInputController implements DomInputController {
         this.options.hooks?.macOptionIsMeta?.() === true,
         this.layout,
         event.repeat || event.type === 'keyup'
-          ? this.forwardedKeyPresses.get(event.code)?.unshiftedText
+          ? this.forwardedKeyPresses.get(event.code)?.input.unshiftedText
           : undefined,
       )
       if (event.type === 'keydown' && !event.repeat) {
         if (input.composing) this.composingKeyPresses.set(event.code, event.isComposing)
         if (!input.composing) {
           this.composingKeyPresses.delete(event.code)
-          this.forwardedKeyPresses.set(event.code, { event, unshiftedText: input.unshiftedText })
+          this.forwardedKeyPresses.set(event.code, { event, input })
         }
       }
       const encoding = this.options.encoding
@@ -1068,11 +1068,32 @@ class BrowserInputController implements DomInputController {
   /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
     const outgoing = this.composition
+    const releases = this.forwardedKeyPresses.size
+      ? Array.from(this.forwardedKeyPresses.values())
+      : undefined
     this.resetTransientState()
     if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
-    if (outgoing.phase === CompositionPhase.awaiting)
+    if (releases)
+      for (const { input } of releases) {
+        if (this.disposed) return
+        this.releasePress(input)
+      }
+    if (!this.disposed && outgoing.phase === CompositionPhase.awaiting)
       this.invokeSession(TerminalInputType.composition, outgoing.value)
+  }
+
+  private releasePress(input: TerminalKeyInput): void {
+    const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
+    try {
+      if (this.options.encoding) {
+        void this.options.encoding.key(release).catch((cause) => this.options.onError(cause, 'key'))
+        return
+      }
+      this.options.session!.key(release)
+    } catch (cause) {
+      this.options.onError(cause, 'key')
+    }
   }
 
   resume(): void {

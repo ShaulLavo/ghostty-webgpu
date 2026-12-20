@@ -14,7 +14,7 @@ import {
   type TerminalElementPaddingInput,
 } from './elements.js'
 import {
-  gridEquals,
+  fitResultEquals,
   measurePresentation,
   type TerminalFitResult,
   type TerminalFitEnvironment,
@@ -50,6 +50,8 @@ function checkDestination(parent: HTMLElement, doc: Document): void {
 /** The new backing can draw once. Until commit, it cannot replace the previous readable frame. */
 export class StagedRenderer {
   private publish?: () => void
+  private image?: () => void
+  private committing = false
   private pending = true
   private renderer?: GhosttyWebGpuRenderer
   private layout?: SubmittedLayout
@@ -67,7 +69,7 @@ export class StagedRenderer {
       factory,
       {
         ...options,
-        schedulerClock: browserRenderClock(view),
+        schedulerClock: view === globalThis.window ? undefined : browserRenderClock(view),
         [stagingCanvas]: () => this.pending,
         [captureSubmission]: () => {
           const sample = this.execution.sampleSubmission()
@@ -82,7 +84,9 @@ export class StagedRenderer {
           let publisher: CanvasImagePublisher | undefined
           return {
             notify: (current) => {
-              if (!this.pending) (publisher ??= attach?.())?.notify(current)
+              const notify = () => (publisher ??= attach?.())?.notify(current)
+              if (this.committing) this.image = notify
+              else if (!this.pending) notify()
             },
             dispose: () => publisher?.dispose(),
           }
@@ -109,7 +113,15 @@ export class StagedRenderer {
     this.execution.installRenderer(this.renderer!)
     this.renderer = undefined
     this.layout = undefined
-    publish()
+    this.committing = true
+    try {
+      publish()
+    } finally {
+      this.committing = false
+    }
+    const image = this.image
+    this.image = undefined
+    image?.()
   }
 
   discard(): void {
@@ -220,7 +232,7 @@ async function allocateTarget(
       execution.appearance !== appearance ||
       elements.root.parentElement !== parent ||
       !current ||
-      !gridEquals(current.grid, fit.grid)
+      !fitResultEquals(current, fit)
     )
       throw new Error('Terminal layout changed during move')
     return fit

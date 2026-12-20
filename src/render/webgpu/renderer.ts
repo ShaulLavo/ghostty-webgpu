@@ -1156,9 +1156,13 @@ export class WebGpuTerminalRenderer {
   }
 
   private watchDeviceLoss(device: GPUDevice, generation: number): void {
+    const owner = new WeakRef(this)
     void device.lost.then(
       () => {
-        void this.restoreDevice(generation).catch(() => {})
+        void owner
+          .deref()
+          ?.restoreDevice(generation)
+          .catch(() => {})
       },
       () => {},
     )

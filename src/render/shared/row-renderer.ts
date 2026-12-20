@@ -109,10 +109,11 @@ export class RowTerminalRenderer {
   }
 
   [releaseBacking](): void {
-    if (!this.backed || !this.surface.paintsCanvas) return
-    this.backed = false
+    if (!this.backed) return
     this.frames.resize()
     this.needsFullRebuild = true
+    if (!this.surface.paintsCanvas) return
+    this.backed = false
     this.surface.release?.()
   }
 

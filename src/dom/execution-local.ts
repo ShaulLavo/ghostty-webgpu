@@ -1,4 +1,9 @@
-import { surfaceDemand, TerminalSurface } from '../render/shared/surface.js'
+import {
+  surfaceDemand,
+  prepareBacking,
+  releaseBacking,
+  TerminalSurface,
+} from '../render/shared/surface.js'
 import { captureSubmission, capturedSubmission, displayedRows } from '../core/frame-observers.js'
 import { createGhosttyError } from '../core/error.js'
 import {
@@ -523,6 +528,16 @@ export class LocalTerminalExecution {
       selection: this.session.selectionCoordinates(),
       scrollbar: this.session.scrollbar,
     })
+  }
+
+  restoreBacking(): void {
+    const renderer = this.rendererValue
+    if (!renderer) return
+    if (releaseBacking in renderer && typeof renderer[releaseBacking] === 'function')
+      renderer[releaseBacking]()
+    renderer.refreshRows?.(0, this.grid.rows - 1)
+    if (prepareBacking in renderer && typeof renderer[prepareBacking] === 'function')
+      renderer[prepareBacking]()
   }
 
   detachRenderer(): void {
