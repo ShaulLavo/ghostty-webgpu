@@ -29,6 +29,7 @@ interface LifecycleSession {
 }
 
 interface DomInputControllerBaseOptions {
+  readonly executionLive?: () => boolean
   readonly claimKey?: (event: KeyboardEvent) => boolean
   readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
   readonly alternateScreen?: () => boolean
@@ -58,6 +59,7 @@ export type DomInputControllerOptions = DomInputControllerBaseOptions &
   )
 
 export interface DomInputController {
+  readonly busy: boolean
   dispose(): void
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
@@ -330,10 +332,23 @@ class BrowserInputController implements DomInputController {
     return phase === CompositionPhase.active || phase === CompositionPhase.deleted
   }
 
+  get busy(): boolean {
+    return (
+      this.compositionHoldsText ||
+      this.forwardedKeyPresses.size > 0 ||
+      this.pressedModifierCodes.size > 0 ||
+      this.composingKeyPresses.size > 0 ||
+      this.deferredMacCommandPresses.size > 0 ||
+      this.forwardedMacCommandPresses.size > 0
+    )
+  }
+
   private get compositionHoldsText(): boolean {
     return this.editingComposition || this.composition.phase === CompositionPhase.awaiting
   }
   private encodingGeneration = 0
+  private publishing = 0
+  private readonly pendingReleases: TerminalKeyInput[] = []
   private readonly composingKeyPresses = new Map<string, boolean>()
   private readonly deferredMacCommandPresses = new Map<string, KeyboardEvent>()
   private disposed = false
@@ -342,7 +357,7 @@ class BrowserInputController implements DomInputController {
   private readonly layout: KeyboardLayout
   private readonly forwardedKeyPresses = new Map<
     string,
-    { event: KeyboardEvent; unshiftedText?: string }
+    { event: KeyboardEvent; input: TerminalKeyInput }
   >()
   private readonly pressedModifierCodes = new Set<string>()
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
@@ -689,7 +704,7 @@ class BrowserInputController implements DomInputController {
       return new Uint8Array()
     }
     if (operation === TerminalInputType.paste) this.text.release()
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return new Uint8Array()
     try {
       const encoding = this.options.encoding
       if (encoding) {
@@ -729,12 +744,14 @@ class BrowserInputController implements DomInputController {
     this.suppressedShortcuts.set(event.code, refusedKeyPolicy)
   }
 
-  private beforeUserInput(): void {
+  private beforeUserInput(): boolean {
+    if (this.disposed) return false
     try {
       this.options.hooks?.beforeUserInput?.()
     } catch (cause) {
       this.options.onError(cause, 'beforeUserInput')
     }
+    return !this.disposed
   }
 
   private updateModifierTracking(event: KeyboardEvent): void {
@@ -855,7 +872,7 @@ class BrowserInputController implements DomInputController {
     if (text === undefined) return false
     this.deferredMacCommandPresses.clear()
     if (!this.screenReaderUsesBrowserDefault(event)) event.preventDefault()
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return true
     this.notifyKey(event, new TextEncoder().encode(text))
     this.sendEditingText(text)
     return true
@@ -949,7 +966,7 @@ class BrowserInputController implements DomInputController {
       this.text.release()
       return
     }
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return
     const modifiers = activeModifiers(event, this.pressedModifierCodes)
     const input: TerminalKeyInput = {
       action: 'press',
@@ -971,7 +988,8 @@ class BrowserInputController implements DomInputController {
   }
 
   private encodeKey(event: KeyboardEvent): void {
-    this.beforeUserInput()
+    const admission = this.encodingGeneration
+    if (!this.beforeUserInput()) return
     try {
       const input = normalizedKeyInput(
         event,
@@ -981,14 +999,15 @@ class BrowserInputController implements DomInputController {
         this.options.hooks?.macOptionIsMeta?.() === true,
         this.layout,
         event.repeat || event.type === 'keyup'
-          ? this.forwardedKeyPresses.get(event.code)?.unshiftedText
+          ? this.forwardedKeyPresses.get(event.code)?.input.unshiftedText
           : undefined,
       )
+      if (admission !== this.encodingGeneration) return
       if (event.type === 'keydown' && !event.repeat) {
         if (input.composing) this.composingKeyPresses.set(event.code, event.isComposing)
         if (!input.composing) {
           this.composingKeyPresses.delete(event.code)
-          this.forwardedKeyPresses.set(event.code, { event, unshiftedText: input.unshiftedText })
+          this.forwardedKeyPresses.set(event.code, { event, input })
         }
       }
       const encoding = this.options.encoding
@@ -1009,10 +1028,8 @@ class BrowserInputController implements DomInputController {
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
         return
       }
-      const bytes = this.options.session!.key(input, {
-        onEncoded: (data) => this.notifyKey(event, data),
-      })
-      if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
+      if (event.type === 'keyup' && !this.forwardedKeyPresses.delete(event.code)) return
+      const bytes = this.publishKey(event, input)
       if (bytes.length === 0) return
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
@@ -1020,6 +1037,25 @@ class BrowserInputController implements DomInputController {
     } catch (cause) {
       if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
       this.options.onError(cause, 'key')
+    }
+  }
+
+  private publishKey(event: KeyboardEvent, input: TerminalKeyInput) {
+    this.publishing++
+    try {
+      return this.options.session!.key(input, { onEncoded: (data) => this.notifyKey(event, data) })
+    } finally {
+      this.publishing--
+      if (!this.publishing && this.pendingReleases.length) this.finishReleases()
+    }
+  }
+
+  private finishReleases(): void {
+    const pending = this.pendingReleases.splice(0)
+    for (const input of pending) {
+      // An admitted press belongs to the execution even after its field retires.
+      if (!this.canFinishPress()) break
+      this.releasePress(input)
     }
   }
 
@@ -1056,11 +1092,37 @@ class BrowserInputController implements DomInputController {
   /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
     const outgoing = this.composition
+    const releases = this.forwardedKeyPresses.size
+      ? Array.from(this.forwardedKeyPresses.values())
+      : undefined
     this.resetTransientState()
     if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
-    if (outgoing.phase === CompositionPhase.awaiting)
+    if (releases)
+      for (const { input } of releases) {
+        if (!this.canFinishPress()) return
+        if (this.publishing) this.pendingReleases.push(input)
+        else this.releasePress(input)
+      }
+    if (!this.disposed && outgoing.phase === CompositionPhase.awaiting)
       this.invokeSession(TerminalInputType.composition, outgoing.value)
+  }
+
+  private canFinishPress(): boolean {
+    return !this.disposed || this.options.executionLive?.() === true
+  }
+
+  private releasePress(input: TerminalKeyInput): void {
+    const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
+    try {
+      if (this.options.encoding) {
+        void this.options.encoding.key(release).catch((cause) => this.options.onError(cause, 'key'))
+        return
+      }
+      this.options.session!.key(release)
+    } catch (cause) {
+      this.options.onError(cause, 'key')
+    }
   }
 
   resume(): void {

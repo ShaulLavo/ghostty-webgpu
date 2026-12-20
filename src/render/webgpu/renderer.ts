@@ -66,11 +66,14 @@ interface ReplacementResources {
   readonly textPass: WebGpuTextPass
 }
 
-async function defaultDeviceFactory(adapterPolicy: 'hardware' | 'any'): Promise<GPUDevice> {
-  if (!navigator.gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
+async function defaultDeviceFactory(
+  adapterPolicy: 'hardware' | 'any',
+  gpu = navigator.gpu,
+): Promise<GPUDevice> {
+  if (!gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
   let adapter: GPUAdapter | null
   try {
-    adapter = await navigator.gpu.requestAdapter({
+    adapter = await gpu.requestAdapter({
       powerPreference: 'high-performance',
     })
   } catch (cause) {
@@ -116,9 +119,33 @@ function prepareRenderer(
   options: WebGpuTerminalRendererOptions,
   validated: ValidatedRenderer,
 ): PreparedRenderer {
-  if (!navigator.gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
-  const format = navigator.gpu.getPreferredCanvasFormat()
+  const gpu = canvasGpu(options.canvas)
+  if (!gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
+  const format = gpu.getPreferredCanvasFormat()
   return { ...validated, context: requireContext(options.canvas), format }
+}
+
+function canvasGpu(canvas: WebGpuTerminalRendererOptions['canvas']) {
+  if ('ownerDocument' in canvas && canvas.ownerDocument?.defaultView)
+    return canvas.ownerDocument.defaultView.navigator.gpu
+  return navigator.gpu
+}
+
+const devices = new WeakMap<GPU, { automatic: DeviceOwner; explicit: DeviceOwner }>()
+
+function deviceOwners(canvas: WebGpuTerminalRendererOptions['canvas']) {
+  const gpu = canvasGpu(canvas)
+  if (!gpu || gpu === navigator.gpu)
+    return { automatic: hardwareDeviceOwner, explicit: defaultDeviceOwner }
+  let owners = devices.get(gpu)
+  if (!owners) {
+    owners = {
+      automatic: new DeviceOwner(() => defaultDeviceFactory('hardware', gpu)),
+      explicit: new DeviceOwner(() => defaultDeviceFactory('any', gpu)),
+    }
+    devices.set(gpu, owners)
+  }
+  return owners
 }
 
 const defaultDeviceOwner = new DeviceOwner(() => defaultDeviceFactory('any'))
@@ -268,12 +295,13 @@ export class WebGpuTerminalRenderer {
   static async create(options: WebGpuTerminalRendererOptions): Promise<WebGpuTerminalRenderer> {
     const bidi = options.bidi ? await loadBidiMapper() : undefined
     const validated = validateRenderer(options)
-    let owner = options.adapterPolicy === 'hardware' ? hardwareDeviceOwner : defaultDeviceOwner
+    const owners = deviceOwners(options.canvas)
+    let owner = options.adapterPolicy === 'hardware' ? owners.automatic : owners.explicit
     if (options.deviceFactory) owner = new DeviceOwner(options.deviceFactory)
     if (options.deviceOwner) owner = options.deviceOwner
     const replacementOwner =
       options.replacementDeviceOwner ??
-      (options.deviceFactory || options.deviceOwner ? owner : defaultDeviceOwner)
+      (options.deviceFactory || options.deviceOwner ? owner : owners.explicit)
     const lease = await owner.acquire()
     let prepared: PreparedRenderer | undefined
     try {
@@ -1128,9 +1156,13 @@ export class WebGpuTerminalRenderer {
   }
 
   private watchDeviceLoss(device: GPUDevice, generation: number): void {
+    const owner = new WeakRef(this)
     void device.lost.then(
       () => {
-        void this.restoreDevice(generation).catch(() => {})
+        void owner
+          .deref()
+          ?.restoreDevice(generation)
+          .catch(() => {})
       },
       () => {},
     )

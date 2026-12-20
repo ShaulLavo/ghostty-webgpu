@@ -1,8 +1,11 @@
 import { hasTerminalContent } from '../term/fit-math.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
-import type { TerminalElements } from './elements.js'
+import type { TerminalElements, TerminalElementPaddingInput } from './elements.js'
+import { observeFontResources } from './font-resources.js'
 import {
+  createTerminalFitController,
+  type TerminalFitResult,
   terminalPixelRatio,
   type TerminalFitController,
   type TerminalFitEnvironment,
@@ -17,7 +20,10 @@ interface SurfaceHost {
   readonly environment?: Partial<TerminalFitEnvironment>
   readonly scrollbarWidth: number
   elements(): TerminalElements | undefined
-  fit(): TerminalFitController | undefined
+  readonly padding?: TerminalElementPaddingInput
+  applyFit(result: TerminalFitResult): void
+  commitFixed(): void
+  clearAtlas(): void
   fixedRatio(): number | undefined
   measureFixedFont(): void
   flush(): void
@@ -28,6 +34,9 @@ interface SurfaceHost {
 /** The page supplies visibility and current dimensions. Only the execution owner draws. */
 export class TerminalHostSurface {
   foreground = true
+  fit?: TerminalFitController
+  private covered?: TerminalElements
+  private installReceived?: () => void
   private intersecting = true
   private layoutIdentity = 0
   private reobserve?: () => void
@@ -42,6 +51,7 @@ export class TerminalHostSurface {
   }
 
   attach(elements: TerminalElements): () => void {
+    this.intersecting = true
     this.setForeground(elements.root.ownerDocument.visibilityState !== 'hidden')
     const execution = this.execution
     const fixed = !this.host.autoFit && execution.kind === 'sync'
@@ -53,7 +63,7 @@ export class TerminalHostSurface {
     const observation = observeTerminalVisibility(
       elements.root,
       (visible) => {
-        if (visible === this.intersecting) return
+        if (elements.signal.aborted || visible === this.intersecting) return
         this.intersecting = visible
         this.synchronize()
       },
@@ -61,6 +71,90 @@ export class TerminalHostSurface {
     )
     if (fixed) return this.trackSize(observation)
     return observation.dispose
+  }
+
+  get concealed(): boolean {
+    return Boolean(this.covered)
+  }
+
+  cover(elements: TerminalElements): void {
+    this.covered = elements
+    this.installReceived = undefined
+    elements.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.covered !== elements) return
+        this.covered = undefined
+        this.installReceived = undefined
+      },
+      { once: true },
+    )
+  }
+
+  received(elements: TerminalElements, install: () => void): void {
+    if (this.covered !== elements || this.execution.kind !== 'sync') return
+    this.installReceived = install
+    this.execution.surface.wake()
+  }
+
+  private validate(execution: LocalTerminalExecution, elements: TerminalElements): boolean {
+    if (elements.signal.aborted || this.host.elements() !== elements) return false
+    if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
+    if (!this.prepareLayout() || !execution.currentImage) return false
+    return !elements.signal.aborted && this.host.elements() === elements
+  }
+
+  private reveal(elements: TerminalElements): void {
+    this.covered = undefined
+    this.installReceived = undefined
+    elements.root.style.removeProperty('visibility')
+    elements.root.inert = false
+  }
+
+  installFit(
+    elements: TerminalElements,
+    initialResult?: TerminalFitResult,
+    initialPadding?: TerminalElementPaddingInput,
+  ): () => void {
+    const { execution, host } = this
+    if (execution.kind === 'async') return this.observeLayout(elements, execution)
+    observeFontResources({
+      fonts: elements.root.ownerDocument.fonts,
+      family: () => execution.appearance.font.family,
+      refresh: () => {
+        if (elements.signal.aborted) return
+        try {
+          if (host.autoFit) this.fit?.refreshFontResources()
+          else host.measureFixedFont()
+          host.clearAtlas()
+        } catch (cause) {
+          host.report(cause, 'appearance.font-resources')
+        }
+      },
+      signal: elements.signal,
+    })
+    if (!host.autoFit) {
+      host.commitFixed()
+      return () => {}
+    }
+    const fit = createTerminalFitController({
+      container: elements.root,
+      environment: host.environment,
+      font: execution.appearance.font,
+      getScrollbarWidth: () => host.scrollbarWidth,
+      initialResult,
+      deferFirstFit: this.covered === elements,
+      onFit: host.applyFit,
+      onMeasure: () => execution.surface.wake(),
+      padding: host.padding ?? initialPadding,
+      paddingElement: elements.canvas,
+      signal: elements.signal,
+    })
+    this.fit = fit
+    return () => {
+      if (this.fit === fit) this.fit = undefined
+      fit.dispose()
+    }
   }
 
   private trackSize(observation: { reobserve(): void; dispose(): void }): () => void {
@@ -97,7 +191,7 @@ export class TerminalHostSurface {
     )
   }
 
-  observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
+  private observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
     return this.trackSize(
       observeWorkerLayout(
         elements,
@@ -112,12 +206,22 @@ export class TerminalHostSurface {
   }
 
   prepare(): SurfacePreparation | Promise<SurfacePreparation> {
-    if (this.execution.kind === 'sync') return this.execution.surface.prepare(this.layoutCheck())
+    const execution = this.execution
+    if (execution.kind === 'sync') {
+      const covered = this.covered
+      const firstFrame = covered
+        ? {
+            validate: () => this.validate(execution, covered),
+            reveal: () => this.reveal(covered),
+          }
+        : undefined
+      return execution.surface.prepare(this.layoutCheck(), firstFrame)
+    }
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
     if (!hasTerminalContent(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
       this.reobserve?.()
-    return this.execution.prepareSurface(layout, this.foreground)
+    return execution.prepareSurface(layout, this.foreground)
   }
 
   private layoutCheck(): () => boolean {
@@ -128,7 +232,7 @@ export class TerminalHostSurface {
       // A request can first run after a frame callback. Rearm once on entry to a
       // blocked size so returning to the last observed dimensions still wakes it.
       if (blocked && !waitingForSize) {
-        this.host.fit()?.reobserve()
+        this.fit?.reobserve()
         this.reobserve?.()
       }
       waitingForSize = blocked
@@ -137,10 +241,16 @@ export class TerminalHostSurface {
   }
 
   private prepareLayout(): boolean {
+    // Installation belongs to the active preparation. Nested requests join its
+    // demand even from the incoming controller's subscription callbacks.
+    if (this.covered) {
+      if (!this.installReceived) return false
+      if (!this.fit) this.installReceived()
+    }
     this.host.flush()
     const elements = this.host.elements()
     if (!this.foreground || !elements) return false
-    const fit = this.host.fit()
+    const fit = this.fit
     if (fit) return fit.fitNow()
     const { root, canvas } = elements
     if (

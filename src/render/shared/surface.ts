@@ -27,6 +27,11 @@ export function clearBacking(canvas: HTMLCanvasElement | OffscreenCanvas): void 
   canvas.height = 0
 }
 
+interface FirstFrame {
+  validate(): boolean
+  reveal(): void
+}
+
 class Preparation {
   private deferred?: ReturnType<typeof Promise.withResolvers<SurfacePreparation>>
   get result() {
@@ -35,7 +40,10 @@ class Preparation {
 
   outcome?: SurfacePreparation
 
-  constructor(readonly eligible: () => boolean) {}
+  constructor(
+    readonly eligible: () => boolean,
+    readonly firstFrame?: FirstFrame,
+  ) {}
 
   finish(outcome: SurfacePreparation): void {
     this.outcome = outcome
@@ -49,6 +57,8 @@ export class TerminalSurface {
   private visible = true
   private pending?: Preparation
   private drawing?: Preparation
+  // Cancellation can release a demand while its fit or drawing callback is still on the stack.
+  private attempting = false
   private queued = false
 
   constructor(private readonly renderer: () => SurfaceRenderer | undefined) {}
@@ -57,6 +67,16 @@ export class TerminalSurface {
     this.visible = visible
     this.renderer()?.setDocumentVisible(visible && !this.released)
     this.wake()
+  }
+
+  get preparing(): boolean {
+    return this.attempting || Boolean(this.pending)
+  }
+
+  detach(): void {
+    this.cancel()
+    this.released = false
+    this.visible = true
   }
 
   dispose(): void {
@@ -84,10 +104,13 @@ export class TerminalSurface {
     return SurfaceRelease.released
   }
 
-  prepare(eligible: () => boolean): SurfacePreparation | Promise<SurfacePreparation> {
+  prepare(
+    eligible: () => boolean,
+    firstFrame?: FirstFrame,
+  ): SurfacePreparation | Promise<SurfacePreparation> {
     if (!this.renderer()?.[prepareBacking]) return SurfacePreparation.cancelled
-    const demand = (this.pending ??= new Preparation(eligible))
-    if (this.drawing) this.wake()
+    const demand = (this.pending ??= new Preparation(eligible, firstFrame))
+    if (this.attempting) this.wake()
     else this.attempt()
     return demand.outcome ?? demand.result.promise
   }
@@ -113,7 +136,8 @@ export class TerminalSurface {
   private attempt(): void {
     const demand = this.pending
     const renderer = this.renderer()
-    if (!demand || !renderer || this.drawing) return
+    if (!demand || !renderer || this.attempting) return
+    this.attempting = true
     this.pending = undefined
     this.drawing = demand
     const released = this.released
@@ -124,6 +148,9 @@ export class TerminalSurface {
       if (released && !this.released && this.renderer() === renderer)
         renderer.setDocumentVisible(this.visible)
       if (!ready || this.drawing !== demand) return
+      if (demand.firstFrame && !demand.firstFrame.validate()) return
+      if (this.drawing !== demand) return
+      demand.firstFrame?.reveal()
       this.drawing = undefined
       demand.finish(SurfacePreparation.ready)
     } catch (cause) {
@@ -131,6 +158,7 @@ export class TerminalSurface {
       this.fail(cause)
       if (released) this.release()
     } finally {
+      this.attempting = false
       if (this.drawing === demand) this.defer(demand)
     }
   }

@@ -1,6 +1,7 @@
 import type { RenderCursorSnapshot, RenderRow } from '../../core/types.js'
 import {
   attachCanvasImage,
+  deferPublication,
   captureDisplayedRows,
   displayedRows,
   captureSubmission,
@@ -213,7 +214,7 @@ export class FrameObserver {
     let settled = false
     let accepted = false
     const isCurrent = () => !this.disposed && generation === this.generation
-    return {
+    const frame: PreparedFrame = {
       accept: () => {
         if (settled) return
         settled = true
@@ -234,6 +235,8 @@ export class FrameObserver {
         nativeFrame?.discard()
       },
       notify: (image = 'retained') => {
+        const defer = this.options[deferPublication]
+        if (accepted && isCurrent() && defer?.(() => frame.notify(image))) return
         try {
           if (!accepted || !isCurrent()) return
           if (image === 'drawn') this.publisher?.notify(isCurrent)
@@ -256,6 +259,7 @@ export class FrameObserver {
         }
       },
     }
+    return frame
   }
 
   private publish(frame: NativeDisplayedFrame | undefined): void {

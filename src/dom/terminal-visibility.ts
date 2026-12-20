@@ -1,10 +1,29 @@
+import type { TerminalElements } from './elements.js'
+
+/** A secondary document can go away while its terminal continues in the opener. */
+export function observeDocumentLoss({ root, signal }: TerminalElements, retire: () => void): void {
+  const doc = root.ownerDocument
+  if (doc === globalThis.document) return
+  const view = doc.defaultView
+  view?.addEventListener(
+    'pagehide',
+    (event) => {
+      if (event.persisted) view.addEventListener('pageshow', () => root.remove(), { once: true })
+      retire()
+    },
+    { capture: true, signal, once: true },
+  )
+}
+
 export function observeTerminalVisibility(
   root: HTMLElement,
   onVisible: (visible: boolean) => void,
   onResize?: () => void,
 ) {
+  const view = root.ownerDocument.defaultView
+  if (!view) throw new Error('Terminal visibility requires a live document')
   let stopped = false
-  const intersection = new IntersectionObserver(
+  const intersection = new view.IntersectionObserver(
     (entries) => {
       const entry = entries.at(-1)
       if (stopped || !entry) return
@@ -17,7 +36,7 @@ export function observeTerminalVisibility(
     },
     { threshold: [0, Number.EPSILON] },
   )
-  const resize = new ResizeObserver(() => {
+  const resize = new view.ResizeObserver(() => {
     if (stopped) return
     // Zero-size targets can keep the same intersection ratio, so request a fresh entry.
     onResize?.()

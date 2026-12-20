@@ -44,6 +44,7 @@ export interface CanvasImagePublisher {
   dispose(): void
 }
 
+export const deferPublication = Symbol('deferPublication')
 export const startupCanvas = Symbol('startupCanvas')
 export const startupBackend = Symbol('startupBackend')
 export const wakeStartupHandoff = Symbol('wakeStartupHandoff')
@@ -54,6 +55,7 @@ export interface StartupCanvas {
 }
 
 export interface DisplayedFrameOptions extends SurfaceOptions {
+  [deferPublication]?: (publish: () => void) => boolean
   [promptCursorHidden]?: () => boolean
   [startupCanvas]?: StartupCanvas
   [captureSubmission]?: () => object

@@ -28,6 +28,7 @@ interface AccessibilitySource {
 }
 
 export class TerminalHostAccessibility {
+  private requested: boolean
   private elements?: TerminalElements
   private label?: string
   private accessibility?: TerminalAccessibilityController
@@ -40,6 +41,7 @@ export class TerminalHostAccessibility {
     label: string | undefined,
     private readonly source: AccessibilitySource,
   ) {
+    this.requested = Boolean(options)
     if (label !== undefined) this.setLabel(label)
   }
 
@@ -53,7 +55,7 @@ export class TerminalHostAccessibility {
       },
       { signal: elements.signal },
     )
-    if (!this.options) return
+    if (!this.requested) return
     this.enableAccessibility(elements)
   }
 
@@ -65,6 +67,7 @@ export class TerminalHostAccessibility {
   }
 
   setEnabled(enabled: boolean, elements: TerminalElements | undefined): boolean {
+    this.requested = enabled
     if (!enabled) return this.disable()
     if (this.accessibility || !elements) return false
     this.enableAccessibility(elements)

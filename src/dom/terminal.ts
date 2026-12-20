@@ -1,4 +1,5 @@
 import {
+  createCompatibleTerminalRenderer,
   createStartupTerminalRenderer,
   prewarmCompatibleRenderer,
 } from '../render/shared/selector.js'
@@ -24,6 +25,11 @@ export class Terminal<Mode extends 'sync' | 'async' = 'sync'> extends TerminalHo
     options: GhosttyWebGpuTerminalFromSessionOptions,
   ) {
     super(execution, options, createStartupTerminalRenderer)
+  }
+
+  /** Move the live local terminal into an empty, measured host. Focus stays with the caller. */
+  moveTo(parent: HTMLElement, options?: { readonly signal?: AbortSignal }): Promise<void> {
+    return this.movePresentation(parent, createCompatibleTerminalRenderer, options?.signal)
   }
 
   static override fromWorker(
