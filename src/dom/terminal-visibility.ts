@@ -3,8 +3,10 @@ export function observeTerminalVisibility(
   onVisible: (visible: boolean) => void,
   onResize?: () => void,
 ) {
+  const view = root.ownerDocument.defaultView
+  if (!view) throw new Error('Terminal visibility requires a live document')
   let stopped = false
-  const intersection = new IntersectionObserver(
+  const intersection = new view.IntersectionObserver(
     (entries) => {
       const entry = entries.at(-1)
       if (stopped || !entry) return
@@ -17,7 +19,7 @@ export function observeTerminalVisibility(
     },
     { threshold: [0, Number.EPSILON] },
   )
-  const resize = new ResizeObserver(() => {
+  const resize = new view.ResizeObserver(() => {
     if (stopped) return
     // Zero-size targets can keep the same intersection ratio, so request a fresh entry.
     onResize?.()

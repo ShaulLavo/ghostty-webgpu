@@ -11,11 +11,13 @@ import {
   type TerminalFitGrid,
   type TerminalFontMeasurement,
 } from '../term/fit-math.js'
-import type { TerminalFittedFont } from '../term/types.js'
+import { fontMetricsEqual } from '../term/font-metrics.js'
+import type { TerminalFittedFont, TerminalFontSettings } from '../term/types.js'
 import {
   normalizeTerminalElementPadding,
   type TerminalElementPadding,
   type TerminalElementPaddingInput,
+  type TerminalElements,
 } from './elements.js'
 
 export { calculateTerminalFittedFont, fittedFontEquals, gridEquals }
@@ -41,7 +43,7 @@ export interface TerminalFitEnvironment {
   subscribePixelRatio(callback: () => void): () => void
 }
 
-export interface TerminalFitMeasurementOptions {
+interface TerminalFitMeasurementOptions {
   readonly container: HTMLElement
   readonly environment?: Partial<TerminalFitEnvironment>
   readonly font: TerminalFitFont
@@ -240,7 +242,7 @@ function calculateFitResult(
   return Object.freeze({ font, grid, padding, scrollbarWidth })
 }
 
-export function measureTerminalFit(
+function measureTerminalFit(
   options: TerminalFitMeasurementOptions,
 ): TerminalFitMeasurementResult | undefined {
   const document = options.container.ownerDocument
@@ -308,7 +310,7 @@ export class TerminalFitController {
       : (handle) => view.cancelAnimationFrame(handle)
     this.createResizeObserver = injectedObserverFactory
       ? (callback) => injectedObserverFactory.call(environment, callback)
-      : createBrowserResizeObserver
+      : (callback) => new view.ResizeObserver(callback)
     this.getPixelRatio = injectedPixelRatio
       ? () => injectedPixelRatio.call(environment)
       : () => view.devicePixelRatio
@@ -508,13 +510,56 @@ export class TerminalFitController {
   }
 }
 
-function createBrowserResizeObserver(callback: () => void): ResizeObserver {
-  if (typeof ResizeObserver === 'undefined') throw new TypeError('ResizeObserver is unavailable')
-  return new ResizeObserver(callback)
-}
-
 export function createTerminalFitController(
   options: TerminalFitControllerOptions,
 ): TerminalFitController {
   return TerminalFitController.create(options)
+}
+
+export function fittedFontSettingsEqual(
+  fitted: TerminalFittedFont | undefined,
+  settings: TerminalFontSettings,
+): boolean {
+  if (!fitted) return false
+  const current = fitted.settings
+  return (
+    fontMetricsEqual(current.metrics, settings.metrics) &&
+    current.boldWeight === settings.boldWeight &&
+    current.family === settings.family &&
+    current.letterSpacing === settings.letterSpacing &&
+    current.lineHeight === settings.lineHeight &&
+    current.size === settings.size &&
+    current.weight === settings.weight
+  )
+}
+
+export function measurePresentation(
+  elements: TerminalElements,
+  font: TerminalFontSettings,
+  environment: Partial<TerminalFitEnvironment> | undefined,
+  padding: TerminalElementPaddingInput | undefined,
+  getScrollbarWidth: () => number,
+): TerminalFitMeasurementResult | undefined {
+  // Keep an uninitialized <canvas> (default 300x150) from inflating a height:auto host during open.
+  const previousPosition = elements.canvas.style.getPropertyValue('position')
+  const previousPositionPriority = elements.canvas.style.getPropertyPriority('position')
+  elements.canvas.style.setProperty('position', 'absolute', 'important')
+  let measured: TerminalFitMeasurementResult | undefined
+  try {
+    measured = measureTerminalFit({
+      container: elements.root,
+      environment: environment,
+      font: font,
+      getScrollbarWidth: getScrollbarWidth,
+      padding: padding,
+      paddingElement: elements.canvas,
+    })
+  } finally {
+    if (previousPosition) {
+      elements.canvas.style.setProperty('position', previousPosition, previousPositionPriority)
+    } else {
+      elements.canvas.style.removeProperty('position')
+    }
+  }
+  return measured
 }

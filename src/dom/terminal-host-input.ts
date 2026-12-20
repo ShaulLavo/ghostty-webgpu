@@ -70,6 +70,14 @@ export class TerminalHostInput {
     private readonly source: InputSource,
   ) {}
 
+  get busy(): boolean {
+    return this.input?.busy ?? false
+  }
+
+  interrupt(): void {
+    this.input?.interrupt()
+  }
+
   releaseText(): void {
     this.input?.releaseText()
   }
@@ -167,6 +175,8 @@ export class TerminalHostInput {
       this.input?.dispose()
     } finally {
       this.input = undefined
+      this.inputFocused = false
+      this.compositionActive = false
       this.preeditActive = false
     }
   }

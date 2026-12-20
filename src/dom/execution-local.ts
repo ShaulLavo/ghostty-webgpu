@@ -525,7 +525,28 @@ export class LocalTerminalExecution {
     })
   }
 
+  detachRenderer(): void {
+    const old = this.rendererValue
+    this.rendererValue = undefined
+    this.surface.detach()
+    old?.dispose()
+  }
+
   async createRenderer(
+    factory: GhosttyWebGpuRendererFactory,
+    options: Omit<WebGpuTerminalRendererOptions, 'renderState'> & DisplayedFrameOptions,
+    signal: AbortSignal,
+  ): Promise<GhosttyWebGpuRenderer> {
+    const renderer = await this.allocateRenderer(factory, options, signal)
+    if (this.disposed || signal.aborted) {
+      renderer.dispose()
+      throw signal.reason ?? new Error('Terminal closed during renderer setup')
+    }
+    this.installRenderer(renderer)
+    return this.renderer
+  }
+
+  async allocateRenderer(
     factory: GhosttyWebGpuRendererFactory,
     options: Omit<WebGpuTerminalRendererOptions, 'renderState'> & DisplayedFrameOptions,
     signal: AbortSignal,
@@ -536,7 +557,7 @@ export class LocalTerminalExecution {
       bidi: this.session.bidi,
       renderState: this.session.renderState,
       [surfaceDemand]: this.surface,
-      [captureSubmission]: () => this.sampleSubmission(),
+      [captureSubmission]: options[captureSubmission] ?? (() => this.sampleSubmission()),
       [promptCursorHidden]: () => this.session[promptCursorHidden],
     }
     const renderer = await factory(rendererOptions, signal)
@@ -548,11 +569,14 @@ export class LocalTerminalExecution {
         'Terminal execution has been disposed',
       )
     }
+    return renderer
+  }
+
+  installRenderer(renderer: GhosttyWebGpuRenderer): void {
     this.rendererValue = renderer
-    this.unsubscribeSurface = rendererOptions.renderState.subscribeRenderRequest?.(() =>
+    this.unsubscribeSurface ??= this.session.renderState.subscribeRenderRequest?.(() =>
       this.surface.wake(),
     )
-    return this.renderer
   }
 
   readonly renderer: GhosttyWebGpuRenderer & {

@@ -42,6 +42,7 @@ export class TerminalHostSurface {
   }
 
   attach(elements: TerminalElements): () => void {
+    this.intersecting = true
     this.setForeground(elements.root.ownerDocument.visibilityState !== 'hidden')
     const execution = this.execution
     const fixed = !this.host.autoFit && execution.kind === 'sync'
@@ -53,7 +54,7 @@ export class TerminalHostSurface {
     const observation = observeTerminalVisibility(
       elements.root,
       (visible) => {
-        if (visible === this.intersecting) return
+        if (elements.signal.aborted || visible === this.intersecting) return
         this.intersecting = visible
         this.synchronize()
       },

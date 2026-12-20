@@ -1,5 +1,4 @@
 import { loadBidiMapper } from '../bidi/loader.js'
-import { fontMetricsEqual } from '../term/font-metrics.js'
 import type { SelectionCoordinates, SelectionPoint } from '../core/selection.js'
 import { createExtensionDispatch, ExtensionManager } from '../extensions/manager.js'
 import {
@@ -29,8 +28,8 @@ import {
   wakeStartupHandoff,
 } from '../render/shared/displayed-frame.js'
 import { TerminalInputRouter } from './terminal-host-input-router.js'
+import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
-import { isTouch } from './touch.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
 import { TerminalHostSurface } from './terminal-host-surface.js'
@@ -81,7 +80,8 @@ import {
   createTerminalFitController,
   fitTerminalFont,
   gridEquals,
-  measureTerminalFit,
+  measurePresentation,
+  fittedFontSettingsEqual,
   terminalPixelRatio,
   type TerminalFitController,
   type TerminalFitEnvironment,
@@ -101,7 +101,6 @@ import type {
   GhosttyWebGpuTerminalFromSessionOptions,
   GhosttyWebGpuTerminalListener,
   GhosttyWebGpuTerminalOptions,
-  GhosttyWebGpuTerminalPointerHooks,
   GhosttyWebGpuTerminalScrollbarOptions,
   GhosttyWebGpuTerminalSubscription,
   TerminalInputModes,
@@ -137,23 +136,6 @@ function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup
   return () => subscription.dispose()
 }
 
-function fittedFontSettingsEqual(
-  fitted: TerminalFittedFont | undefined,
-  settings: TerminalFontSettings,
-): boolean {
-  if (!fitted) return false
-  const current = fitted.settings
-  return (
-    fontMetricsEqual(current.metrics, settings.metrics) &&
-    current.boldWeight === settings.boldWeight &&
-    current.family === settings.family &&
-    current.letterSpacing === settings.letterSpacing &&
-    current.lineHeight === settings.lineHeight &&
-    current.size === settings.size &&
-    current.weight === settings.weight
-  )
-}
-
 export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements TerminalApi<Mode> {
   private readonly commands: LocalTerminalExecution['commands'] | WorkerTerminalExecution
   private readonly accessibility: TerminalHostAccessibility
@@ -162,6 +144,9 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private publicFrame?: TerminalSubmittedFrame
   private readonly autoFit: boolean
   private readonly cleanup = new CleanupStack()
+  private binding = new CleanupStack()
+  private moving?: AbortController
+  private readonly movable: boolean
   private readonly compositorAsset?: string | URL
   private elementsValue?: TerminalElements
   private fit?: TerminalFitController
@@ -197,7 +182,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private layoutCommitted = false
   private readonly padding
   private readonly pointer: TerminalHostPointer
-  private readonly pointerHooks?: GhosttyWebGpuTerminalPointerHooks
   private renderer?: GhosttyWebGpuRenderer
   private readonly rendererFactory?: GhosttyWebGpuRendererFactory
   private readonly bidi: boolean
@@ -220,6 +204,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     options: GhosttyWebGpuTerminalFromSessionOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
+    this.movable = !options.elements && !options.rendererFactory
     this.commands = execution.kind === 'sync' ? execution.commands : execution
     bindCanvasImage(this, this.canvasImages)
     bindStartupBackend(this, () => this.resolveStartupBackend())
@@ -263,13 +248,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       },
     )
     this.padding = options.padding
-    this.pointerHooks = options.pointerHooks
     this.pointer = new TerminalHostPointer(
       {
         execution,
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
+        hooks: options.pointerHooks,
+        releaseText: () => this.input.releaseText(),
+        scrollbar: () => this.scrollbar,
         onTouchScroll: () => this.scrollbar?.notifyActivity(),
         wakeHandoff: () => this.wakeStartupHandoff(),
       },
@@ -306,7 +293,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const elements = options.elements
     if (elements) {
       this.elementsValue = elements
-      this.cleanup.add(() => elements.dispose())
+      this.binding.add(() => elements.dispose())
     }
     try {
       if (this.execution.kind === 'sync')
@@ -460,22 +447,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (renderer) this.installRenderer(renderer)
       renderer = undefined
       this.reconcileRendererAppearance(elements, initialAppearance)
-      this.cleanup.add(this.surface.attach(elements))
-      this.accessibility.visibilityChanged(this.surface.foreground)
-      this.cleanup.add(() => this.accessibility.dispose())
-      this.accessibility.attach(elements)
-      this.installScrollbar(elements, initialFit?.result.scrollbarWidth)
-      this.input.attach(elements, (cleanup) => this.cleanup.add(cleanup))
-      const initialFitResult =
-        initialFit &&
-        this.execution.appearance === initialAppearance &&
-        gridEquals(this.execution.grid, initialFit.result.grid)
-          ? initialFit.result
-          : undefined
-      this.installFit(elements, initialFitResult, initialFit?.desiredPadding)
-      this.cleanup.add(() => this.pointer.dispose())
-      this.pointer.attach(elements, bidiMapper)
-      this.replayLastFrame()
+      this.attachPresentation(elements, bidiMapper, initialAppearance, initialFit)
       this.stateValue = TerminalLifecycle.open
       this.events.emit('open', elements.root)
       this.events.flushPending()
@@ -490,6 +462,159 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (cancelled) throw openAbortError(parent)
       throw cause
     }
+  }
+
+  protected async movePresentation(
+    parent: HTMLElement,
+    factory: GhosttyWebGpuRendererFactory,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    this.ensureOpen()
+    const execution = this.execution
+    if (execution.kind !== 'sync' || !this.movable || !this.autoFit)
+      throw new Error('Moving requires a local, auto-fit terminal with built-in rendering')
+    if (this.moving) throw new Error('A terminal move is already in progress')
+    const move = new AbortController()
+    this.moving = move
+    const cancel = () => move.abort(signal?.reason)
+    signal?.addEventListener('abort', cancel, { once: true })
+    try {
+      signal?.throwIfAborted()
+      const source = this.elementsValue
+      if (source && !liveDocument(source.root.ownerDocument)) this.losePresentation(source, true)
+      this.checkMove(move.signal)
+      const bidi = this.bidi ? await loadBidiMapper() : undefined
+      const ligatures = await this.ligatureFinder
+      await moveLocal(parent, execution, factory, move.signal, {
+        source,
+        environment: this.fitEnvironment,
+        padding: this.padding,
+        getScrollbarWidth: () => this.scrollbarWidthValue,
+        check: () => this.checkMove(move.signal),
+        flush: () => this.writeQueue.flush(),
+        options: (elements, appearance, font) => {
+          applyRootBackground(elements.root, appearance)
+          return this.rendererOptions(elements, appearance, font, ligatures, true)
+        },
+        rollback: () => {
+          if (this.elementsValue && this.stateValue === TerminalLifecycle.open) {
+            execution.surface.release()
+            this.runUiOperation('move.rollback', () => this.prepareSurface())
+          }
+        },
+        commit: (elements, staged, fit) => this.commitMove(elements, staged, fit, bidi),
+      })
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      this.moving = undefined
+    }
+  }
+
+  private checkMove(signal: AbortSignal): void {
+    signal.throwIfAborted()
+    this.ensureOpen()
+    const execution = this.execution
+    if (
+      execution.kind !== 'sync' ||
+      execution.renderHeld ||
+      execution.surface.preparing ||
+      execution.surface.released ||
+      this.input.busy ||
+      !this.pointer.canAdoptCanvas ||
+      this.scrollbar?.dragging
+    )
+      throw new Error('Terminal presentation is busy')
+  }
+
+  private commitMove(
+    elements: TerminalElements,
+    staged: StagedRenderer,
+    fit: TerminalFitResult,
+    bidiMapper: Awaited<ReturnType<typeof loadBidiMapper>> | undefined,
+  ): void {
+    const execution = this.execution
+    if (execution.kind !== 'sync') throw new Error('Local terminal required')
+    const appearance = execution.appearance
+    this.retirePresentation()
+    this.ensureOpen()
+    this.binding = new CleanupStack()
+    this.binding.add(() => elements.dispose())
+    this.elementsValue = elements
+    this.fittedFont = fit.font
+    this.layoutCommitted = true
+    execution.commitLayout(fit.font, fit.padding)
+    staged.commit()
+    if (elements.signal.aborted) return
+    try {
+      this.attachPresentation(elements, bidiMapper, appearance)
+      this.renderer?.setInactiveCursorStyle?.(this.inactiveCursorStyle)
+      this.renderer?.refreshRows?.(0, execution.grid.rows - 1)
+      elements.root.style.removeProperty('visibility')
+      elements.root.inert = false
+    } catch (cause) {
+      this.losePresentation(elements)
+      this.reportError(cause, 'move')
+      throw cause
+    }
+  }
+
+  private losePresentation(elements: TerminalElements, documentClosing = false): void {
+    if (this.elementsValue !== elements || this.stateValue !== TerminalLifecycle.open) return
+    this.input.interrupt()
+    if (this.elementsValue !== elements) return
+    if (documentClosing) elements.dispose({ documentClosing })
+    this.retirePresentation()
+  }
+
+  private retirePresentation(): void {
+    if (this.execution.kind !== 'sync') return
+    this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
+    this.fit = undefined
+    this.scrollbar = undefined
+    this.elementsValue = undefined
+    this.fittedFont = undefined
+    this.lastFrame = undefined
+    this.layoutCommitted = false
+    this.execution.detachRenderer()
+    this.execution.focus.setFocused(false)
+  }
+
+  private attachPresentation(
+    elements: TerminalElements,
+    bidiMapper: Awaited<ReturnType<typeof loadBidiMapper>> | undefined,
+    initialAppearance: TerminalAppearance,
+    initialFit?: TerminalFitMeasurementResult,
+  ): void {
+    if (this.movable && elements.root.ownerDocument !== globalThis.document)
+      elements.root.ownerDocument.defaultView?.addEventListener(
+        'pagehide',
+        (event) => {
+          if (event.persisted) {
+            const root = elements.root
+            root.ownerDocument.defaultView?.addEventListener('pageshow', () => root.remove(), {
+              once: true,
+            })
+          }
+          this.losePresentation(elements, true)
+        },
+        { signal: elements.signal },
+      )
+    this.binding.add(this.surface.attach(elements))
+    this.accessibility.visibilityChanged(this.surface.foreground)
+    this.binding.add(() => this.accessibility.dispose())
+    this.accessibility.attach(elements)
+    this.installScrollbar(elements, initialFit?.result.scrollbarWidth)
+    this.input.attach(elements, (cleanup) => this.binding.add(cleanup))
+    const initialFitResult =
+      initialFit &&
+      this.execution.appearance === initialAppearance &&
+      gridEquals(this.execution.grid, initialFit.result.grid)
+        ? initialFit.result
+        : undefined
+    this.installFit(elements, initialFitResult, initialFit?.desiredPadding)
+    this.binding.add(() => this.pointer.dispose())
+    this.pointer.attach(elements, bidiMapper)
+    this.replayLastFrame()
   }
 
   on<TType extends GhosttyWebGpuTerminalEventType>(
@@ -913,6 +1038,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     )
       return this.result(this.execution.kind === 'async' ? this.execution.dispose() : undefined)
     this.stateValue = TerminalLifecycle.disposing
+    this.moving?.abort()
     this.canvasImages.dispose()
     this.writeQueue.dispose()
     this.nextGeneration()
@@ -922,6 +1048,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.timedWorkerWrite = undefined
     this.inputRouter.dispose()
     this.extensions?.dispose()
+    this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.cleanup.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.fit = undefined
     this.fittedFont = undefined
@@ -959,33 +1086,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const options: TerminalElementsOptions = { padding: this.padding }
     const elements = createTerminalElements(parent, options)
     this.elementsValue = elements
-    this.cleanup.add(() => elements.dispose())
+    this.binding.add(() => elements.dispose())
     return elements
   }
 
   private prepareInitialFit(elements: TerminalElements): TerminalFitMeasurementResult | undefined {
     if (this.execution.kind !== 'sync' || !this.autoFit) return undefined
-    // Keep an uninitialized <canvas> (default 300x150) from inflating a height:auto host during open.
-    const previousPosition = elements.canvas.style.getPropertyValue('position')
-    const previousPositionPriority = elements.canvas.style.getPropertyPriority('position')
-    elements.canvas.style.setProperty('position', 'absolute', 'important')
-    let measured: TerminalFitMeasurementResult | undefined
-    try {
-      measured = measureTerminalFit({
-        container: elements.root,
-        environment: this.fitEnvironment,
-        font: this.execution.appearance.font,
-        getScrollbarWidth: () => this.scrollbarWidthValue,
-        padding: this.padding,
-        paddingElement: elements.canvas,
-      })
-    } finally {
-      if (previousPosition) {
-        elements.canvas.style.setProperty('position', previousPosition, previousPositionPriority)
-      } else {
-        elements.canvas.style.removeProperty('position')
-      }
-    }
+    const measured = measurePresentation(
+      elements,
+      this.execution.appearance.font,
+      this.fitEnvironment,
+      this.padding,
+      () => this.scrollbarWidthValue,
+    )
     if (!measured) return undefined
     const { result } = measured
     elements.setPadding(result.padding)
@@ -1029,7 +1142,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     }
     const rendererFactory = this.rendererFactory
     if (!rendererFactory) throw new Error('Local terminal requires a renderer factory')
-    const grid = appearance.grid
     const font =
       initialFit?.font ??
       fitTerminalFont(
@@ -1050,41 +1162,61 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const ligatures = await this.ligatureFinder
     return this.execution.createRenderer(
       rendererFactory,
-      {
-        canvas: elements.canvas,
-        compositorAsset: this.compositorAsset,
-        columns: grid.columns,
-        cursorBlink: appearance.cursor.blink,
-        textBlink: this.textBlink,
-        font,
-        ligatures,
-        onError: (cause) => this.reportError(cause, 'renderer.restore'),
-        onCleanUpdate: () => {
-          this.noteDrawn()
-          this.handleCleanUpdate()
-        },
-        [attachCanvasImage]: () => this.canvasImages.attach(),
-        [observeDisplayedFrame]: (snapshot) => this.handleFrame(snapshot),
-        [startupCanvas]: elements.adoptCanvas && {
-          adopt: (canvas) => this.replaceRendererCanvas(elements, canvas),
-          canAdopt: () => this.pointer.canAdoptCanvas,
-        },
-        retainDisplayedText: true,
-        needsFrameRows: () => this.pointer.needsFrame || this.events.hasTextListeners,
-        onRowsChanged: (rows) => {
-          if (!this.events.hasListeners('frame') && !this.extensionDispatch.events.frame) return
-          this.events.emit('frame', Object.freeze({ rows }))
-        },
-        replaceCanvas: elements.replaceCanvas
-          ? () => this.replaceRendererCanvas(elements)
-          : undefined,
-        rows: grid.rows,
-        rendererMode: this.rendererMode,
-        presentation: this.presentation,
-        theme: appearance.rendererTheme,
-      },
+      this.rendererOptions(elements, appearance, font, ligatures, false),
       elements.signal,
     )
+  }
+
+  private rendererOptions(
+    elements: TerminalElements,
+    appearance: TerminalAppearance,
+    font: TerminalFittedFont,
+    ligatures: LigatureFinder | undefined,
+    moving: boolean,
+  ): Parameters<LocalTerminalExecution['allocateRenderer']>[1] {
+    const grid = appearance.grid
+    return {
+      canvas: elements.canvas,
+      compositorAsset: this.compositorAsset,
+      columns: grid.columns,
+      cursorBlink: appearance.cursor.blink,
+      textBlink: this.textBlink,
+      font,
+      ligatures,
+      onError: (cause) => {
+        if (!elements.signal.aborted) this.reportError(cause, 'renderer.restore')
+      },
+      onCleanUpdate: () => {
+        if (elements !== this.elementsValue) return
+        this.noteDrawn()
+        this.handleCleanUpdate()
+      },
+      [attachCanvasImage]: () => this.canvasImages.attach(),
+      [observeDisplayedFrame]: (snapshot) => {
+        if (elements === this.elementsValue) this.handleFrame(snapshot)
+      },
+      [startupCanvas]:
+        !moving && elements.adoptCanvas
+          ? {
+              adopt: (canvas) => this.replaceRendererCanvas(elements, canvas),
+              canAdopt: () => this.pointer.canAdoptCanvas,
+            }
+          : undefined,
+      retainDisplayedText: true,
+      needsFrameRows: () => this.pointer.needsFrame || this.events.hasTextListeners,
+      onRowsChanged: (rows) => {
+        if (elements !== this.elementsValue) return
+        if (!this.events.hasListeners('frame') && !this.extensionDispatch.events.frame) return
+        this.events.emit('frame', Object.freeze({ rows }))
+      },
+      replaceCanvas: elements.replaceCanvas
+        ? () => this.replaceRendererCanvas(elements)
+        : undefined,
+      rows: grid.rows,
+      rendererMode: this.rendererMode,
+      presentation: this.presentation,
+      theme: appearance.rendererTheme,
+    }
   }
 
   private reconcileRendererAppearance(
@@ -1211,7 +1343,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private installScrollbar(elements: TerminalElements, initialWidth?: number): void {
     const options = this.scrollbarOptions
     // These capture listeners also focus input on surface presses, so they stay without a scrollbar.
-    if (options === false) return this.installScrollbarFirstRefusal(elements)
+    if (options === false) return this.pointer.listen(elements)
     const scrollbar = createTerminalScrollbar({
       actions: this.execution.scroll,
       clock: options?.clock,
@@ -1224,24 +1356,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       width: initialWidth ?? this.scrollbarWidthValue,
     })
     this.scrollbar = scrollbar
-    this.cleanup.add(() => scrollbar.dispose())
-    this.installScrollbarFirstRefusal(elements)
-  }
-
-  private installScrollbarFirstRefusal(elements: TerminalElements): void {
-    const options = { capture: true, signal: elements.signal }
-    elements.root.addEventListener('pointerdown', this.handleScrollbarPointerDown, options)
-    elements.root.addEventListener('mousedown', this.handleCanvasMouseDown, options)
-    elements.root.addEventListener('pointermove', this.handleScrollbarPointerMove, options)
-    elements.root.addEventListener('pointerup', this.handleScrollbarPointerUp, options)
-    elements.root.addEventListener('pointercancel', this.handleScrollbarPointerUp, options)
-    elements.root.addEventListener('lostpointercapture', this.handleRootLostPointerCapture, {
-      signal: elements.signal,
-    })
-    elements.root.addEventListener('wheel', this.handleScrollbarWheel, {
-      ...options,
-      passive: false,
-    })
+    this.binding.add(() => scrollbar.dispose())
+    this.pointer.listen(elements)
   }
 
   private installFit(
@@ -1250,7 +1366,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialDesiredPadding?: TerminalElementPadding,
   ): void {
     if (this.execution.kind === 'async') {
-      this.cleanup.add(this.surface.observeLayout(elements, this.execution))
+      this.binding.add(this.surface.observeLayout(elements, this.execution))
       return
     }
     const surface = this.execution.surface
@@ -1286,7 +1402,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       signal: elements.signal,
     })
     this.fit = fit
-    this.cleanup.add(() => fit.dispose())
+    this.binding.add(() => fit.dispose())
   }
 
   private wakeStartupHandoff(): void {
@@ -1496,104 +1612,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       action()
     } catch (cause) {
       this.reportError(cause, operation)
-    }
-  }
-
-  private isSurfaceTarget(target: EventTarget | null): boolean {
-    const elements = this.elementsValue
-    return elements !== undefined && (target === elements.canvas || target === elements.root)
-  }
-
-  private readonly handleCanvasMouseDown = (event: MouseEvent): void => {
-    if (!this.isSurfaceTarget(event.target)) return
-    // iOS sends compatibility mousedown after a cancelled touch pointerdown; its default blurs input.
-    event.preventDefault()
-  }
-
-  private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) return
-    if (this.scrollbar?.consumePointerDown(event)) return
-    // Programs that read the mouse may move their cursor.
-    this.input.releaseText()
-    const elements = this.elementsValue
-    if (!elements) return
-    if (isTouch(event)) {
-      if (event.target === elements.root) this.pointer.handleRootTouchDown(event)
-      return
-    }
-    if (!this.isSurfaceTarget(event.target)) return
-    elements.textarea.focus({ preventScroll: true })
-  }
-
-  private readonly handleScrollbarPointerMove = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) {
-      this.pointer.cancelRootTouch(event.pointerId)
-      return
-    }
-    if (this.scrollbar?.consumePointerMove(event)) return
-    this.pointer.handleRootTouchMove(event)
-  }
-
-  private readonly handleScrollbarPointerUp = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) {
-      this.pointer.cancelRootTouch(event.pointerId)
-      return
-    }
-    if (this.scrollbar?.consumePointerUp(event)) return
-    if (event.type === 'pointercancel') {
-      this.pointer.cancelRootTouch(event.pointerId)
-      return
-    }
-    this.pointer.handleRootTouchUp(event)
-  }
-
-  private readonly handleRootLostPointerCapture = (event: PointerEvent): void => {
-    if (event.target !== this.elementsValue?.root) return
-    this.pointer.cancelRootTouch(event.pointerId)
-  }
-
-  private readonly handleScrollbarWheel = (event: WheelEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) return
-    const scrollbar = this.scrollbar
-    if (!scrollbar || scrollbar.consumeWheel(event)) return
-    if (event.target !== this.elementsValue?.canvas) return
-    scrollbar.notifyActivity()
-  }
-
-  private blockRejectedPointerEvent(event: PointerEvent | WheelEvent): boolean {
-    if (this.allowPointerEvent(event)) return false
-    event.stopPropagation()
-    return true
-  }
-
-  private allowPointerEvent(event: PointerEvent | WheelEvent): boolean {
-    return this.evaluatePointerEvent(event)
-  }
-
-  private evaluatePointerEvent(event: PointerEvent | WheelEvent): boolean {
-    if (event.type === 'wheel' && !this.invokeCustomWheelEvent(event as WheelEvent)) return false
-    return this.invokeAllowPointerEvent(event)
-  }
-
-  private invokeCustomWheelEvent(event: WheelEvent): boolean {
-    const predicate = this.pointerHooks?.customWheelEvent
-    if (!predicate) return true
-    try {
-      return predicate(event) !== false
-    } catch (cause) {
-      event.stopPropagation()
-      throw cause
-    }
-  }
-
-  private invokeAllowPointerEvent(event: PointerEvent | WheelEvent): boolean {
-    const predicate = this.pointerHooks?.allowPointerEvent
-    if (!predicate) return true
-    try {
-      return predicate(event) !== false
-    } catch (cause) {
-      this.reportError(cause, 'pointer.allowPointerEvent')
-      return false
     }
   }
 

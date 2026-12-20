@@ -69,13 +69,13 @@ function runAnimationFrame(callback: () => void, time: number): void {
   }
 }
 
-export function browserRenderClock(): RenderSchedulerClock {
+export function browserRenderClock(view: Window = window): RenderSchedulerClock {
   return {
-    cancelFrame: (handle) => window.cancelAnimationFrame(handle),
-    clearTimer: (handle) => window.clearTimeout(handle),
+    cancelFrame: (handle) => view.cancelAnimationFrame(handle),
+    clearTimer: (handle) => view.clearTimeout(handle),
     requestFrame: (callback) =>
-      window.requestAnimationFrame((time) => runAnimationFrame(callback, time)),
-    setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      view.requestAnimationFrame((time) => runAnimationFrame(callback, time)),
+    setTimer: (callback, delayMs) => view.setTimeout(callback, delayMs),
   }
 }
 

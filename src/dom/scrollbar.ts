@@ -26,6 +26,7 @@ export interface TerminalScrollbarControllerOptions {
 }
 
 export interface TerminalScrollbarController {
+  readonly dragging: boolean
   readonly element: HTMLDivElement
   readonly hasPendingTimer: boolean
   readonly snapshot: Readonly<TerminalScrollbar>
@@ -164,6 +165,10 @@ function safeWheelRows(rows: number): number {
 
 class OwnedTerminalScrollbar implements TerminalScrollbarController {
   private disposed = false
+  get dragging(): boolean {
+    return this.dragPointer !== undefined
+  }
+
   private dragOffset = 0
   private dragPointer?: number
   private fadeTimer?: number

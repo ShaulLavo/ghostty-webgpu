@@ -26,7 +26,7 @@ export interface TerminalElements {
   readonly signal: AbortSignal
   readonly textarea: HTMLTextAreaElement
 
-  dispose(): void
+  dispose(options?: { documentClosing: boolean }): void
   adoptCanvas?(canvas: HTMLCanvasElement): void
   positionTextarea(position: TerminalCaretPosition): void
   replaceCanvas?(): HTMLCanvasElement
@@ -176,11 +176,12 @@ class OwnedTerminalElements implements TerminalElements {
     return this.abortController.signal
   }
 
-  dispose(): void {
+  dispose(options?: { documentClosing: boolean }): void {
     if (this.disposed) return
     this.disposed = true
     this.abortController.abort()
-    this.root.remove()
+    // Removing a focused textarea during pagehide can crash the opener in WebKit.
+    if (!options?.documentClosing) this.root.remove()
   }
 
   positionTextarea(position: TerminalCaretPosition): void {

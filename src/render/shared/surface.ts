@@ -59,6 +59,16 @@ export class TerminalSurface {
     this.wake()
   }
 
+  get preparing(): boolean {
+    return Boolean(this.pending ?? this.drawing)
+  }
+
+  detach(): void {
+    this.cancel()
+    this.released = false
+    this.visible = true
+  }
+
   dispose(): void {
     this.cancel()
     this.released = true

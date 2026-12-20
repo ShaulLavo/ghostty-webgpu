@@ -1,3 +1,5 @@
+import { isTouch } from './touch.js'
+import type { TerminalScrollbarController } from './scrollbar.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -18,7 +20,10 @@ import {
   type TerminalSelectionProjection,
 } from './selection.js'
 import type { TerminalSubmittedSnapshot } from './submitted-frame.js'
-import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
+import type {
+  GhosttyWebGpuTerminalFromSessionOptions,
+  GhosttyWebGpuTerminalPointerHooks,
+} from './types.js'
 
 function physicalPadding(value: number, pixelRatio: number): number {
   const result = Math.round(value * pixelRatio)
@@ -27,6 +32,9 @@ function physicalPadding(value: number, pixelRatio: number): number {
 }
 
 interface PointerSource {
+  readonly hooks?: GhosttyWebGpuTerminalPointerHooks
+  scrollbar(): TerminalScrollbarController | undefined
+  releaseText(): void
   readonly execution:
     | Pick<LocalTerminalExecution, PointerIntent>
     | Pick<WorkerTerminalExecution, PointerIntent>
@@ -62,6 +70,116 @@ export class TerminalHostPointer {
     private readonly source: PointerSource,
     private readonly linkActivationModifier: GhosttyWebGpuTerminalFromSessionOptions['linkActivationModifier'],
   ) {}
+
+  listen(elements: TerminalElements): void {
+    const options = { capture: true, signal: elements.signal }
+    elements.root.addEventListener('pointerdown', this.handleScrollbarPointerDown, options)
+    elements.root.addEventListener('mousedown', this.handleCanvasMouseDown, options)
+    elements.root.addEventListener('pointermove', this.handleScrollbarPointerMove, options)
+    elements.root.addEventListener('pointerup', this.handleScrollbarPointerUp, options)
+    elements.root.addEventListener('pointercancel', this.handleScrollbarPointerUp, options)
+    elements.root.addEventListener('lostpointercapture', this.handleRootLostPointerCapture, {
+      signal: elements.signal,
+    })
+    elements.root.addEventListener('wheel', this.handleScrollbarWheel, {
+      ...options,
+      passive: false,
+    })
+  }
+
+  private isSurfaceTarget(target: EventTarget | null): boolean {
+    const elements = this.source.elements()
+    return elements !== undefined && (target === elements.canvas || target === elements.root)
+  }
+
+  private readonly handleCanvasMouseDown = (event: MouseEvent): void => {
+    if (!this.isSurfaceTarget(event.target)) return
+    // iOS sends compatibility mousedown after a cancelled touch pointerdown; its default blurs input.
+    event.preventDefault()
+  }
+
+  private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
+    if (this.blockRejectedPointerEvent(event)) return
+    if (this.source.scrollbar()?.consumePointerDown(event)) return
+    // Programs that read the mouse may move their cursor.
+    this.source.releaseText()
+    const elements = this.source.elements()
+    if (!elements) return
+    if (isTouch(event)) {
+      if (event.target === elements.root) this.handleRootTouchDown(event)
+      return
+    }
+    if (!this.isSurfaceTarget(event.target)) return
+    elements.textarea.focus({ preventScroll: true })
+  }
+
+  private readonly handleScrollbarPointerMove = (event: PointerEvent): void => {
+    if (this.blockRejectedPointerEvent(event)) {
+      this.cancelRootTouch(event.pointerId)
+      return
+    }
+    if (this.source.scrollbar()?.consumePointerMove(event)) return
+    this.handleRootTouchMove(event)
+  }
+
+  private readonly handleScrollbarPointerUp = (event: PointerEvent): void => {
+    if (this.blockRejectedPointerEvent(event)) {
+      this.cancelRootTouch(event.pointerId)
+      return
+    }
+    if (this.source.scrollbar()?.consumePointerUp(event)) return
+    if (event.type === 'pointercancel') {
+      this.cancelRootTouch(event.pointerId)
+      return
+    }
+    this.handleRootTouchUp(event)
+  }
+
+  private readonly handleRootLostPointerCapture = (event: PointerEvent): void => {
+    if (event.target !== this.source.elements()?.root) return
+    this.cancelRootTouch(event.pointerId)
+  }
+
+  private readonly handleScrollbarWheel = (event: WheelEvent): void => {
+    if (this.blockRejectedPointerEvent(event)) return
+    const scrollbar = this.source.scrollbar()
+    if (!scrollbar || scrollbar.consumeWheel(event)) return
+    if (event.target !== this.source.elements()?.canvas) return
+    scrollbar.notifyActivity()
+  }
+
+  private blockRejectedPointerEvent(event: PointerEvent | WheelEvent): boolean {
+    if (this.evaluatePointerEvent(event)) return false
+    event.stopPropagation()
+    return true
+  }
+
+  private evaluatePointerEvent(event: PointerEvent | WheelEvent): boolean {
+    if (event.type === 'wheel' && !this.invokeCustomWheelEvent(event as WheelEvent)) return false
+    return this.invokeAllowPointerEvent(event)
+  }
+
+  private invokeCustomWheelEvent(event: WheelEvent): boolean {
+    const predicate = this.source.hooks?.customWheelEvent
+    if (!predicate) return true
+    try {
+      return predicate(event) !== false
+    } catch (cause) {
+      event.stopPropagation()
+      throw cause
+    }
+  }
+
+  private invokeAllowPointerEvent(event: PointerEvent | WheelEvent): boolean {
+    const predicate = this.source.hooks?.allowPointerEvent
+    if (!predicate) return true
+    try {
+      return predicate(event) !== false
+    } catch (cause) {
+      this.source.onError(cause, 'pointer.allowPointerEvent')
+      return false
+    }
+  }
 
   get owner() {
     return this.pointer?.owner ?? TerminalPointerOwner.none

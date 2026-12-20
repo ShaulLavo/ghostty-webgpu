@@ -151,6 +151,27 @@ charges. Ordinary `write`, `writeln`, `writeAndReadGeometry`, reset, appearance 
 resizes flush older batched writes first, preserving stream order. Worker batched writes transfer
 the queue's owned buffers to the worker; caller-owned buffers remain attached and unchanged.
 
+## Moving a live terminal
+
+Use `await terminal.moveTo(parent, { signal })` on a local terminal with automatic fit and the
+built-in renderer. The destination must be an empty, connected element with usable space in
+a visible, same-origin document. Keep it covered and inert during the move. Do not hide it with
+`display: none`. Call `await terminal.prepareSurface()` at its final size and uncover it after
+the result is `'ready'`. Focus it explicitly if appropriate.
+
+The terminal keeps its execution, scrollback, input owner and event subscriptions. It builds a
+new presentation with the receiving document's pixel ratio. Re-read `element`, `canvas` and
+`textarea` after moving. Listeners registered directly on the previous elements stay behind.
+Call the same method with the original, now empty parent to return. A move does not fire a
+second open event.
+
+Active composition, a held key or gesture, synchronized output and outstanding surface work
+can prevent a move. Aborting before the switch discards the new presentation. If the window
+disappears or setup fails after the switch, check `terminal.element` before restoring focus.
+The terminal can keep running without a view. Move it into a usable parent to recover.
+Dispose it when execution should end. Worker terminals and custom renderer factories do not
+support moving.
+
 ## Worker entry
 
 The `ghostty-webgpu/worker` entry creates the same DOM host around a dedicated worker.

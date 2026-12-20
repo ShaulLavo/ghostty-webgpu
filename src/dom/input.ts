@@ -58,6 +58,7 @@ export type DomInputControllerOptions = DomInputControllerBaseOptions &
   )
 
 export interface DomInputController {
+  readonly busy: boolean
   dispose(): void
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
@@ -328,6 +329,17 @@ class BrowserInputController implements DomInputController {
   private get editingComposition(): boolean {
     const { phase } = this.composition
     return phase === CompositionPhase.active || phase === CompositionPhase.deleted
+  }
+
+  get busy(): boolean {
+    return (
+      this.compositionHoldsText ||
+      this.forwardedKeyPresses.size > 0 ||
+      this.pressedModifierCodes.size > 0 ||
+      this.composingKeyPresses.size > 0 ||
+      this.deferredMacCommandPresses.size > 0 ||
+      this.forwardedMacCommandPresses.size > 0
+    )
   }
 
   private get compositionHoldsText(): boolean {
