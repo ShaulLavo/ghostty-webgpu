@@ -1717,7 +1717,10 @@ describe('terminal frame consumer demand in Chromium', () => {
       const before = harness.terminal.submittedFrame!
       observations.length = 0
       if (change === 'padding') {
-        const fit = Reflect.get(harness.terminal, 'fit') as TerminalFitController
+        const fit = Reflect.get(
+          Reflect.get(harness.terminal, 'surface'),
+          'fit',
+        ) as TerminalFitController
         fit.setPadding({ left: 1 })
       }
       if (change === 'font') {

@@ -541,8 +541,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const execution = this.execution
     if (execution.kind !== 'sync') throw new Error('Local terminal required')
     const appearance = execution.appearance
-    this.retirePresentation()
-    this.ensureOpen()
+    const previous = this.binding
+    const renderer = execution.detachRenderer()
     this.binding = new CleanupStack()
     this.binding.add(() => elements.dispose())
     this.elementsValue = elements
@@ -550,14 +550,22 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.layoutCommitted = true
     execution.commitLayout(fit.font, fit.padding)
     this.pendingFit = true
+    this.surface.cover(elements)
     observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     try {
-      staged.commit()
+      try {
+        staged.commit()
+      } finally {
+        previous.dispose((cause) => this.events.emitError(cause, 'dispose'))
+        renderer?.dispose()
+        this.scrollbar = undefined
+      }
       if (elements.signal.aborted) return
       execution.focus.setFocused(false)
       if (elements.signal.aborted) return
       if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
       this.attachPresentation(elements, bidiMapper, appearance)
+      if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
       this.renderer?.setInactiveCursorStyle?.(this.inactiveCursorStyle)
     } catch (cause) {
       // The switch is irreversible. An unbound terminal remains available for recovery.
@@ -584,7 +592,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.lastFrame = undefined
     this.layoutCommitted = false
     this.pendingFit = false
-    this.execution.detachRenderer()
+    this.execution.detachRenderer()?.dispose()
   }
 
   private attachPresentation(
@@ -903,8 +911,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       this.binding.add(this.surface.installFit(elements))
       this.pendingFit = false
       this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
-      elements.root.style.removeProperty('visibility')
-      elements.root.inert = false
     }
     return this.surface.prepare() as SurfaceResult<Mode>
   }

@@ -346,6 +346,8 @@ class BrowserInputController implements DomInputController {
     return this.editingComposition || this.composition.phase === CompositionPhase.awaiting
   }
   private encodingGeneration = 0
+  private publishing = 0
+  private readonly pendingReleases: TerminalKeyInput[] = []
   private readonly composingKeyPresses = new Map<string, boolean>()
   private readonly deferredMacCommandPresses = new Map<string, KeyboardEvent>()
   private disposed = false
@@ -1021,10 +1023,8 @@ class BrowserInputController implements DomInputController {
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
         return
       }
-      const bytes = this.options.session!.key(input, {
-        onEncoded: (data) => this.notifyKey(event, data),
-      })
-      if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
+      if (event.type === 'keyup' && !this.forwardedKeyPresses.delete(event.code)) return
+      const bytes = this.publishKey(event, input)
       if (bytes.length === 0) return
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
@@ -1032,6 +1032,24 @@ class BrowserInputController implements DomInputController {
     } catch (cause) {
       if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
       this.options.onError(cause, 'key')
+    }
+  }
+
+  private publishKey(event: KeyboardEvent, input: TerminalKeyInput) {
+    this.publishing++
+    try {
+      return this.options.session!.key(input, { onEncoded: (data) => this.notifyKey(event, data) })
+    } finally {
+      this.publishing--
+      if (!this.publishing && this.pendingReleases.length) this.finishReleases()
+    }
+  }
+
+  private finishReleases(): void {
+    const pending = this.pendingReleases.splice(0)
+    for (const input of pending) {
+      if (this.disposed) break
+      this.releasePress(input)
     }
   }
 
@@ -1077,7 +1095,8 @@ class BrowserInputController implements DomInputController {
     if (releases)
       for (const { input } of releases) {
         if (this.disposed) return
-        this.releasePress(input)
+        if (this.publishing) this.pendingReleases.push(input)
+        else this.releasePress(input)
       }
     if (!this.disposed && outgoing.phase === CompositionPhase.awaiting)
       this.invokeSession(TerminalInputType.composition, outgoing.value)

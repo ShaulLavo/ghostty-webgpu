@@ -530,7 +530,18 @@ export class LocalTerminalExecution {
     })
   }
 
+  get currentImage(): boolean {
+    const frame = this.summaryValue
+    return Boolean(
+      frame &&
+      frame.layout === this.layout?.identity &&
+      frame.nativeRevision === this.session.revision &&
+      this.canReadSubmittedState,
+    )
+  }
+
   restoreBacking(): void {
+    if (this.surface.released) return
     const renderer = this.rendererValue
     if (!renderer) return
     if (releaseBacking in renderer && typeof renderer[releaseBacking] === 'function')
@@ -540,11 +551,11 @@ export class LocalTerminalExecution {
       renderer[prepareBacking]()
   }
 
-  detachRenderer(): void {
+  detachRenderer(): GhosttyWebGpuRenderer | undefined {
     const old = this.rendererValue
     this.rendererValue = undefined
     this.surface.detach()
-    old?.dispose()
+    return old
   }
 
   async createRenderer(

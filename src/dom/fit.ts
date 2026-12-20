@@ -59,6 +59,7 @@ export interface TerminalFitMeasurementResult {
 
 export interface TerminalFitControllerOptions extends TerminalFitMeasurementOptions {
   readonly initialResult?: TerminalFitResult
+  readonly deferFirstFit?: boolean
   readonly onFit: (result: TerminalFitResult) => void
   readonly onMeasure?: () => void
   readonly signal?: AbortSignal
@@ -472,7 +473,7 @@ export class TerminalFitController {
     this.document.fonts.addEventListener('loadingerror', this.handleFontEvent, { signal })
     this.trackFontLoad()
     void this.document.fonts.ready.then(this.handleFontEvent, this.handleFontEvent)
-    this.handleResize()
+    if (!this.options.deferFirstFit) this.handleResize()
   }
 
   private trackFontLoad(): void {

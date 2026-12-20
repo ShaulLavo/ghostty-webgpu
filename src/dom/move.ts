@@ -166,8 +166,8 @@ export async function moveLocal(
     const fit = await allocateTarget(parent, elements, execution, factory, staged, host, signal)
     const revision = execution.revision
     const identity = (execution.sampleSubmission().layout?.identity ?? 0) + 1
+    host.check()
     try {
-      host.check()
       staged.draw({ identity, font: fit.font, padding: fit.padding })
       host.check()
       checkDestination(parent, doc)

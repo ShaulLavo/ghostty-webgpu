@@ -35,7 +35,10 @@ class Preparation {
 
   outcome?: SurfacePreparation
 
-  constructor(readonly eligible: () => boolean) {}
+  constructor(
+    readonly eligible: () => boolean,
+    readonly published?: () => boolean,
+  ) {}
 
   finish(outcome: SurfacePreparation): void {
     this.outcome = outcome
@@ -94,9 +97,12 @@ export class TerminalSurface {
     return SurfaceRelease.released
   }
 
-  prepare(eligible: () => boolean): SurfacePreparation | Promise<SurfacePreparation> {
+  prepare(
+    eligible: () => boolean,
+    published?: () => boolean,
+  ): SurfacePreparation | Promise<SurfacePreparation> {
     if (!this.renderer()?.[prepareBacking]) return SurfacePreparation.cancelled
-    const demand = (this.pending ??= new Preparation(eligible))
+    const demand = (this.pending ??= new Preparation(eligible, published))
     if (this.drawing) this.wake()
     else this.attempt()
     return demand.outcome ?? demand.result.promise
@@ -134,6 +140,8 @@ export class TerminalSurface {
       if (released && !this.released && this.renderer() === renderer)
         renderer.setDocumentVisible(this.visible)
       if (!ready || this.drawing !== demand) return
+      if (demand.published && !demand.published()) return
+      if (this.drawing !== demand) return
       this.drawing = undefined
       demand.finish(SurfacePreparation.ready)
     } catch (cause) {

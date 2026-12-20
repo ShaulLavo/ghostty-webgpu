@@ -1,8 +1,11 @@
-import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { InputDecision, TerminalInputType } from '../../extensions/types.js'
+import { ComposeKernel } from '../../render/pixels/kernel.js'
 import { RendererMode } from '../../render/shared/types.js'
-import { Terminal } from '../terminal.js'
+import { TerminalSession } from '../../term/session.js'
+import type { GhosttyWebGpuTerminalFromSessionOptions } from '../types.js'
+import { createGhosttyWebGpuTerminalFromSession, Terminal } from '../terminal.js'
 
 let runtime: GhosttyRuntime
 beforeAll(async () => {
@@ -17,18 +20,28 @@ function container(doc: Document) {
   return host
 }
 
-async function setup() {
+async function setup(
+  options: GhosttyWebGpuTerminalFromSessionOptions = {},
+  decision: InputDecision = InputDecision.pass,
+) {
   const iframe = document.createElement('iframe')
   iframe.style.cssText = 'width:510px;height:300px'
   document.body.append(iframe)
   const other = iframe.contentDocument!
   const first = container(document)
   const second = container(other)
-  const terminal = await Terminal.create({
-    runtime: { kind: 'borrowed', runtime },
+  const settings: GhosttyWebGpuTerminalFromSessionOptions = {
     rendererMode: RendererMode.canvas2dFillText,
     scrollbar: false,
-  })
+    ...options,
+  }
+  const source = { kind: 'borrowed', runtime } as const
+  const terminal = options.inputHooks
+    ? createGhosttyWebGpuTerminalFromSession(
+        await TerminalSession.create<Event>({ runtime: source }),
+        settings,
+      )
+    : await Terminal.create({ runtime: source, ...settings })
   onTestFinished(() => {
     terminal.dispose()
     iframe.remove()
@@ -41,7 +54,7 @@ async function setup() {
   terminal.onData(({ bytes }) => input.push(new TextDecoder().decode(bytes)))
   terminal.connectInput((event) => {
     if (event.type === TerminalInputType.composition) offers.push(event.text)
-    return InputDecision.pass
+    return decision
   })
   await terminal.open(first)
   terminal.write('\x1b[?25l\x1b[48;2;17;77;227m\x1b[2J\x1b[Hbefore')
@@ -295,3 +308,175 @@ it('makes a removed winner recoverable when the focus subscriber closes the targ
   await terminal.moveTo(first)
   await checkFrame(terminal, first)
 })
+
+it.each(['press', 'release'])(
+  'keeps Kitty ordering across blur during %s delivery',
+  async (when) => {
+    const editor = container(document)
+    editor.tabIndex = 0
+    onTestFinished(() => editor.remove())
+    const { terminal, input } = await setup({
+      inputHooks: {
+        onKey(event) {
+          if (when === 'press' && event.type === 'keydown') editor.focus()
+        },
+      },
+    })
+    terminal.write('\x1b[>11u')
+    terminal.focus()
+    terminal.onData(({ bytes }) => {
+      if (when === 'release' && new TextDecoder().decode(bytes) === '\x1b[97;1:3u') editor.focus()
+    })
+    const field = terminal.textarea!
+    for (const type of ['keydown', 'keyup', 'keyup']) {
+      field.dispatchEvent(
+        new KeyboardEvent(type, { key: 'a', code: 'KeyA', bubbles: true, cancelable: true }),
+      )
+    }
+    expect(input).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+  },
+)
+
+it('uses one receiving fit with a font change during resize', async () => {
+  let active = 0
+  const { terminal, second } = await setup({
+    fitEnvironment: {
+      subscribePixelRatio() {
+        active++
+        return () => {
+          active--
+        }
+      },
+    },
+  })
+  await terminal.moveTo(second)
+  second.style.width = '280px'
+  let again: unknown
+  const first = terminal.onResize(() => {
+    first.dispose()
+    terminal.setFont({ size: 24 })
+    again = terminal.prepareSurface()
+  })
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(await again).toBe('ready')
+  expect(active).toBe(1)
+  expect(terminal.submittedFrame?.font.settings.size).toBe(24)
+  terminal.dispose()
+  expect(active).toBe(0)
+})
+
+it('keeps a blocked destination inert until the final dimensions have painted', async () => {
+  const { terminal, second } = await setup()
+  await terminal.moveTo(second)
+  second.hidden = true
+  const prepared = terminal.prepareSurface()
+  expect(terminal.element?.inert).toBe(true)
+  second.hidden = false
+  const change = terminal.onFrame(() => {
+    change.dispose()
+    second.style.width = '240px'
+  })
+  expect(await prepared).toBe('ready')
+  expect(terminal.element?.inert).toBe(false)
+  const columns = terminal.geometry().columns
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(terminal.geometry().columns).toBe(columns)
+})
+
+it('the outgoing ratio subscription retires after the receiving view owns readable state', async () => {
+  let onRelease = () => {}
+  const { terminal, second } = await setup({
+    fitEnvironment: { subscribePixelRatio: () => () => onRelease() },
+  })
+  const seen: unknown[] = []
+  onRelease = () => {
+    seen.push([terminal.element?.parentElement === second, terminal.visibleLines()[0]?.trimEnd()])
+    terminal.write('\rnewest')
+    onRelease = () => {}
+  }
+  terminal.write('\rchange')
+  await terminal.moveTo(second)
+  expect(seen).toEqual([[true, 'change']])
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('newest')
+})
+
+it('never synthesizes a Kitty release for a key claimed by the host', async () => {
+  const { terminal, input } = await setup({}, InputDecision.claim)
+  terminal.write('\x1b[>11u')
+  terminal.focus()
+  const field = terminal.textarea!
+  const key = { code: 'KeyA', key: 'a', bubbles: true }
+  field.dispatchEvent(new KeyboardEvent('keydown', key))
+  field.blur()
+  field.dispatchEvent(new KeyboardEvent('keyup', key))
+  expect(input).toEqual([])
+})
+
+it('leaves a released source empty when the request is refused before drawing', async () => {
+  let measure = () => {}
+  const { terminal, second, first } = await setup({
+    fitEnvironment: {
+      getPixelRatio() {
+        measure()
+        return 1
+      },
+    },
+  })
+  let count = 0
+  measure = () => {
+    if (second.firstChild && ++count === 2) queueMicrotask(() => terminal.releaseSurface())
+  }
+  await expect(terminal.moveTo(second)).rejects.toThrow('busy')
+  expect(terminal.canvas!.width).toBe(0)
+  expect(terminal.releaseSurface()).toBe('released')
+  expect(terminal.canvas!.height).toBe(0)
+  await checkFrame(terminal, first)
+})
+
+it('keeps the winner covered after a failed first allocation and permits retry', async () => {
+  const { terminal, second } = await setup({ rendererMode: RendererMode.canvas2dPixels })
+  await terminal.moveTo(second)
+  terminal.releaseSurface()
+  const failure = new Error('first allocation failed')
+  const allocate = vi.spyOn(ComposeKernel.prototype, 'allocate').mockImplementationOnce(() => {
+    throw failure
+  })
+  try {
+    await expect(terminal.prepareSurface()).rejects.toBe(failure)
+  } finally {
+    allocate.mockRestore()
+  }
+  expect(terminal.element?.inert).toBe(true)
+  expect(terminal.element?.style.visibility).toBe('hidden')
+  await checkFrame(terminal, second)
+  expect(terminal.element?.inert).toBe(false)
+})
+
+it.each(['inputReady', 'unsubscribe'])(
+  'recovers a receiving host removed during %s',
+  async (when) => {
+    let remove = () => {}
+    const { terminal, second, first } = await setup({
+      inputHooks: {
+        inputReady: () => {
+          if (when === 'inputReady') remove()
+        },
+      },
+      fitEnvironment: {
+        subscribePixelRatio: () => () => {
+          if (when === 'unsubscribe') remove()
+        },
+      },
+    })
+    remove = () => second.remove()
+    const errors: unknown[] = []
+    terminal.on('error', (event) => errors.push(event.cause))
+    await terminal.moveTo(second)
+    expect(terminal.element).toBeUndefined()
+    expect(errors).toHaveLength(1)
+    expect(await terminal.prepareSurface()).toBe('cancelled')
+    await terminal.moveTo(first)
+    await checkFrame(terminal, first)
+  },
+)

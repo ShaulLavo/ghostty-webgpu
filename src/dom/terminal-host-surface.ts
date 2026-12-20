@@ -35,6 +35,7 @@ interface SurfaceHost {
 export class TerminalHostSurface {
   foreground = true
   fit?: TerminalFitController
+  private covered?: TerminalElements
   private intersecting = true
   private layoutIdentity = 0
   private reobserve?: () => void
@@ -71,6 +72,28 @@ export class TerminalHostSurface {
     return observation.dispose
   }
 
+  cover(elements: TerminalElements): void {
+    this.covered = elements
+    elements.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.covered === elements) this.covered = undefined
+      },
+      { once: true },
+    )
+  }
+
+  private reveal(execution: LocalTerminalExecution, elements: TerminalElements): boolean {
+    if (elements.signal.aborted || this.host.elements() !== elements) return false
+    if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
+    if (!this.prepareLayout() || !execution.currentImage) return false
+    if (elements.signal.aborted || this.host.elements() !== elements) return false
+    this.covered = undefined
+    elements.root.style.removeProperty('visibility')
+    elements.root.inert = false
+    return true
+  }
+
   installFit(
     elements: TerminalElements,
     initialResult?: TerminalFitResult,
@@ -103,6 +126,7 @@ export class TerminalHostSurface {
       font: execution.appearance.font,
       getScrollbarWidth: () => host.scrollbarWidth,
       initialResult,
+      deferFirstFit: this.covered === elements,
       onFit: host.applyFit,
       onMeasure: () => execution.surface.wake(),
       padding: host.padding ?? initialPadding,
@@ -165,12 +189,17 @@ export class TerminalHostSurface {
   }
 
   prepare(): SurfacePreparation | Promise<SurfacePreparation> {
-    if (this.execution.kind === 'sync') return this.execution.surface.prepare(this.layoutCheck())
+    const execution = this.execution
+    if (execution.kind === 'sync') {
+      const covered = this.covered
+      const published = covered ? () => this.reveal(execution, covered) : undefined
+      return execution.surface.prepare(this.layoutCheck(), published)
+    }
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
     if (!hasTerminalContent(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
       this.reobserve?.()
-    return this.execution.prepareSurface(layout, this.foreground)
+    return execution.prepareSurface(layout, this.foreground)
   }
 
   private layoutCheck(): () => boolean {
