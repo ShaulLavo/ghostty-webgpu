@@ -548,7 +548,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = fit.font
     this.layoutCommitted = true
     execution.commitLayout(fit.font, fit.padding)
-    this.input.disposeKeyboard()
+    this.input.retire()
     this.surface.cover(elements)
     observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     try {

@@ -704,7 +704,7 @@ class BrowserInputController implements DomInputController {
       return new Uint8Array()
     }
     if (operation === TerminalInputType.paste) this.text.release()
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return new Uint8Array()
     try {
       const encoding = this.options.encoding
       if (encoding) {
@@ -744,12 +744,14 @@ class BrowserInputController implements DomInputController {
     this.suppressedShortcuts.set(event.code, refusedKeyPolicy)
   }
 
-  private beforeUserInput(): void {
+  private beforeUserInput(): boolean {
+    if (this.disposed) return false
     try {
       this.options.hooks?.beforeUserInput?.()
     } catch (cause) {
       this.options.onError(cause, 'beforeUserInput')
     }
+    return !this.disposed
   }
 
   private updateModifierTracking(event: KeyboardEvent): void {
@@ -870,7 +872,7 @@ class BrowserInputController implements DomInputController {
     if (text === undefined) return false
     this.deferredMacCommandPresses.clear()
     if (!this.screenReaderUsesBrowserDefault(event)) event.preventDefault()
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return true
     this.notifyKey(event, new TextEncoder().encode(text))
     this.sendEditingText(text)
     return true
@@ -964,7 +966,7 @@ class BrowserInputController implements DomInputController {
       this.text.release()
       return
     }
-    this.beforeUserInput()
+    if (!this.beforeUserInput()) return
     const modifiers = activeModifiers(event, this.pressedModifierCodes)
     const input: TerminalKeyInput = {
       action: 'press',
@@ -986,7 +988,8 @@ class BrowserInputController implements DomInputController {
   }
 
   private encodeKey(event: KeyboardEvent): void {
-    this.beforeUserInput()
+    const admission = this.encodingGeneration
+    if (!this.beforeUserInput()) return
     try {
       const input = normalizedKeyInput(
         event,
@@ -999,6 +1002,7 @@ class BrowserInputController implements DomInputController {
           ? this.forwardedKeyPresses.get(event.code)?.input.unshiftedText
           : undefined,
       )
+      if (admission !== this.encodingGeneration) return
       if (event.type === 'keydown' && !event.repeat) {
         if (input.composing) this.composingKeyPresses.set(event.code, event.isComposing)
         if (!input.composing) {

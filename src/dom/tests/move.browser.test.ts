@@ -503,31 +503,37 @@ it('withdraws the old field before frame and fit retirement callbacks', async ()
   attempt = () => {}
 })
 
-it.each(['onKey', 'onData'])('settles the press when %s retires the document', async (when) => {
-  let close = () => {}
-  const { terminal, second, other, first, input } = await setup({
-    inputHooks: {
-      onKey: () => {
-        if (when === 'onKey') close()
+it.each(['beforeUserInput', 'onKey', 'onData'])(
+  'settles the press when %s retires the document',
+  async (when) => {
+    let close = () => {}
+    const { terminal, second, other, first, input } = await setup({
+      inputHooks: {
+        beforeUserInput: () => {
+          if (when === 'beforeUserInput') close()
+        },
+        onKey: () => {
+          if (when === 'onKey') close()
+        },
       },
-    },
-  })
-  await terminal.moveTo(second)
-  await terminal.prepareSurface()
-  terminal.write('\x1b[>11u')
-  terminal.focus()
-  close = () => other.defaultView!.dispatchEvent(new PageTransitionEvent('pagehide'))
-  terminal.onData(({ bytes }) => {
-    if (when === 'onData' && new TextDecoder().decode(bytes) === '\x1b[97u') close()
-  })
-  const field = terminal.textarea!
-  const key = { code: 'KeyA', key: 'a', bubbles: true }
-  field.dispatchEvent(new KeyboardEvent('keydown', key))
-  expect(terminal.element).toBeUndefined()
-  await terminal.moveTo(first)
-  field.dispatchEvent(new KeyboardEvent('keyup', key))
-  expect(input).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
-})
+    })
+    await terminal.moveTo(second)
+    await terminal.prepareSurface()
+    terminal.write('\x1b[>11u')
+    terminal.focus()
+    close = () => other.defaultView!.dispatchEvent(new PageTransitionEvent('pagehide'))
+    terminal.onData(({ bytes }) => {
+      if (when === 'onData' && new TextDecoder().decode(bytes) === '\x1b[97u') close()
+    })
+    const field = terminal.textarea!
+    const key = { code: 'KeyA', key: 'a', bubbles: true }
+    field.dispatchEvent(new KeyboardEvent('keydown', key))
+    expect(terminal.element).toBeUndefined()
+    await terminal.moveTo(first)
+    field.dispatchEvent(new KeyboardEvent('keyup', key))
+    expect(input).toEqual(when === 'beforeUserInput' ? [] : ['\x1b[97u', '\x1b[97;1:3u'])
+  },
+)
 
 it('keeps empty pixels covered when the final measurement cancels preparation', async () => {
   let cancel = () => {}
@@ -555,7 +561,7 @@ it('keeps empty pixels covered when the final measurement cancels preparation', 
   expect(terminal.element!.inert).toBe(false)
 })
 
-it.each(['inputReady', 'subscribe', 'unsubscribe'])(
+it.each(['inputReady', 'subscribe', 'unsubscribe', 'retry'])(
   'installs one fit across preparation from %s',
   async (when) => {
     let count = 0
@@ -575,12 +581,13 @@ it.each(['inputReady', 'subscribe', 'unsubscribe'])(
     })
     let prepared: unknown
     trigger = (event) => {
-      if (event !== when) return
+      if (event !== (when === 'retry' ? 'subscribe' : when)) return
+      if (when === 'retry') terminal.releaseSurface()
       trigger = () => {}
       prepared = terminal.prepareSurface()
     }
     await terminal.moveTo(second)
-    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(await terminal.prepareSurface()).toBe(when === 'retry' ? 'cancelled' : 'ready')
     expect(await prepared).toBe('ready')
     expect(count).toBe(1)
     terminal.setFont({ size: 22 })
@@ -618,4 +625,20 @@ it('releases a new ratio subscription if its document retires during setup', asy
   expect(count).toBe(1)
   terminal.dispose()
   expect(count).toBe(0)
+})
+
+it('silences the old field focus reporter before publication', async () => {
+  const { terminal, second, input } = await setup()
+  const field = terminal.textarea!
+  terminal.write('\x1b[?1004h')
+  let attempted = false
+  const frame = terminal.onFrame(() => {
+    if (terminal.element?.parentElement !== second) return
+    frame.dispose()
+    attempted = true
+    field.focus()
+  })
+  await terminal.moveTo(second)
+  expect(attempted).toBe(true)
+  expect(input).toEqual([])
 })

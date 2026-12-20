@@ -57,6 +57,8 @@ export class TerminalSurface {
   private visible = true
   private pending?: Preparation
   private drawing?: Preparation
+  // Cancellation can release a demand while its fit or drawing callback is still on the stack.
+  private attempting = false
   private queued = false
 
   constructor(private readonly renderer: () => SurfaceRenderer | undefined) {}
@@ -68,7 +70,7 @@ export class TerminalSurface {
   }
 
   get preparing(): boolean {
-    return Boolean(this.pending ?? this.drawing)
+    return this.attempting || Boolean(this.pending)
   }
 
   detach(): void {
@@ -108,7 +110,7 @@ export class TerminalSurface {
   ): SurfacePreparation | Promise<SurfacePreparation> {
     if (!this.renderer()?.[prepareBacking]) return SurfacePreparation.cancelled
     const demand = (this.pending ??= new Preparation(eligible, firstFrame))
-    if (this.drawing) this.wake()
+    if (this.attempting) this.wake()
     else this.attempt()
     return demand.outcome ?? demand.result.promise
   }
@@ -134,7 +136,8 @@ export class TerminalSurface {
   private attempt(): void {
     const demand = this.pending
     const renderer = this.renderer()
-    if (!demand || !renderer || this.drawing) return
+    if (!demand || !renderer || this.attempting) return
+    this.attempting = true
     this.pending = undefined
     this.drawing = demand
     const released = this.released
@@ -155,6 +158,7 @@ export class TerminalSurface {
       this.fail(cause)
       if (released) this.release()
     } finally {
+      this.attempting = false
       if (this.drawing === demand) this.defer(demand)
     }
   }

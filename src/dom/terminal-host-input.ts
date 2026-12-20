@@ -9,6 +9,7 @@ import {
   createDomInputController,
   createDomInputLifecycleController,
   type DomInputController,
+  type DomInputLifecycleController,
 } from './input.js'
 import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
 
@@ -61,6 +62,7 @@ interface InputSource {
 
 export class TerminalHostInput {
   private input?: DomInputController
+  private lifecycle?: DomInputLifecycleController
   private preeditActive = false
   private inputFocused = false
   private compositionActive = false
@@ -97,6 +99,7 @@ export class TerminalHostInput {
   }
 
   attach(elements: TerminalElements, addCleanup: (cleanup: () => void) => void): void {
+    addCleanup(() => this.retire())
     let input: DomInputController | undefined
     if (this.options.keyboard !== false) {
       const view = elements.root.ownerDocument.defaultView
@@ -141,7 +144,6 @@ export class TerminalHostInput {
         textarea: elements.textarea,
       })
       this.input = input
-      addCleanup(() => this.disposeKeyboard())
     }
     const motion = elements.root.ownerDocument.defaultView?.matchMedia(
       '(prefers-reduced-motion: reduce)',
@@ -158,7 +160,7 @@ export class TerminalHostInput {
     }
     motion?.addEventListener('change', updateMotion, { signal: elements.signal })
     updateMotion()
-    const lifecycle = createDomInputLifecycleController({
+    this.lifecycle = createDomInputLifecycleController({
       onDocumentVisible: (visible) => this.source.setDocumentVisible(visible),
       onError: (cause, operation) => this.source.onError(cause, `input.${operation}`),
       onFocused: (focused) => this.source.setFocused(focused),
@@ -167,11 +169,12 @@ export class TerminalHostInput {
       signal: elements.signal,
       textarea: elements.textarea,
     })
-    addCleanup(() => lifecycle.dispose())
     this.options.inputHooks?.inputReady?.()
   }
 
-  disposeKeyboard(): void {
+  retire(): void {
+    this.lifecycle?.dispose()
+    this.lifecycle = undefined
     try {
       this.input?.dispose()
     } finally {
