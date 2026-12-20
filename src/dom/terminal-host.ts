@@ -28,6 +28,7 @@ import {
   wakeStartupHandoff,
 } from '../render/shared/displayed-frame.js'
 import { TerminalInputRouter } from './terminal-host-input-router.js'
+import { observeDocumentLoss } from './terminal-visibility.js'
 import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
@@ -585,20 +586,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialAppearance: TerminalAppearance,
     initialFit?: TerminalFitMeasurementResult,
   ): void {
-    if (this.movable && elements.root.ownerDocument !== globalThis.document)
-      elements.root.ownerDocument.defaultView?.addEventListener(
-        'pagehide',
-        (event) => {
-          if (event.persisted) {
-            const root = elements.root
-            root.ownerDocument.defaultView?.addEventListener('pageshow', () => root.remove(), {
-              once: true,
-            })
-          }
-          this.losePresentation(elements, true)
-        },
-        { signal: elements.signal },
-      )
+    if (this.movable) observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     this.binding.add(this.surface.attach(elements))
     this.accessibility.visibilityChanged(this.surface.foreground)
     this.binding.add(() => this.accessibility.dispose())

@@ -1,3 +1,20 @@
+import type { TerminalElements } from './elements.js'
+
+/** A secondary document can go away while its terminal continues in the opener. */
+export function observeDocumentLoss({ root, signal }: TerminalElements, retire: () => void): void {
+  const doc = root.ownerDocument
+  if (doc === globalThis.document) return
+  const view = doc.defaultView
+  view?.addEventListener(
+    'pagehide',
+    (event) => {
+      if (event.persisted) view.addEventListener('pageshow', () => root.remove(), { once: true })
+      retire()
+    },
+    { signal, once: true },
+  )
+}
+
 export function observeTerminalVisibility(
   root: HTMLElement,
   onVisible: (visible: boolean) => void,
