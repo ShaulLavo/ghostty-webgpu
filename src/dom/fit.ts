@@ -498,6 +498,7 @@ export class TerminalFitController {
       if (typeof dispose !== 'function') {
         throw new TypeError('subscribePixelRatio must return a dispose function')
       }
+      if (signal.aborted) return dispose()
       this.disposePixelRatioSubscription = dispose
       return
     }

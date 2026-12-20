@@ -143,7 +143,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly cleanup = new CleanupStack()
   private binding = new CleanupStack()
   private moving?: AbortController
-  private pendingFit = false
   private readonly movable: boolean
   private readonly compositorAsset?: string | URL
   private elementsValue?: TerminalElements
@@ -549,7 +548,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = fit.font
     this.layoutCommitted = true
     execution.commitLayout(fit.font, fit.padding)
-    this.pendingFit = true
+    this.input.disposeKeyboard()
     this.surface.cover(elements)
     observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     try {
@@ -565,8 +564,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (elements.signal.aborted) return
       if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
       this.attachPresentation(elements, bidiMapper, appearance)
+      if (elements.signal.aborted) return
       if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
       this.renderer?.setInactiveCursorStyle?.(this.inactiveCursorStyle)
+      this.surface.received(elements, () => {
+        const dispose = this.surface.installFit(elements)
+        if (elements.signal.aborted) return dispose()
+        this.binding.add(dispose)
+        this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
+      })
     } catch (cause) {
       // The switch is irreversible. An unbound terminal remains available for recovery.
       this.losePresentation(elements)
@@ -591,7 +597,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = undefined
     this.lastFrame = undefined
     this.layoutCommitted = false
-    this.pendingFit = false
     this.execution.detachRenderer()?.dispose()
   }
 
@@ -601,7 +606,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     initialAppearance: TerminalAppearance,
     initialFit?: TerminalFitMeasurementResult,
   ): void {
-    if (this.movable && !this.pendingFit)
+    if (this.movable && !this.surface.concealed)
       observeDocumentLoss(elements, () => this.losePresentation(elements, true))
     this.binding.add(this.surface.attach(elements))
     this.accessibility.visibilityChanged(this.surface.foreground)
@@ -615,7 +620,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       gridEquals(this.execution.grid, initialFit.result.grid)
         ? initialFit.result
         : undefined
-    if (!this.pendingFit)
+    if (!this.surface.concealed)
       this.binding.add(
         this.surface.installFit(elements, initialFitResult, initialFit?.desiredPadding),
       )
@@ -906,12 +911,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   prepareSurface(): SurfaceResult<Mode> {
     this.ensureOpen()
-    const elements = this.elementsValue
-    if (elements && this.pendingFit) {
-      this.binding.add(this.surface.installFit(elements))
-      this.pendingFit = false
-      this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
-    }
     return this.surface.prepare() as SurfaceResult<Mode>
   }
 

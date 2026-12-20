@@ -36,6 +36,7 @@ export class TerminalHostSurface {
   foreground = true
   fit?: TerminalFitController
   private covered?: TerminalElements
+  private installReceived?: () => void
   private intersecting = true
   private layoutIdentity = 0
   private reobserve?: () => void
@@ -72,26 +73,42 @@ export class TerminalHostSurface {
     return observation.dispose
   }
 
+  get concealed(): boolean {
+    return Boolean(this.covered)
+  }
+
   cover(elements: TerminalElements): void {
     this.covered = elements
+    this.installReceived = undefined
     elements.signal.addEventListener(
       'abort',
       () => {
-        if (this.covered === elements) this.covered = undefined
+        if (this.covered !== elements) return
+        this.covered = undefined
+        this.installReceived = undefined
       },
       { once: true },
     )
   }
 
-  private reveal(execution: LocalTerminalExecution, elements: TerminalElements): boolean {
+  received(elements: TerminalElements, install: () => void): void {
+    if (this.covered !== elements || this.execution.kind !== 'sync') return
+    this.installReceived = install
+    this.execution.surface.wake()
+  }
+
+  private validate(execution: LocalTerminalExecution, elements: TerminalElements): boolean {
     if (elements.signal.aborted || this.host.elements() !== elements) return false
     if (!elements.root.isConnected) throw new Error('Terminal destination was removed')
     if (!this.prepareLayout() || !execution.currentImage) return false
-    if (elements.signal.aborted || this.host.elements() !== elements) return false
+    return !elements.signal.aborted && this.host.elements() === elements
+  }
+
+  private reveal(elements: TerminalElements): void {
     this.covered = undefined
+    this.installReceived = undefined
     elements.root.style.removeProperty('visibility')
     elements.root.inert = false
-    return true
   }
 
   installFit(
@@ -192,8 +209,13 @@ export class TerminalHostSurface {
     const execution = this.execution
     if (execution.kind === 'sync') {
       const covered = this.covered
-      const published = covered ? () => this.reveal(execution, covered) : undefined
-      return execution.surface.prepare(this.layoutCheck(), published)
+      const firstFrame = covered
+        ? {
+            validate: () => this.validate(execution, covered),
+            reveal: () => this.reveal(covered),
+          }
+        : undefined
+      return execution.surface.prepare(this.layoutCheck(), firstFrame)
     }
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
@@ -219,6 +241,12 @@ export class TerminalHostSurface {
   }
 
   private prepareLayout(): boolean {
+    // Installation belongs to the active preparation. Nested requests join its
+    // demand even from the incoming controller's subscription callbacks.
+    if (this.covered) {
+      if (!this.installReceived) return false
+      if (!this.fit) this.installReceived()
+    }
     this.host.flush()
     const elements = this.host.elements()
     if (!this.foreground || !elements) return false

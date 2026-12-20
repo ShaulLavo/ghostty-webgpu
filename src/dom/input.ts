@@ -29,6 +29,7 @@ interface LifecycleSession {
 }
 
 interface DomInputControllerBaseOptions {
+  readonly executionLive?: () => boolean
   readonly claimKey?: (event: KeyboardEvent) => boolean
   readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
   readonly alternateScreen?: () => boolean
@@ -1048,7 +1049,8 @@ class BrowserInputController implements DomInputController {
   private finishReleases(): void {
     const pending = this.pendingReleases.splice(0)
     for (const input of pending) {
-      if (this.disposed) break
+      // An admitted press belongs to the execution even after its field retires.
+      if (!this.canFinishPress()) break
       this.releasePress(input)
     }
   }
@@ -1094,12 +1096,16 @@ class BrowserInputController implements DomInputController {
       this.composition = { phase: CompositionPhase.interrupted }
     if (releases)
       for (const { input } of releases) {
-        if (this.disposed) return
+        if (!this.canFinishPress()) return
         if (this.publishing) this.pendingReleases.push(input)
         else this.releasePress(input)
       }
     if (!this.disposed && outgoing.phase === CompositionPhase.awaiting)
       this.invokeSession(TerminalInputType.composition, outgoing.value)
+  }
+
+  private canFinishPress(): boolean {
+    return !this.disposed || this.options.executionLive?.() === true
   }
 
   private releasePress(input: TerminalKeyInput): void {

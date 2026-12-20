@@ -480,3 +480,142 @@ it.each(['inputReady', 'unsubscribe'])(
     await checkFrame(terminal, first)
   },
 )
+
+it('withdraws the old field before frame and fit retirement callbacks', async () => {
+  let attempt = () => {}
+  const { terminal, second, input } = await setup({
+    fitEnvironment: { subscribePixelRatio: () => () => attempt() },
+  })
+  const old = terminal.textarea!
+  let attempts = 0
+  attempt = () => {
+    attempts++
+    edit(old, 'late')
+  }
+  const frame = terminal.onFrame(() => {
+    if (terminal.element?.parentElement !== second) return
+    frame.dispose()
+    attempt()
+  })
+  await terminal.moveTo(second)
+  expect(attempts).toBe(2)
+  expect(input).toEqual([])
+  attempt = () => {}
+})
+
+it.each(['onKey', 'onData'])('settles the press when %s retires the document', async (when) => {
+  let close = () => {}
+  const { terminal, second, other, first, input } = await setup({
+    inputHooks: {
+      onKey: () => {
+        if (when === 'onKey') close()
+      },
+    },
+  })
+  await terminal.moveTo(second)
+  await terminal.prepareSurface()
+  terminal.write('\x1b[>11u')
+  terminal.focus()
+  close = () => other.defaultView!.dispatchEvent(new PageTransitionEvent('pagehide'))
+  terminal.onData(({ bytes }) => {
+    if (when === 'onData' && new TextDecoder().decode(bytes) === '\x1b[97u') close()
+  })
+  const field = terminal.textarea!
+  const key = { code: 'KeyA', key: 'a', bubbles: true }
+  field.dispatchEvent(new KeyboardEvent('keydown', key))
+  expect(terminal.element).toBeUndefined()
+  await terminal.moveTo(first)
+  field.dispatchEvent(new KeyboardEvent('keyup', key))
+  expect(input).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+})
+
+it('keeps empty pixels covered when the final measurement cancels preparation', async () => {
+  let cancel = () => {}
+  const { terminal, second } = await setup({
+    fitEnvironment: {
+      getPixelRatio() {
+        cancel()
+        return 1
+      },
+    },
+  })
+  await terminal.moveTo(second)
+  const frame = terminal.onFrame(() => {
+    frame.dispose()
+    cancel = () => {
+      cancel = () => {}
+      terminal.releaseSurface()
+    }
+  })
+  expect(await terminal.prepareSurface()).toBe('cancelled')
+  expect(terminal.canvas!.width).toBe(0)
+  expect(terminal.element!.inert).toBe(true)
+  expect(terminal.element!.style.visibility).toBe('hidden')
+  await checkFrame(terminal, second)
+  expect(terminal.element!.inert).toBe(false)
+})
+
+it.each(['inputReady', 'subscribe', 'unsubscribe'])(
+  'installs one fit across preparation from %s',
+  async (when) => {
+    let count = 0
+    let trigger = (_event: string) => {}
+    const { terminal, second } = await setup({
+      inputHooks: { inputReady: () => trigger('inputReady') },
+      fitEnvironment: {
+        subscribePixelRatio() {
+          count++
+          trigger('subscribe')
+          return () => {
+            count--
+            trigger('unsubscribe')
+          }
+        },
+      },
+    })
+    let prepared: unknown
+    trigger = (event) => {
+      if (event !== when) return
+      trigger = () => {}
+      prepared = terminal.prepareSurface()
+    }
+    await terminal.moveTo(second)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(await prepared).toBe('ready')
+    expect(count).toBe(1)
+    terminal.setFont({ size: 22 })
+    second.style.width = '240px'
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.submittedFrame?.font.settings.size).toBe(22)
+    terminal.dispose()
+    expect(count).toBe(0)
+  },
+)
+
+it('releases a new ratio subscription if its document retires during setup', async () => {
+  let count = 0
+  let retire = () => {}
+  const { terminal, first, second, other } = await setup({
+    fitEnvironment: {
+      subscribePixelRatio() {
+        count++
+        retire()
+        return () => {
+          count--
+        }
+      },
+    },
+  })
+  await terminal.moveTo(second)
+  retire = () => {
+    retire = () => {}
+    other.defaultView!.dispatchEvent(new PageTransitionEvent('pagehide'))
+  }
+  expect(await terminal.prepareSurface()).toBe('cancelled')
+  expect(count).toBe(0)
+  await terminal.moveTo(first)
+  await checkFrame(terminal, first)
+  expect(count).toBe(1)
+  terminal.dispose()
+  expect(count).toBe(0)
+})

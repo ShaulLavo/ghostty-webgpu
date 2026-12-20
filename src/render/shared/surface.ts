@@ -27,6 +27,11 @@ export function clearBacking(canvas: HTMLCanvasElement | OffscreenCanvas): void 
   canvas.height = 0
 }
 
+interface FirstFrame {
+  validate(): boolean
+  reveal(): void
+}
+
 class Preparation {
   private deferred?: ReturnType<typeof Promise.withResolvers<SurfacePreparation>>
   get result() {
@@ -37,7 +42,7 @@ class Preparation {
 
   constructor(
     readonly eligible: () => boolean,
-    readonly published?: () => boolean,
+    readonly firstFrame?: FirstFrame,
   ) {}
 
   finish(outcome: SurfacePreparation): void {
@@ -99,10 +104,10 @@ export class TerminalSurface {
 
   prepare(
     eligible: () => boolean,
-    published?: () => boolean,
+    firstFrame?: FirstFrame,
   ): SurfacePreparation | Promise<SurfacePreparation> {
     if (!this.renderer()?.[prepareBacking]) return SurfacePreparation.cancelled
-    const demand = (this.pending ??= new Preparation(eligible, published))
+    const demand = (this.pending ??= new Preparation(eligible, firstFrame))
     if (this.drawing) this.wake()
     else this.attempt()
     return demand.outcome ?? demand.result.promise
@@ -140,8 +145,9 @@ export class TerminalSurface {
       if (released && !this.released && this.renderer() === renderer)
         renderer.setDocumentVisible(this.visible)
       if (!ready || this.drawing !== demand) return
-      if (demand.published && !demand.published()) return
+      if (demand.firstFrame && !demand.firstFrame.validate()) return
       if (this.drawing !== demand) return
+      demand.firstFrame?.reveal()
       this.drawing = undefined
       demand.finish(SurfacePreparation.ready)
     } catch (cause) {

@@ -114,6 +114,7 @@ export class TerminalHostInput {
         signal: elements.signal,
       })
       input = createDomInputController({
+        executionLive: this.source.isPresent,
         claimKey: this.source.claimKey,
         claimText: this.source.claimText,
         alternateScreen: () => this.source.execution.alternateScreen,
@@ -170,7 +171,7 @@ export class TerminalHostInput {
     this.options.inputHooks?.inputReady?.()
   }
 
-  private disposeKeyboard(): void {
+  disposeKeyboard(): void {
     try {
       this.input?.dispose()
     } finally {
