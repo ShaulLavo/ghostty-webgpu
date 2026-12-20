@@ -11,7 +11,7 @@ export function observeDocumentLoss({ root, signal }: TerminalElements, retire: 
       if (event.persisted) view.addEventListener('pageshow', () => root.remove(), { once: true })
       retire()
     },
-    { signal, once: true },
+    { capture: true, signal, once: true },
   )
 }
 

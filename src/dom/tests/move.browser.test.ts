@@ -190,3 +190,28 @@ it('refuses a synchronized hold and accepts the final UTF-8 byte after moving', 
   expect(await terminal.prepareSurface()).toBe('ready')
   expect(terminal.visibleLines()[0]).toContain('界')
 })
+
+it('retires the outgoing field before an earlier pagehide listener starts recovery', async () => {
+  const { terminal, first, second, other, input } = await setup()
+  const view = other.defaultView!
+  let attached: boolean | undefined
+  let recovery: Promise<void> | undefined
+  view.addEventListener(
+    'pagehide',
+    () => {
+      attached = Boolean(terminal.element)
+      recovery = terminal.moveTo(first)
+    },
+    { once: true },
+  )
+  await terminal.moveTo(second)
+  terminal.focus()
+  const old = terminal.textarea!
+  view.dispatchEvent(new PageTransitionEvent('pagehide'))
+  await recovery
+  expect(attached).toBe(false)
+  expect(old.isConnected).toBe(true)
+  edit(old, 'late')
+  expect(input).toEqual([])
+  await checkFrame(terminal, first)
+})
