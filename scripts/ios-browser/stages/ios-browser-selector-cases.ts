@@ -356,7 +356,7 @@ export const selectorCases = [
   {
     file: selectorFile,
     fullName: 'compatible renderer selection > does not start a renderer when already aborted',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:593:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:591:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -364,7 +364,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > stops fallback when aborted while WebGPU initialization fails',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:607:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:605:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -372,23 +372,23 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > disposes a WebGPU renderer that finishes after cancellation',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:628:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:626:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: selectorFile,
     fullName:
-      'compatible renderer selection > disposes a webgl2 renderer that finishes after cancellation',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:651:0',
+      'compatible renderer selection > gives the WebGL2 context back when cancelled before its shaders are ready',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:649:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: selectorFile,
     fullName:
-      'compatible renderer selection > disposes a canvas2d renderer that finishes after cancellation',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:651:1',
+      'compatible renderer selection > disposes a Canvas 2D renderer that finishes after cancellation',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:667:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -396,7 +396,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > stops fallback when aborted while WebGL2 is found unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:675:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:686:0',
     timeoutMs: 15000,
     retries: 0,
   },
