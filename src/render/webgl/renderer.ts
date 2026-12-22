@@ -41,6 +41,7 @@ import type {
   WebGpuTerminalRendererOptions,
 } from '../shared/types.js'
 import { RenderScheduler, seedBlinkPhase, type BlinkPhase } from '../shared/scheduler.js'
+import { WebGlPrograms } from './programs.js'
 import { WebGlTextPass } from './text-pass.js'
 import { WebGlUnavailableError } from '../shared/webgl-unavailable.js'
 
@@ -60,6 +61,14 @@ type ContextState =
 
 export interface WebGlTerminalRendererOptions extends WebGpuTerminalRendererOptions {
   onContextLost?: () => void
+  /** Stops a startup that is still compiling. */
+  signal?: AbortSignal
+}
+
+function timersOf(canvas: HTMLCanvasElement | OffscreenCanvas): Window {
+  if (!('ownerDocument' in canvas)) return globalThis as unknown as Window
+  // A background page throttles its timers, and the canvas can belong to another window.
+  return canvas.ownerDocument.defaultView ?? window
 }
 
 function requireContext(
@@ -138,6 +147,7 @@ export class WebGlTerminalRenderer {
     font: TerminalFittedFont,
     grid: RendererGridSize,
     context: WebGL2RenderingContext,
+    programs: WebGlPrograms,
     bidi?: RowBidiMapper,
   ) {
     this.canvas = options.canvas
@@ -157,7 +167,7 @@ export class WebGlTerminalRenderer {
     this.theme = canonicalRendererTheme(this.themeInput)
     this.frames.resize(this.grid.rows)
     this.resizeCanvas()
-    this.state = { kind: WebGlState.ready, pass: this.createTextPass() }
+    this.state = { kind: WebGlState.ready, pass: this.createTextPass(programs) }
     this.rasterizer = acquireGlyphRasterizer(font)
     this.desynchronized = context.getContextAttributes()?.desynchronized === true
     this.scheduler = new RenderScheduler({
@@ -185,7 +195,9 @@ export class WebGlTerminalRenderer {
     })
     const context = requireContext(options.canvas, options.presentation)
     try {
-      return new WebGlTerminalRenderer(options, font, grid, context, bidi)
+      const programs = new WebGlPrograms(context, options.textBlink ?? false)
+      await programs.compiled(timersOf(options.canvas), options.signal)
+      return new WebGlTerminalRenderer(options, font, grid, context, programs, bidi)
     } catch (cause) {
       context.getExtension('WEBGL_lose_context')?.loseContext()
       // Only a terminal owns the target. Standalone renderers borrow the caller's canvas.
@@ -382,7 +394,8 @@ export class WebGlTerminalRenderer {
 
   private restoreContext(): void {
     try {
-      this.state = { kind: WebGlState.ready, pass: this.createTextPass() }
+      const programs = new WebGlPrograms(this.context, this.textBlinkEnabled)
+      this.state = { kind: WebGlState.ready, pass: this.createTextPass(programs) }
     } catch (cause) {
       this.scheduler.setDocumentVisible(false)
       this.frames.demand?.fail(cause)
@@ -407,10 +420,10 @@ export class WebGlTerminalRenderer {
     this.onContextLost?.()
   }
 
-  private createTextPass(): WebGlTextPass {
+  private createTextPass(programs: WebGlPrograms): WebGlTextPass {
     return new WebGlTextPass({
       atlasLayout: this.atlas.textureLayout,
-      textBlink: this.textBlinkEnabled,
+      programs,
       context: this.context,
       height: this.grid.rows * this.font.deviceCellHeight,
       instanceCount: this.grid.columns * this.grid.rows,

@@ -65,6 +65,12 @@ In the main entry, frame presentation can begin on Canvas 2D while the GPU start
 The terminal swaps in the GPU canvas after its first draw. A forced GPU mode uses the
 same handoff and keeps Canvas if the named renderer is unavailable.
 
+WebGL2 startup hands all four shaders to the browser together and waits for them without
+stopping the page. Reading a result early would stop it until that shader had compiled.
+Canvas keeps drawing during the wait, and the first GPU frame takes over the font, theme,
+size, selection and cursor of that moment. If the terminal closes, moves to another document,
+loses its context or fails to compile a shader meanwhile, the unfinished context is given back.
+
 ## The worker entry
 
 `ghostty-webgpu/worker` puts the wasm core, the frame builder, and a GPU renderer in a dedicated worker. The DOM host stays on the page and owns focus, pointer input, and layout. Operations that need the worker's answer return promises. The worker supports WebGPU and WebGL2. It has no Canvas modes. Link providers run on the page against owned native row snapshots, including keyboard link discovery. The page keeps a text copy of the displayed rows; the worker sends only the rows whose characters changed, as text plus one blank bit per cell, and the page builds per-cell strings only when a reader asks for them. See [status](status.md) and the [worker guide](https://ghostty.shaulavo.dev/docs/guides/workers/).

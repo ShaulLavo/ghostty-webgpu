@@ -18,6 +18,7 @@ import { AtlasGpuTextures } from '../../render/webgpu/gpu-textures.js'
 import type { SharedGlyphAtlas } from '../../render/webgpu/shared-atlas.js'
 import { WebGpuTerminalRenderer } from '../../render/webgpu/renderer.js'
 import { WebGlTerminalRenderer } from '../../render/webgl/renderer.js'
+import { WebGlPrograms } from '../../render/webgl/programs.js'
 import { WebGlTextPass } from '../../render/webgl/text-pass.js'
 import { displayedPixels } from '../../render/webgl/tests/fixture.js'
 import type { RenderScheduler } from '../../render/shared/scheduler.js'
@@ -1933,9 +1934,11 @@ describe('terminal frame consumer demand in Chromium', () => {
         Reflect.set(renderer, 'atlas', atlas)
         const previousState = Reflect.get(renderer, 'state') as { pass: WebGlTextPass }
         const canvas = harness.terminal.canvas!
+        const gl = Reflect.get(renderer, 'context') as WebGL2RenderingContext
         const pass = new WebGlTextPass({
           atlasLayout: atlas.textureLayout,
-          context: Reflect.get(renderer, 'context') as WebGL2RenderingContext,
+          context: gl,
+          programs: new WebGlPrograms(gl, false),
           height: canvas.height,
           instanceCount:
             harness.terminal.appearance.grid.columns * harness.terminal.appearance.grid.rows,

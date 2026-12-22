@@ -8,6 +8,7 @@ import {
   WebGpuUnavailableError,
 } from '../../../dist/render/webgpu/renderer.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
+import { breakShaders, holdCompile } from '../../render/webgl/tests/hold-compile.js'
 
 const cleanups: (() => void)[] = []
 const hideCursor = '\x1b[?25l'
@@ -290,16 +291,20 @@ it('retires the startup canvas if the terminal closes during the first GPU paint
   expect(terminal.hasPendingFrame).toBe(false)
 })
 
-it('disposes a GPU renderer returned after the terminal closes', async () => {
+it('starts no GPU renderer once the terminal has closed', async () => {
   const gpu = holdWebGl()
   const { terminal, host, canvas } = await open('webgl2')
   terminal.write('before closing')
   await expect.poll(() => gpu.create.mock.calls.length).toBe(1)
-  const dispose = vi.spyOn(WebGlTerminalRenderer.prototype, 'dispose')
+  const staged = gpu.create.mock.calls[0]![0].canvas
   terminal.dispose()
   expect(pixels(canvas)).toBe(0)
   gpu.release()
-  await expect.poll(() => dispose.mock.calls.length).toBe(1)
+  const attempt = gpu.create.mock.results[0]
+  if (attempt?.type !== 'return') throw new Error('WebGL2 creation did not start')
+  await expect(attempt.value.then(({ backend }) => backend)).rejects.toBeDefined()
+  expect((staged.getContext('webgl2') as WebGL2RenderingContext).isContextLost()).toBe(true)
+  expect([staged.width, staged.height]).toEqual([0, 0])
   expect(terminal.hasPendingFrame).toBe(false)
   expect(host.querySelector('canvas')).toBeNull()
 })
@@ -676,4 +681,109 @@ it('retires a claimed temporary WebGL backing on allocation failure', async () =
   expect(terminal.canvas).toBe(canvas)
   expect(pixels(canvas)).toBeGreaterThan(0)
   expect(terminal.visibleLines()[0]?.trimEnd()).toBe('still on Canvas')
+})
+
+async function openCompiling() {
+  const compile = holdCompile()
+  const opened = await open('webgl2')
+  await expect.poll(compile.polls).toBeGreaterThan(0)
+  const [context] = compile.contexts
+  if (!context) throw new Error('Expected a compiling WebGL2 context')
+  return { ...opened, compile, context }
+}
+
+it('draws on Canvas while shaders compile and carries every change to the first GPU frame', async () => {
+  const { terminal, host, canvas, compile } = await openCompiling()
+  terminal.focus()
+  terminal.write('typed while compiling')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('typed while compiling')
+  await expect.poll(() => image(canvas).data.some((channel) => channel > 0)).toBe(true)
+  const { columns } = terminal.appearance.grid
+  terminal.setFont({ size: 20 })
+  terminal.setTheme({
+    ...terminal.appearance.theme,
+    foreground: { r: 255, g: 136, b: 0 },
+    background: { r: 16, g: 32, b: 48 },
+  })
+  host.style.width = '520px'
+  await expect.poll(() => terminal.appearance.grid.columns).toBeGreaterThan(columns)
+  terminal.clearTextureAtlas()
+  terminal.selectRange({ x: 0, y: 0 }, { x: 4, y: 0 })
+  await nextAnimationFrame()
+  await nextAnimationFrame()
+  expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  expect(compile.resultReads).toEqual([])
+  const before = image(canvas)
+
+  let first: ImageData | undefined
+  let blankCanvasFrames = 0
+  terminal.on('frame', () => {
+    if (terminal.diagnostics.rendererBackend === 'webgl2') first ??= image(terminal.canvas!)
+    else if (pixels(canvas) === 0) blankCanvasFrames += 1
+  })
+  compile.release()
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  await expect.poll(() => first).toBeDefined()
+  expect(blankCanvasFrames).toBe(0)
+  expect(host.querySelectorAll('canvas')).toHaveLength(1)
+  expect(terminal.getSelection()).toBe('typed')
+  expect(document.activeElement).toBe(terminal.textarea)
+  const { r, g, b } = terminal.appearance.rendererTheme.background
+  expect([r, g, b]).toEqual([16, 32, 48])
+  expect(visiblePixelDifference(before, first!, [r, g, b])).toBeLessThanOrEqual(4)
+})
+
+it('gives the context back when the terminal closes while shaders compile', async () => {
+  const { terminal, host, canvas, compile, context } = await openCompiling()
+  terminal.dispose()
+  await expect.poll(() => context.isContextLost()).toBe(true)
+  const polls = compile.polls()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(compile.polls()).toBe(polls)
+  expect([pixels(canvas), context.canvas.width, context.canvas.height]).toEqual([0, 0, 0])
+  expect(host.querySelector('canvas')).toBeNull()
+  expect(terminal.hasPendingFrame).toBe(false)
+})
+
+it('stays on Canvas when the context is lost while shaders compile', async () => {
+  const { terminal, canvas, context } = await openCompiling()
+  context.getExtension('WEBGL_lose_context')!.loseContext()
+  expect(await resolveStartupBackend(terminal, undefined)).toBe('canvas2d')
+  terminal.write('still painting')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('still painting')
+  expect(terminal.canvas).toBe(canvas)
+  expect(pixels(canvas)).toBeGreaterThan(0)
+})
+
+it('stays on Canvas and reports the error when a shader does not compile', async () => {
+  breakShaders()
+  const { terminal, canvas } = await open('webgl2')
+  const errors: string[] = []
+  terminal.on('error', ({ cause }) => errors.push(String(cause)))
+  expect(await resolveStartupBackend(terminal, undefined)).toBe('canvas2d')
+  await expect.poll(() => errors.join()).toContain('WebGL shader compilation failed')
+  terminal.write('still painting')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('still painting')
+  expect(terminal.canvas).toBe(canvas)
+})
+
+it('moves to another document while shaders compile', async () => {
+  const { terminal, compile, context } = await openCompiling()
+  terminal.write('before')
+  const iframe = document.createElement('iframe')
+  iframe.style.cssText = 'width:510px;height:300px'
+  document.body.append(iframe)
+  cleanups.push(() => iframe.remove())
+  const receiving = iframe.contentDocument!
+  const target = receiving.createElement('div')
+  target.style.cssText = 'width:410px;height:200px'
+  receiving.body.append(target)
+  await terminal.moveTo(target)
+  await expect.poll(() => context.isContextLost()).toBe(true)
+  terminal.write(' after')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('before after')
+  compile.release()
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(terminal.canvas?.ownerDocument).toBe(receiving)
+  expect(target.querySelectorAll('canvas')).toHaveLength(1)
 })

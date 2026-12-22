@@ -175,6 +175,8 @@ export class StartupTerminalRenderer {
 
   clearTextureAtlas(): void {
     this.active?.clearTextureAtlas()
+    // The waiting renderer took its rasterizer before the fonts changed.
+    if (this.state.kind === StartupState.ready) this.state.gpu.clearTextureAtlas()
   }
 
   notifyScroll(): void {

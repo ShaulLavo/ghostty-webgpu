@@ -165,7 +165,7 @@ async function createWebGlRenderer(
   }
   const { WebGlTerminalRenderer } = await import('../webgl/renderer.js')
   signal?.throwIfAborted()
-  return WebGlTerminalRenderer.create(options)
+  return WebGlTerminalRenderer.create({ ...options, signal })
 }
 
 function replaceClaimedCanvas(

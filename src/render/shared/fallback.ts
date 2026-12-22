@@ -89,6 +89,7 @@ export class FallbackTerminalRenderer {
     signal?.throwIfAborted()
     const renderer = await WebGlTerminalRenderer.create({
       ...prepared,
+      signal,
       onContextLost: () => {
         contextLost = true
         fallback?.switchRenderer()
