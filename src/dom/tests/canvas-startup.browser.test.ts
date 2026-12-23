@@ -1080,10 +1080,6 @@ it('lets go of its elements when an open listener closes the document', async ()
   expect(terminal.diagnostics.lifecycle).toBe('open')
 })
 
-async function frames(count: number): Promise<void> {
-  for (let index = 0; index < count; index += 1) await nextAnimationFrame()
-}
-
 /** Holds every adapter request and counts what WebGPU allocates once it is let through. */
 async function holdAdapter() {
   const gpu = navigator.gpu
