@@ -28,6 +28,7 @@ afterEach(() => {
 async function open(
   rendererMode: 'auto' | 'webgl2' | 'webgpu',
   extra: {
+    readonly compositorAsset?: string
     readonly renderWhenOffscreen?: boolean
     readonly activateUri?: (uri: string) => void
     readonly linkActivationModifier?: (event: MouseEvent) => boolean
@@ -46,6 +47,7 @@ async function open(
       cursor: { blink: false },
       font: { family: 'monospace', size: 16 },
     },
+    compositorAsset: extra.compositorAsset,
     fitEnvironment: { getPixelRatio: () => 1 },
     linkActivationModifier: extra.linkActivationModifier,
     links: extra.activateUri ? { activateUri: extra.activateUri } : undefined,
@@ -748,6 +750,47 @@ it.for(Object.keys(hiddenPlaces) as (keyof typeof hiddenPlaces)[])(
     expect(atStart).toEqual(['first and later'])
     expect(starts()).toBe(1)
     expect(terminal.visibleLines()[0]?.trimEnd()).toBe('first and later')
+    expect(image(terminal.canvas!).data.some((channel) => channel > 0)).toBe(true)
+  },
+)
+
+const unusableCompositors = {
+  'is not WebAssembly': () => 'data:application/wasm;base64,AA==',
+  'cannot be fetched': () => {
+    const url = URL.createObjectURL(new Blob())
+    URL.revokeObjectURL(url)
+    return url
+  },
+}
+
+it.for(Object.keys(unusableCompositors) as (keyof typeof unusableCompositors)[])(
+  'uses no GPU for a hidden terminal whose pixel compositor %s until it is shown',
+  async (fault) => {
+    let show = () => {}
+    const starts = countGpuStarts()
+    const { terminal } = await open('webgl2', {
+      compositorAsset: unusableCompositors[fault](),
+      renderWhenOffscreen: false,
+      place: (host) => {
+        show = hiddenPlaces['without a box'](host)
+      },
+    })
+    terminal.write('first')
+    await frames(10)
+    expect(starts()).toBe(0)
+    expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+
+    let painted: ImageData | undefined
+    const create = WebGlTerminalRenderer.create.bind(WebGlTerminalRenderer)
+    vi.spyOn(WebGlTerminalRenderer, 'create').mockImplementation((options) => {
+      painted = image(terminal.canvas!)
+      return create(options)
+    })
+    show()
+    await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+    expect(painted?.data.some((channel) => channel > 0)).toBe(true)
+    expect(starts()).toBe(1)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('first')
     expect(image(terminal.canvas!).data.some((channel) => channel > 0)).toBe(true)
   },
 )

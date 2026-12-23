@@ -58,6 +58,31 @@ interface StartupRendererOptions {
 
 type StartupBackend = RendererBackend | undefined
 
+const startupCanvasModes = [RendererMode.canvas2dPixels, RendererMode.canvas2dFillText] as const
+
+/**
+ * Without the pixel compositor the first frames come from `fillText`, so a hidden terminal still
+ * needs no GPU. Only a missing 2D context leaves nothing to start on.
+ */
+async function createStartupCanvas(
+  options: WebGpuTerminalRendererOptions,
+  signal: AbortSignal,
+  onRowsChanged: WebGpuTerminalRendererOptions['onRowsChanged'],
+): Promise<CanvasTerminalRenderer | undefined> {
+  const canvas = await import('../canvas/renderer.js').catch(() => undefined)
+  if (!canvas) return
+  for (const rendererMode of startupCanvasModes) {
+    signal.throwIfAborted()
+    try {
+      return await canvas.CanvasTerminalRenderer.create({ ...options, rendererMode, onRowsChanged })
+    } catch (cause) {
+      signal.throwIfAborted()
+      if (options.replaceCanvas) options.canvas = options.replaceCanvas()
+      if (cause instanceof canvas.CanvasUnavailableError) return
+    }
+  }
+}
+
 export class StartupTerminalRenderer {
   private state: RendererState
   private pendingFrame?: number
@@ -100,23 +125,11 @@ export class StartupTerminalRenderer {
     if (!view) return
     const { options, signal } = config
     let startup: StartupTerminalRenderer | undefined
-    let renderer: CanvasTerminalRenderer
-    try {
-      const { CanvasTerminalRenderer } = await import('../canvas/renderer.js')
-      signal.throwIfAborted()
-      renderer = await CanvasTerminalRenderer.create({
-        ...options,
-        rendererMode: RendererMode.canvas2dPixels,
-        onRowsChanged: (rows) => {
-          options.onRowsChanged?.(rows)
-          startup?.afterCanvasFrame()
-        },
-      })
-    } catch {
-      signal.throwIfAborted()
-      if (options.replaceCanvas) options.canvas = options.replaceCanvas()
-      return
-    }
+    const renderer = await createStartupCanvas(options, signal, (rows) => {
+      options.onRowsChanged?.(rows)
+      startup?.afterCanvasFrame()
+    })
+    if (!renderer) return
     startup = new StartupTerminalRenderer(renderer, config, view)
     if (!signal.aborted) return startup
     startup.dispose()

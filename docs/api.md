@@ -242,13 +242,18 @@ while the built-in GPU renderer starts. `rendererMode: 'webgpu'` and `'webgl2'`
 try only the named GPU backend and keep Canvas if it cannot start. The explicit
 `'webgpu'` mode accepts software adapters. `diagnostics.rendererBackend` reports
 the active renderer, starting with `'canvas2d'`. The terminal replaces its `canvas`
-when the GPU renderer draws its first frame.
+when the GPU renderer draws its first frame. If the pixel compositor cannot be loaded, the
+first frames are drawn with `fillText` instead.
 
 A terminal that opens hidden creates no GPU context or device until it is first shown, so
-`diagnostics.rendererBackend` stays `'canvas2d'` until then. `renderWhenOffscreen: true` counts
-as shown while the page is visible. An automatic shader addon needs to know the GPU backend, so
-it starts the GPU even while hidden. `presentation: 'immediate'`, a `rendererFactory` and the worker
-entry have no Canvas start and create their renderer when they open.
+`diagnostics.rendererBackend` stays `'canvas2d'` until then. After it is shown, the current text
+arrives with the next Canvas paint, before the GPU starts, so an older or empty picture can be
+visible until that paint. To reveal a finished picture, give the terminal its size under a cover,
+await [`prepareSurface()`](#releasing-a-covered-terminal) and then remove the cover.
+`renderWhenOffscreen: true` counts as shown while the page is visible. An automatic shader addon
+needs to know the GPU backend, so it starts the GPU even while hidden.
+`presentation: 'immediate'`, a `rendererFactory` and the worker entry have no Canvas start and
+create their renderer when they open.
 
 `WebGpuTerminalRenderer.create` can be passed directly as `rendererFactory`. Its
 `adapterPolicy` option defaults to `any`; `hardware` requires an eligible hardware adapter
