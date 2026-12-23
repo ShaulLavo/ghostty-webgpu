@@ -100,7 +100,7 @@ const terminal = await Terminal.create({
 
 Vite bundled the default worker file on its own, so `workerUrl` was not needed.
 
-`canvas-compose.wasm` loads only in `canvas2d-pixels` mode, which is experimental. Vite did not emit it for the runs above. The default loader fetches `canvas-compose-scalar.wasm` if the browser rejects SIMD. Set `compositorAsset` on the main-thread terminal to load a hosted compositor from an explicit URL.
+The main entry loads `canvas-compose.wasm` for the experimental `canvas2d-pixels` mode and, with the default frame presentation, for the Canvas frames shown before the GPU starts. Vite did not emit it for the runs above. Those terminals still work: without the file, the first frames are drawn with `fillText`. The `canvas2d-pixels` mode has no such substitute and `open()` fails. The default loader fetches `canvas-compose-scalar.wasm` if the browser rejects SIMD. Set `compositorAsset` on the main-thread terminal to load a hosted compositor from an explicit URL.
 
 If you set a Content Security Policy, allow WebAssembly compilation with `'wasm-unsafe-eval'` in `script-src`. The demo's policy shows the full set (`demo/src/authorization.ts`).
 

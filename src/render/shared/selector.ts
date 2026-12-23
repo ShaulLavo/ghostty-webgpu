@@ -63,8 +63,7 @@ export async function createStartupTerminalRenderer(
   const canvas = options.canvas
   if (!host || !('ownerDocument' in canvas) || options.presentation === 'immediate')
     return createCompatibleTerminalRenderer(options, signal)
-  if (canvasMode(options.rendererMode) || !canvas.isConnected)
-    return createCompatibleTerminalRenderer(options, signal)
+  if (canvasMode(options.rendererMode)) return createCompatibleTerminalRenderer(options, signal)
   const renderer = await StartupTerminalRenderer.create({
     canvas,
     createGpu: (target) => createGpuRenderer(target, signal),

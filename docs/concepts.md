@@ -61,9 +61,16 @@ flowchart TD
 
 Automatic selection skips software WebGPU adapters. `backend` is an option of the worker entry only, and an explicit `backend: 'webgpu'` there accepts any adapter. The main entry has no `backend` option. It takes `rendererMode` or a `rendererFactory`. After a lost WebGL context, the main entry follows the remaining order. The order lives in `src/render/shared/backend-order.ts` and `src/render/shared/selector.ts`. Desktop Linux tries WebGL2 first because it measured lower CPU work there ([changelog 0.3.22](https://github.com/ShaulLavo/fregat/blob/main/packages/ghostty-webgpu/CHANGELOG.md)).
 
-In the main entry, frame presentation can begin on Canvas 2D while the GPU starts.
-The terminal swaps in the GPU canvas after its first draw. A forced GPU mode uses the
+In the main entry, frame presentation can begin on Canvas 2D while the GPU starts. If the pixel
+compositor cannot be loaded, those first frames are drawn with `fillText`. The terminal swaps in the GPU canvas after its first draw. A forced GPU mode uses the
 same handoff and keeps Canvas if the named renderer is unavailable.
+
+The GPU start waits until the browser reports the terminal on screen. A terminal opened in a
+hidden, clipped, zero-size or detached element stays on Canvas and creates no GPU context or
+device. After it is shown, the next Canvas paint has the current text and the GPU starts after
+that. `prepareSurface()` finishes the picture under a cover, before the terminal is revealed.
+Hiding the page or releasing the surface before the start holds it back in the same way. A GPU
+renderer that has already started is kept while the terminal is hidden.
 
 WebGL2 startup hands all four shaders to the browser together and waits for them without
 stopping the page. Reading a result early would stop it until that shader had compiled. If

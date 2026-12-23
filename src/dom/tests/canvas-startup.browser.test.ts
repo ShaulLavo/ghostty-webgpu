@@ -28,15 +28,18 @@ afterEach(() => {
 async function open(
   rendererMode: 'auto' | 'webgl2' | 'webgpu',
   extra: {
+    readonly compositorAsset?: string
     readonly renderWhenOffscreen?: boolean
     readonly activateUri?: (uri: string) => void
     readonly linkActivationModifier?: (event: MouseEvent) => boolean
+    readonly place?: (host: HTMLElement) => void
   } = {},
 ) {
   const host = document.createElement('div')
   host.style.cssText = 'width:320px;height:100px'
   document.body.append(host)
   cleanups.push(() => host.remove())
+  extra.place?.(host)
 
   const terminal = await Terminal.create({
     rendererMode,
@@ -44,6 +47,7 @@ async function open(
       cursor: { blink: false },
       font: { family: 'monospace', size: 16 },
     },
+    compositorAsset: extra.compositorAsset,
     fitEnvironment: { getPixelRatio: () => 1 },
     linkActivationModifier: extra.linkActivationModifier,
     links: extra.activateUri ? { activateUri: extra.activateUri } : undefined,
@@ -686,6 +690,169 @@ it('retires a claimed temporary WebGL backing on allocation failure', async () =
   expect(terminal.canvas).toBe(canvas)
   expect(pixels(canvas)).toBeGreaterThan(0)
   expect(terminal.visibleLines()[0]?.trimEnd()).toBe('still on Canvas')
+})
+
+const hiddenPlaces = {
+  'without a box': (host: HTMLElement) => {
+    host.style.display = 'none'
+    return () => host.style.removeProperty('display')
+  },
+  'outside the viewport': (host: HTMLElement) => {
+    host.style.position = 'fixed'
+    host.style.top = '200vh'
+    return () => host.style.removeProperty('top')
+  },
+  'outside the document': (host: HTMLElement) => {
+    host.remove()
+    return () => document.body.append(host)
+  },
+}
+
+/** Every request for a GPU context or device, whichever backend makes it. */
+function countGpuStarts() {
+  const contexts = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+  const gpu = vi.spyOn(WebGpuTerminalRenderer, 'create')
+  return () =>
+    contexts.mock.calls.filter(([kind]) => String(kind) === 'webgl2').length + gpu.mock.calls.length
+}
+
+async function frames(count: number): Promise<void> {
+  for (let index = 0; index < count; index += 1) await nextAnimationFrame()
+}
+
+it.for(Object.keys(hiddenPlaces) as (keyof typeof hiddenPlaces)[])(
+  'uses no GPU for a terminal opened %s until it is shown',
+  async (place) => {
+    let show = () => {}
+    const starts = countGpuStarts()
+    const { terminal, canvas } = await open('webgl2', {
+      renderWhenOffscreen: false,
+      place: (host) => {
+        show = hiddenPlaces[place](host)
+      },
+    })
+    terminal.write('first')
+    await frames(10)
+    terminal.write(' and later')
+    await frames(10)
+    expect(starts()).toBe(0)
+    expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+    expect(terminal.canvas).toBe(canvas)
+
+    const atStart: (string | undefined)[] = []
+    const create = WebGlTerminalRenderer.create.bind(WebGlTerminalRenderer)
+    vi.spyOn(WebGlTerminalRenderer, 'create').mockImplementation((options) => {
+      atStart.push(terminal.visibleLines()[0]?.trimEnd())
+      return create(options)
+    })
+    show()
+    await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+    expect(atStart).toEqual(['first and later'])
+    expect(starts()).toBe(1)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('first and later')
+    expect(image(terminal.canvas!).data.some((channel) => channel > 0)).toBe(true)
+  },
+)
+
+const unusableCompositors = {
+  'is not WebAssembly': () => 'data:application/wasm;base64,AA==',
+  'cannot be fetched': () => {
+    const url = URL.createObjectURL(new Blob())
+    URL.revokeObjectURL(url)
+    return url
+  },
+}
+
+it.for(Object.keys(unusableCompositors) as (keyof typeof unusableCompositors)[])(
+  'uses no GPU for a hidden terminal whose pixel compositor %s until it is shown',
+  async (fault) => {
+    let show = () => {}
+    const starts = countGpuStarts()
+    const { terminal } = await open('webgl2', {
+      compositorAsset: unusableCompositors[fault](),
+      renderWhenOffscreen: false,
+      place: (host) => {
+        show = hiddenPlaces['without a box'](host)
+      },
+    })
+    terminal.write('first')
+    await frames(10)
+    expect(starts()).toBe(0)
+    expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+
+    let painted: ImageData | undefined
+    const create = WebGlTerminalRenderer.create.bind(WebGlTerminalRenderer)
+    vi.spyOn(WebGlTerminalRenderer, 'create').mockImplementation((options) => {
+      painted = image(terminal.canvas!)
+      return create(options)
+    })
+    show()
+    await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+    expect(painted?.data.some((channel) => channel > 0)).toBe(true)
+    expect(starts()).toBe(1)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('first')
+    expect(image(terminal.canvas!).data.some((channel) => channel > 0)).toBe(true)
+  },
+)
+
+it('starts the GPU only after the browser has reported where the terminal is', async () => {
+  const reports: (() => void)[] = []
+  const Observer = window.IntersectionObserver
+  vi.spyOn(window, 'IntersectionObserver').mockImplementation(function (callback, options) {
+    return new Observer((entries, observer) => {
+      reports.push(() => callback(entries, observer))
+    }, options)
+  })
+  const starts = countGpuStarts()
+  const { terminal } = await open('webgl2', { renderWhenOffscreen: false })
+  terminal.write('visible')
+  await expect.poll(() => reports.length).toBeGreaterThan(0)
+  await frames(10)
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('visible')
+  expect(starts()).toBe(0)
+  for (const report of reports.splice(0)) report()
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(starts()).toBe(1)
+})
+
+it('drops a queued GPU start when the page hides and repeats it when the page returns', async () => {
+  let state: DocumentVisibilityState = 'visible'
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => state)
+  const change = (next: DocumentVisibilityState) => {
+    state = next
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  const starts = countGpuStarts()
+  const { terminal } = await open('webgl2')
+  const painted = Promise.withResolvers<void>()
+  terminal.on('frame', () => painted.resolve())
+  terminal.write('before')
+  await painted.promise
+  change('hidden')
+  terminal.write(' hidden')
+  await frames(10)
+  expect(starts()).toBe(0)
+  change('visible')
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before hidden')
+  expect(starts()).toBe(1)
+})
+
+it('uses no GPU for a surface released before its start until it is prepared', async () => {
+  const starts = countGpuStarts()
+  const { terminal } = await open('webgl2')
+  const painted = Promise.withResolvers<void>()
+  terminal.on('frame', () => painted.resolve())
+  terminal.write('before')
+  await painted.promise
+  expect(terminal.releaseSurface()).toBe('released')
+  terminal.write(' covered')
+  await frames(10)
+  expect(starts()).toBe(0)
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('before covered')
+  await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
+  expect(starts()).toBe(1)
 })
 
 async function openCompiling() {

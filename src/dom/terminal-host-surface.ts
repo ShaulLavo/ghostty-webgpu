@@ -28,6 +28,7 @@ interface SurfaceHost {
   measureFixedFont(): void
   flush(): void
   visibilityChanged(visible: boolean): void
+  visibilityConfirmed(): void
   report(cause: unknown, operation: string): void
 }
 
@@ -38,6 +39,8 @@ export class TerminalHostSurface {
   private covered?: TerminalElements
   private installReceived?: () => void
   private intersecting = true
+  /** The browser reports the position a frame late. Until then `intersecting` is assumed. */
+  private located = false
   private layoutIdentity = 0
   private reobserve?: () => void
 
@@ -50,8 +53,13 @@ export class TerminalHostSurface {
     return this.foreground && this.intersecting
   }
 
+  get shown(): boolean {
+    return this.visible && this.located
+  }
+
   attach(elements: TerminalElements): () => void {
     this.intersecting = true
+    this.located = this.host.renderWhenOffscreen
     this.setForeground(elements.root.ownerDocument.visibilityState !== 'hidden')
     const execution = this.execution
     const fixed = !this.host.autoFit && execution.kind === 'sync'
@@ -63,9 +71,14 @@ export class TerminalHostSurface {
     const observation = observeTerminalVisibility(
       elements.root,
       (visible) => {
-        if (elements.signal.aborted || visible === this.intersecting) return
-        this.intersecting = visible
-        this.synchronize()
+        if (elements.signal.aborted) return
+        const confirmed = !this.located && visible
+        this.located = true
+        if (visible !== this.intersecting) {
+          this.intersecting = visible
+          this.synchronize()
+        }
+        if (confirmed) this.host.visibilityConfirmed()
       },
       wake,
     )
