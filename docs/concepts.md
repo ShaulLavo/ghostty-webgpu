@@ -66,10 +66,13 @@ The terminal swaps in the GPU canvas after its first draw. A forced GPU mode use
 same handoff and keeps Canvas if the named renderer is unavailable.
 
 WebGL2 startup hands all four shaders to the browser together and waits for them without
-stopping the page. Reading a result early would stop it until that shader had compiled.
-Canvas keeps drawing during the wait, and the first GPU frame takes over the font, theme,
-size, selection and cursor of that moment. If the terminal closes, moves to another document,
-loses its context or fails to compile a shader meanwhile, the unfinished context is given back.
+stopping the page. Reading a result early would stop it until that shader had compiled. If
+the browser has not reported an end after five seconds, or its fence fails, the terminal
+reads the result directly, so the wait always ends. Canvas keeps drawing during the wait,
+and the first GPU frame takes over the font, theme, size, selection and cursor of that
+moment. If the terminal or its document closes, or it moves to another document, loses its
+context or fails to compile a shader meanwhile, the unfinished context is given back. An
+`open()` that is still waiting rejects with an `AbortError` when its document closes.
 
 ## The worker entry
 

@@ -65,7 +65,7 @@ export interface WebGlTerminalRendererOptions extends WebGpuTerminalRendererOpti
   signal?: AbortSignal
 }
 
-function timersOf(canvas: HTMLCanvasElement | OffscreenCanvas): Window {
+function viewOf(canvas: HTMLCanvasElement | OffscreenCanvas): Window {
   if (!('ownerDocument' in canvas)) return globalThis as unknown as Window
   // A background page throttles its timers, and the canvas can belong to another window.
   return canvas.ownerDocument.defaultView ?? window
@@ -194,11 +194,14 @@ export class WebGlTerminalRenderer {
       rows: options.rows,
     })
     const context = requireContext(options.canvas, options.presentation)
+    let programs: WebGlPrograms | undefined
     try {
-      const programs = new WebGlPrograms(context, options.textBlink ?? false)
-      await programs.compiled(timersOf(options.canvas), options.signal)
+      programs = new WebGlPrograms(context, options.textBlink ?? false)
+      await programs.compiled(viewOf(options.canvas), options.signal)
       return new WebGlTerminalRenderer(options, font, grid, context, programs, bidi)
     } catch (cause) {
+      // Losing the context would free these too, but a browser may not offer that extension.
+      programs?.destroy()
       context.getExtension('WEBGL_lose_context')?.loseContext()
       // Only a terminal owns the target. Standalone renderers borrow the caller's canvas.
       if (surfaceDemand in options) clearBacking(options.canvas)

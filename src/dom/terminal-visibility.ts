@@ -1,7 +1,10 @@
 import type { TerminalElements } from './elements.js'
 
 /** A secondary document can go away while its terminal continues in the opener. */
-export function observeDocumentLoss({ root, signal }: TerminalElements, retire: () => void): void {
+export function observeDocumentLoss(
+  { root, signal }: Pick<TerminalElements, 'root' | 'signal'>,
+  retire: () => void,
+): void {
   const doc = root.ownerDocument
   if (doc === globalThis.document) return
   const view = doc.defaultView

@@ -1,8 +1,8 @@
 import { vi } from 'vitest'
 
 /** Keeps every program unfinished, whichever way the engine reports completion. */
-export function holdCompile() {
-  const prototype = WebGL2RenderingContext.prototype
+export function holdCompile(view: Window & typeof globalThis = window) {
+  const prototype = view.WebGL2RenderingContext.prototype
   const contexts = new Set<WebGL2RenderingContext>()
   const resultReads: number[] = []
   let held = true
@@ -24,16 +24,15 @@ export function holdCompile() {
     return held ? false : program.call(this, target, name)
   })
   // Firefox has no completion query, so its startup waits for a fence instead.
-  const sync = Object.getOwnPropertyDescriptor(prototype, 'getSyncParameter')!
-    .value as WebGL2RenderingContext['getSyncParameter']
-  vi.spyOn(prototype, 'getSyncParameter').mockImplementation(function (
+  const wait = Object.getOwnPropertyDescriptor(prototype, 'clientWaitSync')!
+    .value as WebGL2RenderingContext['clientWaitSync']
+  vi.spyOn(prototype, 'clientWaitSync').mockImplementation(function (
     this: WebGL2RenderingContext,
-    fence,
-    name,
+    ...args
   ) {
     contexts.add(this)
     polls += 1
-    return held ? this.UNSIGNALED : sync.call(this, fence, name)
+    return held ? this.TIMEOUT_EXPIRED : wait.apply(this, args)
   })
   return {
     contexts,
@@ -56,5 +55,20 @@ export function breakShaders(): void {
     shader,
   ) {
     source.call(this, shader, '#version 300 es\nbroken')
+  })
+}
+
+/** Loses the context inside the first read of a link result. */
+export function loseContextOnResult(): void {
+  const prototype = WebGL2RenderingContext.prototype
+  const program = Object.getOwnPropertyDescriptor(prototype, 'getProgramParameter')!
+    .value as WebGL2RenderingContext['getProgramParameter']
+  vi.spyOn(prototype, 'getProgramParameter').mockImplementation(function (
+    this: WebGL2RenderingContext,
+    target,
+    name,
+  ) {
+    if (name === this.LINK_STATUS) this.getExtension('WEBGL_lose_context')?.loseContext()
+    return program.call(this, target, name)
   })
 }

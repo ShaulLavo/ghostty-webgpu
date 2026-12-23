@@ -7,21 +7,25 @@ import {
 import { WebGlUnavailableError } from '../shared/webgl-unavailable.js'
 
 const compilePollMs = 4
+/** A browser that has not answered by now gets asked directly, which may stop the page. */
+const compileWaitMs = 5000
 
-type Timers = Pick<Window, 'setTimeout' | 'clearTimeout'>
-
-function nextPoll(timers: Timers, signal?: AbortSignal): Promise<void> {
+/** Rejects when startup is cancelled or `view` closes, since a closed window drops its timers. */
+function nextPoll(view: Window, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    // A closing window drops its timers, so an abort has to settle the wait itself.
-    const cancel = () => {
-      timers.clearTimeout(timer)
-      reject(signal?.reason)
+    const listeners = new AbortController()
+    const end = (settle: () => void) => {
+      view.clearTimeout(timer)
+      listeners.abort()
+      settle()
     }
-    const timer = timers.setTimeout(() => {
-      signal?.removeEventListener('abort', cancel)
-      resolve()
-    }, compilePollMs)
-    signal?.addEventListener('abort', cancel, { once: true })
+    const timer = view.setTimeout(() => end(resolve), compilePollMs)
+    const options = { once: true, signal: listeners.signal }
+    signal?.addEventListener('abort', () => end(() => reject(signal.reason)), options)
+    // This code's own page can come back from the back/forward cache and carry on.
+    if (Object.is(view, globalThis)) return
+    const closed = () => reject(new DOMException('The canvas document closed', 'AbortError'))
+    view.addEventListener('pagehide', () => end(closed), options)
   })
 }
 
@@ -50,15 +54,20 @@ export class WebGlPrograms {
     }
   }
 
-  /** Waits without stopping the page. */
-  async compiled(timers: Timers, signal?: AbortSignal): Promise<void> {
-    const complete = this.completion()
-    while (true) {
+  /** Waits without stopping the page. `assertLinked()` then has the result, or waits for the rest. */
+  async compiled(view: Window, signal?: AbortSignal): Promise<void> {
+    const gl = this.context
+    // Firefox has no completion query. Its commands run in order, so a fence behind the last link
+    // signals once the programs are done.
+    const fence = this.parallel ? null : gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (fence) gl.flush()
+    const deadline = performance.now() + compileWaitMs
+    try {
       signal?.throwIfAborted()
-      if (this.context.isContextLost())
-        throw new WebGlUnavailableError('allocation', 'WebGL context was lost while compiling')
-      if (complete()) return
-      await nextPoll(timers, signal)
+      while (this.compiling(fence) && performance.now() < deadline) await nextPoll(view, signal)
+      this.assertContext()
+    } finally {
+      gl.deleteSync(fence)
     }
   }
 
@@ -67,10 +76,10 @@ export class WebGlPrograms {
     const gl = this.context
     for (const [program, shaders] of this.shaders) {
       if (gl.getProgramParameter(program, gl.LINK_STATUS)) continue
-      const failed = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-      if (failed)
-        throw new Error(`WebGL shader compilation failed: ${gl.getShaderInfoLog(failed) ?? ''}`)
-      throw new Error(`WebGL program linking failed: ${gl.getProgramInfoLog(program) ?? ''}`)
+      const failure = this.failure(program, shaders)
+      // A lost context fails every query, whatever the shaders are like.
+      this.assertContext()
+      throw failure
     }
   }
 
@@ -82,26 +91,29 @@ export class WebGlPrograms {
     this.shaders.clear()
   }
 
-  private completion(): () => boolean {
+  private compiling(fence: WebGLSync | null): boolean {
     const gl = this.context
+    if (gl.isContextLost()) return false
     const { parallel } = this
-    if (parallel) {
-      const programs = [this.cells, this.glyphs]
-      return () =>
-        programs.every((program) =>
-          Boolean(gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)),
-        )
-    }
-    // Firefox has no completion query. Its commands run in order, so a fence behind the last link
-    // signals once the programs are done.
-    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    gl.flush()
-    if (!fence) return () => true
-    return () => {
-      if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return false
-      gl.deleteSync(fence)
-      return true
-    }
+    if (parallel)
+      return [this.cells, this.glyphs].some(
+        (program) => !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR),
+      )
+    // A failed fence never signals. Only this call tells it apart from one that is still waiting.
+    return fence !== null && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED
+  }
+
+  private assertContext(): void {
+    if (!this.context.isContextLost()) return
+    throw new WebGlUnavailableError('allocation', 'WebGL context was lost while compiling')
+  }
+
+  private failure(program: WebGLProgram, shaders: readonly WebGLShader[]): Error {
+    const gl = this.context
+    const failed = shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+    if (failed)
+      return new Error(`WebGL shader compilation failed: ${gl.getShaderInfoLog(failed) ?? ''}`)
+    return new Error(`WebGL program linking failed: ${gl.getProgramInfoLog(program) ?? ''}`)
   }
 
   private submit(vertexSource: string, fragmentSource: string): WebGLProgram {

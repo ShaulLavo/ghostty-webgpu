@@ -438,9 +438,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.ensureCreated()
     this.stateValue = TerminalLifecycle.opening
     const generation = this.nextGeneration()
+    const opening = new AbortController()
     let renderer: GhosttyWebGpuRenderer | undefined
     try {
       const elements = this.installElements(parent)
+      observeDocumentLoss({ root: elements.root, signal: opening.signal }, () =>
+        elements.dispose({ documentClosing: true }),
+      )
       applyRootBackground(elements.root, this.execution.appearance)
       this.subscribeToSession()
       const bidiMapper = this.bidi ? await loadBidiMapper() : undefined
@@ -463,10 +467,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
           () => renderer?.dispose(),
           () => {},
         )
-      const cancelled = !this.isOpening(generation)
+      const cancelled = !this.isOpening(generation) || this.elementsValue?.signal.aborted
       await Promise.resolve(this.dispose()).catch(() => {})
       if (cancelled) throw openAbortError(parent)
       throw cause
+    } finally {
+      opening.abort()
     }
   }
 

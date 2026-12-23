@@ -1,6 +1,7 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { resolveStartupBackend } from '../../../packages/shaders/src/canvas-image.js'
-import { Terminal } from '../../../dist/index.js'
+import { createGhosttyWebGpuTerminalFromSession } from '../../../dist/dom/terminal.js'
+import { Terminal, TerminalSession } from '../../../dist/index.js'
 import { CanvasTerminalRenderer } from '../../../dist/render/canvas/renderer.js'
 import { WebGlTerminalRenderer } from '../../../dist/render/webgl/renderer.js'
 import {
@@ -8,7 +9,11 @@ import {
   WebGpuUnavailableError,
 } from '../../../dist/render/webgpu/renderer.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../../render/tests/navigator.js'
-import { breakShaders, holdCompile } from '../../render/webgl/tests/hold-compile.js'
+import {
+  breakShaders,
+  holdCompile,
+  loseContextOnResult,
+} from '../../render/webgl/tests/hold-compile.js'
 
 const cleanups: (() => void)[] = []
 const hideCursor = '\x1b[?25l'
@@ -786,4 +791,67 @@ it('moves to another document while shaders compile', async () => {
   await expect.poll(() => terminal.diagnostics.rendererBackend).toBe('webgl2')
   expect(terminal.canvas?.ownerDocument).toBe(receiving)
   expect(target.querySelectorAll('canvas')).toHaveLength(1)
+})
+
+it('opens on Canvas when an immediate start loses its context as it reads the result', async () => {
+  loseContextOnResult()
+  const host = document.createElement('div')
+  host.style.cssText = 'width:320px;height:100px'
+  document.body.append(host)
+  cleanups.push(() => host.remove())
+  const terminal = await Terminal.create({ rendererMode: 'webgl2', presentation: 'immediate' })
+  cleanups.push(() => terminal.dispose())
+  await terminal.open(host)
+  expect(terminal.diagnostics.rendererBackend).toBe('canvas2d')
+  terminal.write('drawn')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('drawn')
+})
+
+async function compileInFrame(create: () => Promise<Terminal>) {
+  const iframe = document.createElement('iframe')
+  iframe.style.cssText = 'width:510px;height:300px'
+  document.body.append(iframe)
+  cleanups.push(() => iframe.remove())
+  const compile = holdCompile(iframe.contentWindow as Window & typeof globalThis)
+  const host = iframe.contentDocument!.createElement('div')
+  host.style.cssText = 'width:410px;height:200px'
+  iframe.contentDocument!.body.append(host)
+  const terminal = await create()
+  cleanups.push(() => terminal.dispose())
+  const opened = terminal.open(host)
+  opened.catch(() => {})
+  await expect.poll(compile.polls).toBeGreaterThan(1)
+  return { iframe, terminal, opened, compile }
+}
+
+async function expectNoMorePolls(polls: () => number): Promise<void> {
+  const last = polls()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(polls()).toBe(last)
+}
+
+it('cancels an immediate start when its document closes', async () => {
+  const { iframe, terminal, opened, compile } = await compileInFrame(() =>
+    Terminal.create({ rendererMode: 'webgl2', presentation: 'immediate' }),
+  )
+  iframe.remove()
+  await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
+  expect(terminal.diagnostics.lifecycle).toBe('disposed')
+  await expectNoMorePolls(compile.polls)
+})
+
+it('ends the GPU start of a fixed-size terminal quietly when its document closes', async () => {
+  const { iframe, terminal, opened, compile } = await compileInFrame(async () =>
+    createGhosttyWebGpuTerminalFromSession(await TerminalSession.create(), {
+      rendererMode: 'webgl2',
+      autoFit: false,
+    }),
+  )
+  await opened
+  const errors: unknown[] = []
+  terminal.on('error', ({ cause }) => errors.push(cause))
+  iframe.remove()
+  expect(await resolveStartupBackend(terminal, undefined)).toBe('canvas2d')
+  await expectNoMorePolls(compile.polls)
+  expect(errors).toEqual([])
 })

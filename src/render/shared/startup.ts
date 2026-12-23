@@ -366,6 +366,8 @@ export class StartupTerminalRenderer {
           : RendererBackend.canvas2d,
       )
       if (canvas) clearBacking(canvas)
+      // The document closed, which cancels the start and is no fault of the renderer.
+      if (cause instanceof DOMException && cause.name === 'AbortError') return
       this.handleGpuError(cause)
     }
   }
