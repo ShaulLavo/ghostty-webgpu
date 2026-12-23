@@ -197,7 +197,7 @@ export const selectorCases = [
   {
     file: selectorFile,
     fullName:
-      'compatible renderer selection > disposes WebGPU recovery that finishes after abort and preserves settings while acquiring it',
+      'compatible renderer selection > ends WebGPU recovery on abort while it acquires a device and claims no canvas',
     sourceKey: 'src/render/tests/selector.browser.test.ts:324:0',
     timeoutMs: 15000,
     retries: 0,
@@ -205,7 +205,7 @@ export const selectorCases = [
   {
     file: selectorFile,
     fullName:
-      'compatible renderer selection > disposes WebGPU recovery that finishes after dispose and preserves settings while acquiring it',
+      'compatible renderer selection > ends WebGPU recovery on dispose while it acquires a device and claims no canvas',
     sourceKey: 'src/render/tests/selector.browser.test.ts:324:1',
     timeoutMs: 15000,
     retries: 0,
@@ -214,7 +214,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > uses the managed WebGL fallback first on desktop Linux',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:368:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:371:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -222,7 +222,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects WebGPU on desktop Linux when WebGL is unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:382:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:385:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -230,7 +230,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects canvas2d on desktop Linux after both GPU capabilities are unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:395:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:398:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -238,7 +238,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects dom on desktop Linux after both GPU capabilities are unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:395:1',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:398:1',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -246,7 +246,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > stops Linux fallback when aborted during the first WebGL attempt',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:423:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:426:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -254,7 +254,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects WebGL for a software adapter in auto ({"isFallbackAdapter":true,"info":{}})',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:443:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:446:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -262,7 +262,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects WebGL for a software adapter in auto ({"isFallbackAdapter":false,"info":{"isFallbackAdapter":true}})',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:443:1',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:446:1',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -270,7 +270,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects WebGL for a software adapter in auto ({"isFallbackAdapter":false,"info":{"description":"Google SwiftShader"}})',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:443:2',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:446:2',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -278,7 +278,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects WebGL for a software adapter in auto ({"isFallbackAdapter":false,"info":{"architecture":"llvmpipe"}})',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:443:3',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:446:3',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -286,14 +286,14 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > allows a software adapter with explicit WebGPU while auto selects WebGL',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:466:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:469:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: selectorFile,
     fullName: 'compatible renderer selection > keeps a hardware adapter eligible for auto',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:485:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:488:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -301,7 +301,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects real WebGPU without acquiring a fallback context',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:500:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:503:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -309,7 +309,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects real WebGL2 when no WebGPU adapter is available',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:510:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:513:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -317,7 +317,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > releases the real WebGPU device before selecting WebGL2 after a missing context',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:520:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:523:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -325,7 +325,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > selects real Canvas2D after both GPU capabilities are unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:536:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:539:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -333,7 +333,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > propagates WebGPU programming failures without trying another context',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:558:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:561:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -341,7 +341,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > propagates invalid input before acquiring any device or context',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:572:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:575:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -349,14 +349,14 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > propagates WebGL shader failures without claiming a Canvas2D context',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:582:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:585:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: selectorFile,
     fullName: 'compatible renderer selection > does not start a renderer when already aborted',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:591:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:594:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -364,15 +364,15 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > stops fallback when aborted while WebGPU initialization fails',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:605:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:608:0',
     timeoutMs: 15000,
     retries: 0,
   },
   {
     file: selectorFile,
     fullName:
-      'compatible renderer selection > disposes a WebGPU renderer that finishes after cancellation',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:626:0',
+      'compatible renderer selection > destroys a WebGPU device that arrives after cancellation and claims no canvas',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:629:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -380,7 +380,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > gives the WebGL2 context back when cancelled before its shaders are ready',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:649:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:654:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -388,7 +388,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > disposes a Canvas 2D renderer that finishes after cancellation',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:667:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:672:0',
     timeoutMs: 15000,
     retries: 0,
   },
@@ -396,7 +396,7 @@ export const selectorCases = [
     file: selectorFile,
     fullName:
       'compatible renderer selection > stops fallback when aborted while WebGL2 is found unavailable',
-    sourceKey: 'src/render/tests/selector.browser.test.ts:686:0',
+    sourceKey: 'src/render/tests/selector.browser.test.ts:691:0',
     timeoutMs: 15000,
     retries: 0,
   },

@@ -56,16 +56,16 @@ test('Selector selects the complete original with all platform and parameter row
     selected.expected.slice(24, 26).map((row) => row.fullName),
     ['abort', 'dispose'].map(
       (action) =>
-        `compatible renderer selection > disposes WebGPU recovery that finishes after ${action} and preserves settings while acquiring it`,
+        `compatible renderer selection > ends WebGPU recovery on ${action} while it acquires a device and claims no canvas`,
     ),
   )
   assert.deepEqual(
     selected.expected.slice(31, 35).map((row) => row.sourceKey),
     [
-      'src/render/tests/selector.browser.test.ts:443:0',
-      'src/render/tests/selector.browser.test.ts:443:1',
-      'src/render/tests/selector.browser.test.ts:443:2',
-      'src/render/tests/selector.browser.test.ts:443:3',
+      'src/render/tests/selector.browser.test.ts:446:0',
+      'src/render/tests/selector.browser.test.ts:446:1',
+      'src/render/tests/selector.browser.test.ts:446:2',
+      'src/render/tests/selector.browser.test.ts:446:3',
     ],
   )
   assert.notEqual(selected.file, nativeStage('managed-fallback').file)
