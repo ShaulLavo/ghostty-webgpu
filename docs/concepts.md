@@ -65,6 +65,12 @@ In the main entry, frame presentation can begin on Canvas 2D while the GPU start
 The terminal swaps in the GPU canvas after its first draw. A forced GPU mode uses the
 same handoff and keeps Canvas if the named renderer is unavailable.
 
+The GPU start waits until the browser reports the terminal on screen. A terminal opened in a
+hidden, clipped, zero-size or detached element stays on Canvas and creates no GPU context or
+device. When it is shown, Canvas first paints the current text and the GPU starts after that.
+Hiding the page or releasing the surface before the start holds it back in the same way. A GPU
+renderer that has already started is kept while the terminal is hidden.
+
 WebGL2 startup hands all four shaders to the browser together and waits for them without
 stopping the page. Reading a result early would stop it until that shader had compiled. If
 the browser has not reported an end after five seconds, or its fence fails, the terminal

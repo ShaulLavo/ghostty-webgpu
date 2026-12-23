@@ -41,7 +41,7 @@ type RendererState =
   | { kind: typeof StartupState.gpu; renderer: GpuRenderer }
   | { kind: typeof StartupState.disposed }
 
-/** Whether the GPU renderer has been requested or is starting. */
+/** Whether the GPU renderer has been requested or is starting. It stays queued while hidden. */
 const GpuStart = {
   idle: 'idle',
   queued: 'queued',
@@ -160,6 +160,7 @@ export class StartupTerminalRenderer {
 
   [wakeStartupHandoff](): void {
     if (this.state.kind === StartupState.ready) this.scheduleHandoff()
+    this.resumeGpuStartup()
   }
 
   [releaseBacking](): void {
@@ -224,8 +225,12 @@ export class StartupTerminalRenderer {
   setDocumentVisible(visible: boolean): void {
     this.documentVisible = visible
     this.active?.setDocumentVisible(visible)
-    if (visible && this.state.kind === StartupState.ready) this.scheduleHandoff()
-    if (!visible && this.backendWaiters.length > 0) this.resolveHiddenStartupBackend()
+    if (visible) {
+      this[wakeStartupHandoff]()
+      return
+    }
+    if (this.gpuStart === GpuStart.queued) this.cancelFrame()
+    if (this.backendWaiters.length > 0) this.resolveHiddenStartupBackend()
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -261,7 +266,7 @@ export class StartupTerminalRenderer {
     this.unsubscribeRenderRequest?.()
     this.unsubscribeRenderRequest = undefined
     this.settleStartupBackend(undefined)
-    if (this.pendingFrame !== undefined) this.view.cancelAnimationFrame(this.pendingFrame)
+    this.cancelFrame()
     if (state.kind === StartupState.ready) {
       state.gpu[releaseBacking]()
       this.reportDisposal(state.gpu.dispose())
@@ -288,10 +293,7 @@ export class StartupTerminalRenderer {
 
   private beginGpuStartup(): void {
     if (this.gpuStart === GpuStart.running || this.state.kind !== StartupState.canvas) return
-    if (this.gpuStart === GpuStart.queued && this.pendingFrame !== undefined) {
-      this.view.cancelAnimationFrame(this.pendingFrame)
-      this.pendingFrame = undefined
-    }
+    if (this.gpuStart === GpuStart.queued) this.cancelFrame()
     this.gpuStart = GpuStart.running
     void this.startGpu()
   }
@@ -300,7 +302,24 @@ export class StartupTerminalRenderer {
     if (this.gpuStart !== GpuStart.idle || this.state.kind !== StartupState.canvas) return
     this.gpuStart = GpuStart.queued
     // The current frame must reach the compositor before getContext can block the page.
-    this.requestFrame(() => this.beginGpuStartup())
+    this.requestFrame(() => this.beginShownGpuStartup())
+  }
+
+  /** A terminal nobody sees keeps its start queued, because creating a context stops the page. */
+  private beginShownGpuStartup(): void {
+    if (this.documentVisible && this.host.isShown()) this.beginGpuStartup()
+  }
+
+  private resumeGpuStartup(): void {
+    if (this.gpuStart !== GpuStart.queued || !this.documentVisible) return
+    // Canvas paints what changed while hidden in the next frame, and that has to be seen first.
+    this.requestFrame(() => this.requestFrame(() => this.beginShownGpuStartup()))
+  }
+
+  private cancelFrame(): void {
+    if (this.pendingFrame === undefined) return
+    this.view.cancelAnimationFrame(this.pendingFrame)
+    this.pendingFrame = undefined
   }
 
   private requestFrame(callback: () => void): void {

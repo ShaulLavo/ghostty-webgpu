@@ -244,6 +244,12 @@ try only the named GPU backend and keep Canvas if it cannot start. The explicit
 the active renderer, starting with `'canvas2d'`. The terminal replaces its `canvas`
 when the GPU renderer draws its first frame.
 
+A terminal that opens hidden creates no GPU context or device until it is first shown, so
+`diagnostics.rendererBackend` stays `'canvas2d'` until then. `renderWhenOffscreen: true` counts
+as shown while the page is visible. An automatic shader addon needs to know the GPU backend, so
+it starts the GPU even while hidden. `presentation: 'immediate'`, a `rendererFactory` and the worker
+entry have no Canvas start and create their renderer when they open.
+
 `WebGpuTerminalRenderer.create` can be passed directly as `rendererFactory`. Its
 `adapterPolicy` option defaults to `any`; `hardware` requires an eligible hardware adapter
 for initial acquisition. After device loss, built-in acquisition accepts any available
