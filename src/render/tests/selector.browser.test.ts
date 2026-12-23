@@ -322,17 +322,19 @@ describe('compatible renderer selection', () => {
   })
 
   it.each(['abort', 'dispose'] as const)(
-    'disposes WebGPU recovery that finishes after %s and preserves settings while acquiring it',
+    'ends WebGPU recovery on %s while it acquires a device and claims no canvas',
     async (action) => {
       requireWebGpu()
       const { canvas, clock, options } = fixture()
       const controller = new AbortController()
       const gate = Promise.withResolvers<void>()
+      const device = await requestDevice()
+      const destroy = vi.spyOn(device, 'destroy')
       const deviceFactory = vi.fn(async () => {
         await gate.promise
-        return requestDevice()
+        return device
       })
-      const dispose = vi.spyOn(WebGpuTerminalRenderer.prototype, 'dispose')
+      const contexts = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
       const renderer = await select(
         {
           ...options,
@@ -360,7 +362,8 @@ describe('compatible renderer selection', () => {
       if (action === 'abort') controller.abort()
       else await renderer.dispose()
       gate.resolve()
-      await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce())
+      await vi.waitFor(() => expect(destroy).toHaveBeenCalledOnce())
+      expect(contexts.mock.calls.filter(([type]) => String(type) === 'webgpu')).toEqual([])
       expect(clock.frames.size).toBe(0)
     },
   )
@@ -623,18 +626,19 @@ describe('compatible renderer selection', () => {
     expect(getContext).not.toHaveBeenCalled()
   })
 
-  it('disposes a WebGPU renderer that finishes after cancellation', async () => {
+  it('destroys a WebGPU device that arrives after cancellation and claims no canvas', async () => {
     requireWebGpu()
-    const { clock, options } = fixture()
+    const { canvas, clock, options } = fixture()
     const controller = new AbortController()
-    const dispose = vi.spyOn(WebGpuTerminalRenderer.prototype, 'dispose')
+    const device = await requestDevice()
+    const destroy = vi.spyOn(device, 'destroy')
+    const getContext = vi.spyOn(canvas, 'getContext')
 
     await expect(
       select(
         {
           ...options,
           deviceFactory: async () => {
-            const device = await requestDevice()
             controller.abort()
             return device
           },
@@ -642,7 +646,8 @@ describe('compatible renderer selection', () => {
         controller.signal,
       ),
     ).rejects.toMatchObject({ name: 'AbortError' })
-    expect(dispose).toHaveBeenCalledOnce()
+    expect(destroy).toHaveBeenCalledOnce()
+    expect(getContext).not.toHaveBeenCalled()
     expect(clock.frames.size).toBe(0)
   })
 
