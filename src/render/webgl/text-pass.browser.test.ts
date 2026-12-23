@@ -12,6 +12,7 @@ import {
   type CursorState,
   type RendererTheme,
 } from '../shared/instances/types.js'
+import { WebGlPrograms } from './programs.js'
 import { WebGlTextPass } from './text-pass.js'
 
 const cellSize = 16
@@ -115,6 +116,7 @@ async function createGrid(options: {
   const pass = new WebGlTextPass({
     atlasLayout: atlas.textureLayout,
     context: gl,
+    programs: new WebGlPrograms(gl, false),
     height,
     instanceCount: options.columns * options.rows,
     width,
@@ -400,6 +402,7 @@ it('releases partial initialization resources after an allocation failure', asyn
       new WebGlTextPass({
         atlasLayout: { layerCount: 1, pageHeight: 16, pageWidth: 16 },
         context: gl,
+        programs: new WebGlPrograms(gl, false),
         height: 16,
         instanceCount: 1,
         width: 16,

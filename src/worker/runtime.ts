@@ -561,7 +561,7 @@ export class TerminalWorkerRuntime {
       })
     }
     this.native()
-    return await WebGlTerminalRenderer.create(options)
+    return await WebGlTerminalRenderer.create({ ...options, signal: this.abort.signal })
   }
 
   private replaceCanvas(): Promise<OffscreenCanvas> {

@@ -5,15 +5,11 @@ import { CELL_INSTANCE_BYTES, GLYPH_INSTANCE_BYTES } from '../shared/instances/l
 import type { InstanceByteRange } from '../shared/instances/types.js'
 import { planSparseUploadRanges, planWebglUploadRanges } from '../shared/instances/upload-ranges.js'
 
-import {
-  cellFragmentShader,
-  cellVertexShader,
-  glyphFragmentShader,
-  glyphVertexShader,
-} from '../shaders/webgl.js'
+import type { WebGlPrograms } from './programs.js'
 
 export interface WebGlTextPassOptions {
-  readonly textBlink?: boolean
+  /** The pass owns these from here on. */
+  readonly programs: WebGlPrograms
   readonly atlasLayout: AtlasTextureLayout
   readonly context: WebGL2RenderingContext
   readonly height: number
@@ -96,20 +92,19 @@ export class WebGlTextPass {
   private textVisible = true
 
   constructor(options: WebGlTextPassOptions) {
-    validateOptions(options)
-    this.textBlinkEnabled = options.textBlink ?? false
+    const programs = options.programs
+    this.cleanup.push(() => programs.destroy())
+    this.textBlinkEnabled = programs.textBlink
     this.context = options.context
     this.width = options.width
     this.height = options.height
     this.instanceCount = options.instanceCount
     this.atlasLayout = { ...options.atlasLayout }
     try {
-      this.cells = this.createPipeline(cellVertexShader, cellFragmentShader, CELL_INSTANCE_BYTES)
-      this.glyphs = this.createPipeline(
-        glyphVertexShader,
-        glyphFragmentShader,
-        GLYPH_INSTANCE_BYTES,
-      )
+      validateOptions(options)
+      programs.assertLinked()
+      this.cells = this.createPipeline(programs.cells, CELL_INSTANCE_BYTES)
+      this.glyphs = this.createPipeline(programs.glyphs, GLYPH_INSTANCE_BYTES)
       this.textures = {
         grayscale: this.createAtlasTexture('grayscale'),
         color: this.createAtlasTexture('color'),
@@ -245,34 +240,8 @@ export class WebGlTextPass {
     return resource
   }
 
-  private createShader(type: number, source: string): WebGLShader {
+  private createPipeline(program: WebGLProgram, stride: number): Pipeline {
     const gl = this.context
-    const shader = this.own(gl.createShader(type), (resource) => gl.deleteShader(resource))
-    const code = this.textBlinkEnabled
-      ? source.replace(
-          'const bool ENABLE_TEXT_BLINK = false;',
-          'const bool ENABLE_TEXT_BLINK = true;',
-        )
-      : source
-    gl.shaderSource(shader, code)
-    gl.compileShader(shader)
-    if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader
-    throw new Error(`WebGL shader compilation failed: ${gl.getShaderInfoLog(shader) ?? ''}`)
-  }
-
-  private createProgram(vertexSource: string, fragmentSource: string): WebGLProgram {
-    const gl = this.context
-    const program = this.own(gl.createProgram(), (resource) => gl.deleteProgram(resource))
-    gl.attachShader(program, this.createShader(gl.VERTEX_SHADER, vertexSource))
-    gl.attachShader(program, this.createShader(gl.FRAGMENT_SHADER, fragmentSource))
-    gl.linkProgram(program)
-    if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program
-    throw new Error(`WebGL program linking failed: ${gl.getProgramInfoLog(program) ?? ''}`)
-  }
-
-  private createPipeline(vertex: string, fragment: string, stride: number): Pipeline {
-    const gl = this.context
-    const program = this.createProgram(vertex, fragment)
     const buffer = this.own(gl.createBuffer(), (resource) => gl.deleteBuffer(resource))
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
     gl.bufferData(gl.ARRAY_BUFFER, this.instanceCount * stride, gl.DYNAMIC_DRAW)

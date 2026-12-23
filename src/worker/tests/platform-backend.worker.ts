@@ -51,7 +51,10 @@ if (parameters.has('allocationFailure')) {
 }
 
 if (parameters.has('shaderFailure')) {
-  WebGL2RenderingContext.prototype.getShaderParameter = () => false
+  const { shaderSource } = WebGL2RenderingContext.prototype
+  WebGL2RenderingContext.prototype.shaderSource = function (shader) {
+    Reflect.apply(shaderSource, this, [shader, 'broken'])
+  }
 }
 
 const scope = globalThis as unknown as {

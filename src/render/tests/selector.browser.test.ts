@@ -14,7 +14,7 @@ import {
   createCompatibleTerminalRenderer,
   type CompatibleTerminalRenderer,
 } from '../shared/selector.js'
-import { WebGlTerminalRenderer } from '../webgl/renderer.js'
+import { breakShaders } from '../webgl/tests/hold-compile.js'
 
 const canvases = new Set<HTMLCanvasElement>()
 const devices = new Set<GPUDevice>()
@@ -227,7 +227,7 @@ describe('compatible renderer selection', () => {
     const { options } = fixture()
     const replaceCanvas = vi.fn(() => fixture().canvas)
     const deviceFactory = vi.fn(requestDevice)
-    vi.spyOn(WebGL2RenderingContext.prototype, 'getShaderParameter').mockReturnValue(false)
+    breakShaders()
     await expect(
       select({ ...options, replaceCanvas, deviceFactory }, undefined, {
         platform: 'Linux x86_64',
@@ -581,9 +581,7 @@ describe('compatible renderer selection', () => {
 
   it('propagates WebGL shader failures without claiming a Canvas2D context', async () => {
     const { canvas, options } = fixture()
-    const context = canvas.getContext('webgl2')
-    if (!context) throw new Error('The browser test requires a WebGL2 context')
-    vi.spyOn(context, 'getShaderParameter').mockReturnValue(false)
+    breakShaders()
     const getContext = vi.spyOn(canvas, 'getContext')
 
     await expect(select({ ...options, deviceFactory: unavailableDevice })).rejects.toThrow()
@@ -648,29 +646,42 @@ describe('compatible renderer selection', () => {
     expect(clock.frames.size).toBe(0)
   })
 
-  it.each(['webgl2', 'canvas2d'] as const)(
-    'disposes a %s renderer that finishes after cancellation',
-    async (backend) => {
-      const { canvas, clock, options } = fixture()
-      const controller = new AbortController()
-      const prototype =
-        backend === 'webgl2' ? WebGlTerminalRenderer.prototype : CanvasTerminalRenderer.prototype
-      const dispose = vi.spyOn(prototype, 'dispose')
-      const originalGetContext = canvas.getContext.bind(canvas)
-      replaceGetContext(canvas, (type, attributes) => {
-        if (backend === 'canvas2d' && type === 'webgl2') return null
-        const context = originalGetContext(type, attributes)
-        controller.abort()
-        return context
-      })
+  it('gives the WebGL2 context back when cancelled before its shaders are ready', async () => {
+    const { canvas, clock, options } = fixture()
+    const controller = new AbortController()
+    const originalGetContext = canvas.getContext.bind(canvas)
+    replaceGetContext(canvas, (type, attributes) => {
+      const context = originalGetContext(type, attributes)
+      controller.abort()
+      return context
+    })
 
-      await expect(
-        select({ ...options, deviceFactory: unavailableDevice }, controller.signal),
-      ).rejects.toMatchObject({ name: 'AbortError' })
-      expect(dispose).toHaveBeenCalledOnce()
-      expect(clock.frames.size).toBe(0)
-    },
-  )
+    await expect(
+      select({ ...options, deviceFactory: unavailableDevice }, controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    const context = originalGetContext('webgl2') as WebGL2RenderingContext
+    await expect.poll(() => context.isContextLost()).toBe(true)
+    expect(clock.frames.size).toBe(0)
+  })
+
+  it('disposes a Canvas 2D renderer that finishes after cancellation', async () => {
+    const { canvas, clock, options } = fixture()
+    const controller = new AbortController()
+    const dispose = vi.spyOn(CanvasTerminalRenderer.prototype, 'dispose')
+    const originalGetContext = canvas.getContext.bind(canvas)
+    replaceGetContext(canvas, (type, attributes) => {
+      if (type === 'webgl2') return null
+      const context = originalGetContext(type, attributes)
+      controller.abort()
+      return context
+    })
+
+    await expect(
+      select({ ...options, deviceFactory: unavailableDevice }, controller.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(clock.frames.size).toBe(0)
+  })
 
   it('stops fallback when aborted while WebGL2 is found unavailable', async () => {
     const { canvas, options } = fixture()

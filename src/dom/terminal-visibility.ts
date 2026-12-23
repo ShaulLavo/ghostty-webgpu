@@ -1,7 +1,10 @@
 import type { TerminalElements } from './elements.js'
 
 /** A secondary document can go away while its terminal continues in the opener. */
-export function observeDocumentLoss({ root, signal }: TerminalElements, retire: () => void): void {
+export function observeDocumentLoss(
+  { root, signal }: Pick<TerminalElements, 'root' | 'signal'>,
+  retire: () => void,
+): void {
   const doc = root.ownerDocument
   if (doc === globalThis.document) return
   const view = doc.defaultView
@@ -13,6 +16,19 @@ export function observeDocumentLoss({ root, signal }: TerminalElements, retire: 
     },
     { capture: true, signal, once: true },
   )
+}
+
+/** Cancels a terminal that is still opening. An open one stays as it is when its own page closes. */
+export function observeOpeningLoss(
+  target: Pick<TerminalElements, 'root' | 'signal'>,
+  cancel: () => void,
+): void {
+  if (target.root.ownerDocument !== globalThis.document) return observeDocumentLoss(target, cancel)
+  const hidden = (event: PageTransitionEvent) => {
+    // The page can come back from the back/forward cache and finish opening.
+    if (!event.persisted) cancel()
+  }
+  window.addEventListener('pagehide', hidden, { capture: true, signal: target.signal })
 }
 
 export function observeTerminalVisibility(

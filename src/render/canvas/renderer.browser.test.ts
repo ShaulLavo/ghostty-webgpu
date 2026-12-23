@@ -23,6 +23,7 @@ import { WebGpuUnavailableError } from '../webgpu/renderer.js'
 import { FakeClock } from '../tests/fake-clock.js'
 import { createCompatibleTerminalRenderer } from '../shared/selector.js'
 import { restoreRendererNavigator, stubRendererNavigator } from '../tests/navigator.js'
+import { breakShaders } from '../webgl/tests/hold-compile.js'
 import { CanvasTerminalRenderer } from './renderer.js'
 
 let testFace: FontFace
@@ -1369,7 +1370,7 @@ describe('compatible renderer selection', () => {
     const deviceFactory = vi.fn(() =>
       Promise.reject(new WebGpuUnavailableError('adapter', 'No supported adapter')),
     )
-    vi.spyOn(WebGL2RenderingContext.prototype, 'getShaderParameter').mockReturnValue(false)
+    breakShaders()
 
     await expect(
       createCompatibleTerminalRenderer({

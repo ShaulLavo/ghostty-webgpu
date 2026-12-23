@@ -28,7 +28,7 @@ import {
   wakeStartupHandoff,
 } from '../render/shared/displayed-frame.js'
 import { TerminalInputRouter } from './terminal-host-input-router.js'
-import { observeDocumentLoss } from './terminal-visibility.js'
+import { observeDocumentLoss, observeOpeningLoss } from './terminal-visibility.js'
 import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
@@ -434,13 +434,26 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.elementsValue?.textarea
   }
 
-  async open(parent: HTMLElement): Promise<void> {
+  open(parent: HTMLElement): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.openIn(parent, reject).then(resolve, reject)
+    })
+  }
+
+  private async openIn(parent: HTMLElement, cancel: (cause: Error) => void): Promise<void> {
     this.ensureCreated()
     this.stateValue = TerminalLifecycle.opening
     const generation = this.nextGeneration()
+    const opening = new AbortController()
     let renderer: GhosttyWebGpuRenderer | undefined
     try {
       const elements = this.installElements(parent)
+      observeOpeningLoss({ root: elements.root, signal: opening.signal }, () => {
+        elements.dispose({ documentClosing: true })
+        void Promise.resolve(this.dispose()).catch(() => {})
+        // WebKit never resumes an `await` in a removed frame, so the caller is told from here.
+        cancel(openAbortError(parent))
+      })
       applyRootBackground(elements.root, this.execution.appearance)
       this.subscribeToSession()
       const bidiMapper = this.bidi ? await loadBidiMapper() : undefined
@@ -455,6 +468,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       this.reconcileRendererAppearance(elements, initialAppearance)
       this.attachPresentation(elements, bidiMapper, initialAppearance, initialFit)
       this.stateValue = TerminalLifecycle.open
+      // A listener can close the document, and an open terminal then retires its presentation.
+      opening.abort()
       this.events.emit('open', elements.root)
       this.events.flushPending()
     } catch (cause) {
@@ -467,6 +482,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       await Promise.resolve(this.dispose()).catch(() => {})
       if (cancelled) throw openAbortError(parent)
       throw cause
+    } finally {
+      opening.abort()
     }
   }
 

@@ -175,6 +175,8 @@ export class StartupTerminalRenderer {
 
   clearTextureAtlas(): void {
     this.active?.clearTextureAtlas()
+    // The waiting renderer took its rasterizer before the fonts changed.
+    if (this.state.kind === StartupState.ready) this.state.gpu.clearTextureAtlas()
   }
 
   notifyScroll(): void {
@@ -364,6 +366,8 @@ export class StartupTerminalRenderer {
           : RendererBackend.canvas2d,
       )
       if (canvas) clearBacking(canvas)
+      // The document closed, which cancels the start and is no fault of the renderer.
+      if (cause instanceof DOMException && cause.name === 'AbortError') return
       this.handleGpuError(cause)
     }
   }
