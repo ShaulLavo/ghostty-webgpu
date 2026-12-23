@@ -27,8 +27,8 @@ import sample from '../../../../examples/renderers.ts?raw'
 
 In the default `presentation: 'frame'` mode on the main entry, startup happens in three steps:
 
-1. `open()` fits the container synchronously and mounts `CanvasTerminalRenderer` (`canvas2d-pixels`) so frame one paints immediately without waiting for GPU adapter negotiation or shader compilation.
-2. Once that first Canvas frame reaches the compositor, `StartupTerminalRenderer` initializes the target GPU backend on a separate offscreen `<canvas>`.
+1. `open()` fits the container synchronously and mounts `CanvasTerminalRenderer` (`canvas2d-pixels`) so frame one paints immediately without waiting for GPU adapter negotiation or shader compilation. If `canvas-compose.wasm` cannot be loaded, the same frames are drawn with `fillText`.
+2. Once that first Canvas frame reaches the compositor and the terminal is on screen, `StartupTerminalRenderer` initializes the target GPU backend on a separate offscreen `<canvas>`.
 3. When the GPU renderer draws its first matching frame (and no pointer drag, link click, or DEC mode 2026 synchronized-output hold is active), the host swaps the painted GPU canvas into the DOM via `adoptCanvas` and disposes the temporary Canvas renderer.
 
 Read `terminal.diagnostics.rendererBackend` (`'canvas2d'`, `'webgl2'`, `'webgpu'`, or `'dom'`) to inspect which backend is active. Right after `open()` resolves in `'frame'` mode, it reports `'canvas2d'` until the background GPU handoff completes.

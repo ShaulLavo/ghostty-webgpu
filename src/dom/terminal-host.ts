@@ -294,6 +294,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
       flush: () => this.writeQueue.flush(),
       visibilityChanged: (visible) => this.outputTimingTracker?.visibilityChanged(visible),
+      visibilityConfirmed: () => this.wakeStartupHandoff(),
       report: (cause, operation) => this.reportError(cause, operation),
     })
     const elements = options.elements
@@ -1228,6 +1229,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
           ? {
               adopt: (canvas) => this.replaceRendererCanvas(elements, canvas),
               canAdopt: () => this.pointer.canAdoptCanvas,
+              isShown: () => this.surface.shown,
             }
           : undefined,
       retainDisplayedText: true,

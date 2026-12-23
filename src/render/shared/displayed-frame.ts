@@ -52,6 +52,8 @@ export const wakeStartupHandoff = Symbol('wakeStartupHandoff')
 export interface StartupCanvas {
   adopt(canvas: HTMLCanvasElement): void
   canAdopt(): boolean
+  /** Whether the terminal is known to be on screen. False until the browser has reported it. */
+  isShown(): boolean
 }
 
 export interface DisplayedFrameOptions extends SurfaceOptions {
