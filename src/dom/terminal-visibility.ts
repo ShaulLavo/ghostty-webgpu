@@ -18,6 +18,19 @@ export function observeDocumentLoss(
   )
 }
 
+/** Cancels a terminal that is still opening. An open one stays as it is when its own page closes. */
+export function observeOpeningLoss(
+  target: Pick<TerminalElements, 'root' | 'signal'>,
+  cancel: () => void,
+): void {
+  if (target.root.ownerDocument !== globalThis.document) return observeDocumentLoss(target, cancel)
+  const hidden = (event: PageTransitionEvent) => {
+    // The page can come back from the back/forward cache and finish opening.
+    if (!event.persisted) cancel()
+  }
+  window.addEventListener('pagehide', hidden, { capture: true, signal: target.signal })
+}
+
 export function observeTerminalVisibility(
   root: HTMLElement,
   onVisible: (visible: boolean) => void,

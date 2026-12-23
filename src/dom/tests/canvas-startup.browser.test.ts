@@ -807,21 +807,31 @@ it('opens on Canvas when an immediate start loses its context as it reads the re
   await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('drawn')
 })
 
-async function compileInFrame(create: () => Promise<Terminal>) {
+function frame() {
   const iframe = document.createElement('iframe')
   iframe.style.cssText = 'width:510px;height:300px'
   document.body.append(iframe)
   cleanups.push(() => iframe.remove())
-  const compile = holdCompile(iframe.contentWindow as Window & typeof globalThis)
-  const host = iframe.contentDocument!.createElement('div')
+  const view = iframe.contentWindow as Window & typeof globalThis
+  // This gives the blank document the test page's address, which the library's wasm URLs need.
+  view.document.open()
+  view.document.write('<!doctype html><body>')
+  view.document.close()
+  const host = view.document.createElement('div')
   host.style.cssText = 'width:410px;height:200px'
-  iframe.contentDocument!.body.append(host)
-  const terminal = await create()
+  view.document.body.append(host)
+  return { iframe, view, host }
+}
+
+async function compileInFrame(create: (view: Window & typeof globalThis) => Promise<Terminal>) {
+  const { iframe, view, host } = frame()
+  const compile = holdCompile(view)
+  const terminal = await create(view)
   cleanups.push(() => terminal.dispose())
   const opened = terminal.open(host)
   opened.catch(() => {})
   await expect.poll(compile.polls).toBeGreaterThan(1)
-  return { iframe, terminal, opened, compile }
+  return { iframe, view, terminal, opened, compile }
 }
 
 async function expectNoMorePolls(polls: () => number): Promise<void> {
@@ -854,4 +864,51 @@ it('ends the GPU start of a fixed-size terminal quietly when its document closes
   expect(await resolveStartupBackend(terminal, undefined)).toBe('canvas2d')
   await expectNoMorePolls(compile.polls)
   expect(errors).toEqual([])
+})
+
+/** Loads the library inside the frame, so that the frame is its own page. */
+async function createInside(view: Window & typeof globalThis): Promise<Terminal> {
+  // Vitest routes every dynamic import through this global, which only its own page has.
+  Object.assign(view, {
+    __vitest_browser_runner__: { wrapDynamicImport: (load: () => unknown) => load() },
+  })
+  const loaded = Promise.withResolvers<typeof Terminal>()
+  Object.assign(view, { loaded })
+  const script = view.document.createElement('script')
+  script.type = 'module'
+  const library = new URL('../../../dist/index.js', import.meta.url).href
+  script.textContent = `import { Terminal } from ${JSON.stringify(library)}; loaded.resolve(Terminal)`
+  script.addEventListener('error', () => loaded.reject(new Error('The library did not load')))
+  view.addEventListener('error', ({ message }) => loaded.reject(new Error(message)))
+  view.document.head.append(script)
+  const Inside = await loaded.promise
+  return Inside.create({ rendererMode: 'webgl2', presentation: 'immediate' })
+}
+
+it('cancels an immediate start when the page that runs the library closes', async () => {
+  const { iframe, terminal, opened, compile } = await compileInFrame(createInside)
+  iframe.remove()
+  await expect(opened).rejects.toMatchObject({ name: 'AbortError' })
+  expect(terminal.diagnostics.lifecycle).toBe('disposed')
+  await expectNoMorePolls(compile.polls)
+})
+
+it('finishes an immediate start after its own page returns from the page cache', async () => {
+  const { view, terminal, opened, compile } = await compileInFrame(createInside)
+  view.dispatchEvent(new view.PageTransitionEvent('pagehide', { persisted: true }))
+  const polls = compile.polls()
+  await expect.poll(compile.polls).toBeGreaterThan(polls)
+  compile.release()
+  await opened
+  expect(terminal.diagnostics.rendererBackend).toBe('webgl2')
+})
+
+it('lets go of its elements when an open listener closes the document', async () => {
+  const { iframe, host } = frame()
+  const terminal = await Terminal.create({ rendererMode: 'canvas2d-fill-text' })
+  cleanups.push(() => terminal.dispose())
+  terminal.on('open', () => iframe.remove())
+  await terminal.open(host)
+  expect(terminal.element).toBeUndefined()
+  expect(terminal.diagnostics.lifecycle).toBe('open')
 })

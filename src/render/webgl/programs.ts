@@ -22,10 +22,13 @@ function nextPoll(view: Window, signal?: AbortSignal): Promise<void> {
     const timer = view.setTimeout(() => end(resolve), compilePollMs)
     const options = { once: true, signal: listeners.signal }
     signal?.addEventListener('abort', () => end(() => reject(signal.reason)), options)
-    // This code's own page can come back from the back/forward cache and carry on.
-    if (Object.is(view, globalThis)) return
     const closed = () => reject(new DOMException('The canvas document closed', 'AbortError'))
-    view.addEventListener('pagehide', () => end(closed), options)
+    const hidden = (event: PageTransitionEvent) => {
+      // This code's own page can come back from the back/forward cache and carry on.
+      if (event.persisted && Object.is(view, globalThis)) return
+      end(closed)
+    }
+    view.addEventListener('pagehide', hidden, { signal: listeners.signal })
   })
 }
 
