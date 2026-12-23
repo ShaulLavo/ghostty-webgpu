@@ -1,5 +1,11 @@
 # ghostty-webgpu
 
+## 0.3.47
+
+### Patch Changes
+
+- Compile the WebGL2 shaders side by side without stopping the page. The terminal keeps drawing on Canvas until they are ready.
+
 ## 0.3.46
 
 ### Patch Changes
