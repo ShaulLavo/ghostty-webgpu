@@ -298,11 +298,10 @@ export class FallbackTerminalRenderer {
         await import('../webgpu/renderer.js')
       if (!this.canReplace()) return
       try {
-        return await WebGpuTerminalRenderer.create({
-          ...this.options,
-          canvas,
-          adapterPolicy: 'hardware',
-        })
+        return await WebGpuTerminalRenderer.create(
+          { ...this.options, canvas, adapterPolicy: 'hardware' },
+          this.signal,
+        )
       } catch (cause) {
         if (!(cause instanceof WebGpuUnavailableError)) throw cause
       }

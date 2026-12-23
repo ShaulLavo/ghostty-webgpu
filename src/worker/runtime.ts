@@ -305,7 +305,7 @@ export class TerminalWorkerRuntime {
   // wait for `open`: a failed early import would stay failed in the module map.
   private prewarmRenderer(): void {
     if (this.plannedBackends()[0] !== GpuBackend.webgpu) return
-    this.speculativeLease = this.webGpuOwner().acquire()
+    this.speculativeLease = this.webGpuOwner().acquire(this.abort.signal)
     // `open` retries a failed speculative request on its own acquisition path.
     this.speculativeLease.catch(() => undefined)
   }
@@ -315,10 +315,10 @@ export class TerminalWorkerRuntime {
   private takeLease(): Promise<DeviceLease> {
     const speculative = this.speculativeLease
     this.speculativeLease = undefined
-    if (!speculative) return this.webGpuOwner().acquire()
+    if (!speculative) return this.webGpuOwner().acquire(this.abort.signal)
     return speculative.catch((cause: unknown) => {
       if (isSoftwareAdapterRejection(cause)) throw cause
-      return this.webGpuOwner().acquire()
+      return this.webGpuOwner().acquire(this.abort.signal)
     })
   }
 
@@ -598,13 +598,16 @@ export class TerminalWorkerRuntime {
       }
       this.native()
       const { schedulerClock: _clock, ...rest } = options
-      this.gpuRenderer = WebGpuTerminalRenderer.create({
-        ...rest,
-        deviceOwner: this.webGpuOwner(),
-        // Replacements after a device loss accept any adapter, as the main entry's do.
-        replacementDeviceOwner: this.shared.deviceOwner('any'),
-        frameCoordinator: this.shared.frameCoordinator,
-      })
+      this.gpuRenderer = WebGpuTerminalRenderer.create(
+        {
+          ...rest,
+          deviceOwner: this.webGpuOwner(),
+          // Replacements after a device loss accept any adapter, as the main entry's do.
+          replacementDeviceOwner: this.shared.deviceOwner('any'),
+          frameCoordinator: this.shared.frameCoordinator,
+        },
+        this.abort.signal,
+      )
       return await this.gpuRenderer
     } finally {
       // Releasing the last reservation destroys an unused device before fallback or open failure.

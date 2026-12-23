@@ -912,3 +912,58 @@ it('lets go of its elements when an open listener closes the document', async ()
   expect(terminal.element).toBeUndefined()
   expect(terminal.diagnostics.lifecycle).toBe('open')
 })
+
+async function frames(count: number): Promise<void> {
+  for (let index = 0; index < count; index += 1) await nextAnimationFrame()
+}
+
+/** Holds every adapter request and counts what WebGPU allocates once it is let through. */
+async function holdAdapter() {
+  const gpu = navigator.gpu
+  const adapter = await gpu?.requestAdapter()
+  if (!adapter) return
+  const gate = Promise.withResolvers<GPUAdapter>()
+  const requests = vi.spyOn(gpu, 'requestAdapter').mockImplementation(() => gate.promise)
+  const devices = vi.spyOn(adapter, 'requestDevice')
+  const contexts = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+  return {
+    release: () => gate.resolve(adapter),
+    requests: () => requests.mock.calls.length,
+    allocations: () => ({
+      devices: devices.mock.calls.length,
+      contexts: contexts.mock.calls.filter(([kind]) => String(kind) === 'webgpu').length,
+    }),
+  }
+}
+
+it('allocates nothing for a terminal disposed while WebGPU waits for its adapter', async ({
+  skip,
+}) => {
+  const adapter = await holdAdapter()
+  if (!adapter) return skip('No WebGPU adapter')
+  const { terminal } = await open('webgpu')
+  await expect.poll(adapter.requests).toBe(1)
+  const closed = terminal.dispose()
+  adapter.release()
+  await closed
+  await frames(10)
+  expect(adapter.allocations()).toEqual({ devices: 0, contexts: 0 })
+})
+
+it('starts WebGPU for one terminal when another waiting for the same device is disposed', async ({
+  skip,
+}) => {
+  const adapter = await holdAdapter()
+  if (!adapter) return skip('No WebGPU adapter')
+  const { terminal } = await open('webgpu')
+  const { terminal: peer } = await open('webgpu')
+  peer.write('peer')
+  await frames(10)
+  expect(adapter.requests()).toBe(1)
+  const closed = terminal.dispose()
+  adapter.release()
+  await closed
+  await expect.poll(() => peer.diagnostics.rendererBackend).toBe('webgpu')
+  expect(peer.visibleLines()[0]?.trimEnd()).toBe('peer')
+  expect(adapter.allocations()).toEqual({ devices: 1, contexts: 1 })
+})

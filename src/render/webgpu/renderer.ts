@@ -68,6 +68,7 @@ interface ReplacementResources {
 
 async function defaultDeviceFactory(
   adapterPolicy: 'hardware' | 'any',
+  signal: AbortSignal,
   gpu = navigator.gpu,
 ): Promise<GPUDevice> {
   if (!gpu) throw new WebGpuUnavailableError('api', 'WebGPU is unavailable')
@@ -79,6 +80,7 @@ async function defaultDeviceFactory(
   } catch (cause) {
     throw new WebGpuUnavailableError('adapter', 'WebGPU adapter request failed', { cause })
   }
+  signal.throwIfAborted()
   if (!adapter) {
     throw new WebGpuUnavailableError('adapter', 'WebGPU requestAdapter returned null')
   }
@@ -140,17 +142,17 @@ function deviceOwners(canvas: WebGpuTerminalRendererOptions['canvas']) {
   let owners = devices.get(gpu)
   if (!owners) {
     owners = {
-      automatic: new DeviceOwner(() => defaultDeviceFactory('hardware', gpu)),
-      explicit: new DeviceOwner(() => defaultDeviceFactory('any', gpu)),
+      automatic: new DeviceOwner((signal) => defaultDeviceFactory('hardware', signal, gpu)),
+      explicit: new DeviceOwner((signal) => defaultDeviceFactory('any', signal, gpu)),
     }
     devices.set(gpu, owners)
   }
   return owners
 }
 
-const defaultDeviceOwner = new DeviceOwner(() => defaultDeviceFactory('any'))
+const defaultDeviceOwner = new DeviceOwner((signal) => defaultDeviceFactory('any', signal))
 // Automatic selection cannot borrow an explicit software device.
-const hardwareDeviceOwner = new DeviceOwner(() => defaultDeviceFactory('hardware'))
+const hardwareDeviceOwner = new DeviceOwner((signal) => defaultDeviceFactory('hardware', signal))
 let defaultFrameCoordinator: FrameCoordinator | undefined
 function sharedFrameCoordinator(): FrameCoordinator {
   return (defaultFrameCoordinator ??= new FrameCoordinator(browserRenderClock()))
@@ -178,6 +180,7 @@ export class WebGpuTerminalRenderer {
   private focused = false
   private inactiveCursorStyle?: InactiveCursorStyle
   private readonly replacementDeviceOwner: DeviceOwner
+  private readonly ended = new AbortController()
   private deviceLease: DeviceLease
   private readonly coordinator?: FrameCoordinator
   private deviceGeneration = 1
@@ -292,19 +295,25 @@ export class WebGpuTerminalRenderer {
     return this.sharedAtlas.rasterizer
   }
 
-  static async create(options: WebGpuTerminalRendererOptions): Promise<WebGpuTerminalRenderer> {
+  /** An abort before the device arrives ends the start without claiming the canvas. */
+  static async create(
+    options: WebGpuTerminalRendererOptions,
+    signal?: AbortSignal,
+  ): Promise<WebGpuTerminalRenderer> {
+    const { deviceFactory } = options
     const bidi = options.bidi ? await loadBidiMapper() : undefined
     const validated = validateRenderer(options)
     const owners = deviceOwners(options.canvas)
     let owner = options.adapterPolicy === 'hardware' ? owners.automatic : owners.explicit
-    if (options.deviceFactory) owner = new DeviceOwner(options.deviceFactory)
+    if (deviceFactory) owner = new DeviceOwner(() => deviceFactory())
     if (options.deviceOwner) owner = options.deviceOwner
     const replacementOwner =
       options.replacementDeviceOwner ??
-      (options.deviceFactory || options.deviceOwner ? owner : owners.explicit)
-    const lease = await owner.acquire()
+      (deviceFactory || options.deviceOwner ? owner : owners.explicit)
+    const lease = await owner.acquire(signal)
     let prepared: PreparedRenderer | undefined
     try {
+      signal?.throwIfAborted()
       textPassGlyphCapacity(lease.device, validated.grid.columns * validated.grid.rows)
       prepared = prepareRenderer(options, validated)
       return new WebGpuTerminalRenderer(options, lease, replacementOwner, prepared, bidi)
@@ -526,6 +535,7 @@ export class WebGpuTerminalRenderer {
   dispose(): Promise<void> {
     if (!this.disposed) {
       this.disposed = true
+      this.ended.abort()
       this.frames.dispose()
       this.coordinator?.flushOwner(this)
       this.deviceGeneration += 1
@@ -1135,9 +1145,9 @@ export class WebGpuTerminalRenderer {
   private async requestReplacement(): Promise<DeviceLease | undefined> {
     try {
       this.deviceLease.retire()
-      return await this.replacementDeviceOwner.acquire()
+      return await this.replacementDeviceOwner.acquire(this.ended.signal)
     } catch (cause) {
-      this.reportFrameFailure(cause)
+      if (!this.disposed) this.reportFrameFailure(cause)
       return undefined
     }
   }

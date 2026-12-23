@@ -136,15 +136,16 @@ export class WorkerShared {
   deviceOwner(policy: AdapterPolicy): DeviceOwner {
     let owner = this.owners.get(policy)
     if (owner) return owner
-    owner = new DeviceOwner(() => this.requestDevice(policy))
+    owner = new DeviceOwner((signal) => this.requestDevice(policy, signal))
     this.owners.set(policy, owner)
     return owner
   }
 
-  private async requestDevice(policy: AdapterPolicy): Promise<GPUDevice> {
+  private async requestDevice(policy: AdapterPolicy, signal: AbortSignal): Promise<GPUDevice> {
     this.pendingAcquisitions += 1
     try {
       const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' })
+      signal.throwIfAborted()
       if (!adapter) throw workerError('capability', 'renderer.webgpu', { adapter: false })
       if (policy === 'hardware' && isSoftwareWebGpuAdapter(adapter))
         throw workerError('capability', 'renderer.webgpu', { softwareAdapter: true })
