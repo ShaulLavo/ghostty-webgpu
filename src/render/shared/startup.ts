@@ -314,8 +314,15 @@ export class StartupTerminalRenderer {
   private afterCanvasFrame(): void {
     if (this.gpuStart !== GpuStart.idle || this.state.kind !== StartupState.canvas) return
     this.gpuStart = GpuStart.queued
-    // The current frame must reach the compositor before getContext can block the page.
-    this.requestFrame(() => this.beginShownGpuStartup())
+    this.startGpuAfterPicture()
+  }
+
+  /**
+   * Canvas can paint outside a frame, or only in the next one. In both cases a second frame begins
+   * after the browser has shown the picture, and only then may creating a context stop the page.
+   */
+  private startGpuAfterPicture(): void {
+    this.requestFrame(() => this.requestFrame(() => this.beginShownGpuStartup()))
   }
 
   /** A terminal nobody sees keeps its start queued, because creating a context stops the page. */
@@ -324,9 +331,7 @@ export class StartupTerminalRenderer {
   }
 
   private resumeGpuStartup(): void {
-    if (this.gpuStart !== GpuStart.queued || !this.documentVisible) return
-    // Canvas paints what changed while hidden in the next frame, and that has to be seen first.
-    this.requestFrame(() => this.requestFrame(() => this.beginShownGpuStartup()))
+    if (this.gpuStart === GpuStart.queued && this.documentVisible) this.startGpuAfterPicture()
   }
 
   private cancelFrame(): void {
