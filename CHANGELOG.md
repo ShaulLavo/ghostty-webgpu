@@ -1,5 +1,12 @@
 # ghostty-webgpu
 
+## 0.3.48
+
+### Patch Changes
+
+- Create no GPU context for a terminal that opens hidden until it is first shown. When it is shown, the next Canvas paint has the current text and the GPU starts after that. This also holds when the pixel compositor cannot be loaded: the first frames then use `fillText`.
+- Stop a WebGPU start when its terminal is disposed. No device is requested and no canvas is claimed for it, and other terminals waiting for the same device still get it.
+
 ## 0.3.47
 
 ### Patch Changes
