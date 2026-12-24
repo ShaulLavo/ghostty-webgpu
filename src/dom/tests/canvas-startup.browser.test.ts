@@ -855,6 +855,34 @@ it('uses no GPU for a surface released before its start until it is prepared', a
   expect(starts()).toBe(1)
 })
 
+it('shows the picture of a prepared surface before it starts the GPU', async () => {
+  const { terminal } = await open('webgl2')
+  terminal.write('picture')
+  expect(terminal.releaseSurface()).toBe('released')
+  await frames(10)
+
+  let shownFrames = 0
+  let counting = 0
+  const count = () => {
+    shownFrames += 1
+    counting = requestAnimationFrame(count)
+  }
+  count()
+  onTestFinished(() => cancelAnimationFrame(counting))
+  const framesAtStart: number[] = []
+  const create = WebGlTerminalRenderer.create.bind(WebGlTerminalRenderer)
+  vi.spyOn(WebGlTerminalRenderer, 'create').mockImplementation((options) => {
+    framesAtStart.push(shownFrames)
+    return create(options)
+  })
+  shownFrames = 0
+  expect(terminal.prepareSurface()).toBe('ready')
+  expect(image(terminal.canvas!).data.some((channel) => channel > 0)).toBe(true)
+  await expect.poll(() => framesAtStart.length).toBe(1)
+  // The first frame shows the picture. A start in that frame would hold it back.
+  expect(framesAtStart[0]).toBeGreaterThan(1)
+})
+
 async function openCompiling() {
   const compile = holdCompile()
   const opened = await open('webgl2')
