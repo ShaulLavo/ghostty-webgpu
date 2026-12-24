@@ -1,5 +1,11 @@
 # ghostty-webgpu
 
+## 0.3.49
+
+### Patch Changes
+
+- Show the first picture of a terminal before its GPU start. When `releaseSurface()` came before the first frame, `prepareSurface()` drew the picture in time, but creating the GPU context then held it back from the screen.
+
 ## 0.3.48
 
 ### Patch Changes
