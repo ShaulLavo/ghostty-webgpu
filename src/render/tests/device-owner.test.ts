@@ -108,3 +108,68 @@ it('reserves a pending peer before the old last lease can retire or destroy its 
   await peer.release()
   expect(fixture.destroy).toHaveBeenCalledOnce()
 })
+
+function heldFactory() {
+  const requests: {
+    signal: AbortSignal
+    resolve(device: GPUDevice): void
+    reject(cause: unknown): void
+  }[] = []
+  const owner = new DeviceOwner((signal) => {
+    const { promise, resolve, reject } = Promise.withResolvers<GPUDevice>()
+    requests.push({ signal, resolve, reject })
+    return promise
+  })
+  return { owner, requests }
+}
+
+it('stops a request only after every terminal waiting for it has ended', async () => {
+  const { owner, requests } = heldFactory()
+  const terminals = [new AbortController(), new AbortController()]
+  const acquired = terminals.map(({ signal }) => owner.acquire(signal))
+  terminals[0]!.abort(new Error('first ended'))
+  expect(requests[0]!.signal.aborted).toBe(false)
+  terminals[1]!.abort(new Error('second ended'))
+  expect(requests[0]!.signal.aborted).toBe(true)
+  requests[0]!.reject(new Error('request stopped'))
+  await expect(acquired[0]).rejects.toThrow('first ended')
+  await expect(acquired[1]).rejects.toThrow('second ended')
+
+  const next = deviceFixture()
+  const reopened = owner.acquire()
+  expect(requests).toHaveLength(2)
+  requests[1]!.resolve(next.device)
+  expect((await reopened).device).toBe(next.device)
+})
+
+it('keeps the device of a waiting peer when another terminal ends first', async () => {
+  const { owner, requests } = heldFactory()
+  const fixture = deviceFixture()
+  fixture.fence.resolve()
+  const ended = new AbortController()
+  const acquired = owner.acquire(ended.signal)
+  const peer = owner.acquire(new AbortController().signal)
+  ended.abort()
+  requests[0]!.resolve(fixture.device)
+  await expect(acquired).rejects.toThrow()
+  const lease = await peer
+  expect(lease.device).toBe(fixture.device)
+  expect(requests).toHaveLength(1)
+  expect(fixture.destroy).not.toHaveBeenCalled()
+  await lease.release()
+  expect(fixture.destroy).toHaveBeenCalledOnce()
+})
+
+it('destroys a device that arrives after its only terminal ended', async () => {
+  const { owner, requests } = heldFactory()
+  const fixture = deviceFixture()
+  fixture.fence.resolve()
+  const ended = new AbortController()
+  const acquired = owner.acquire(ended.signal)
+  ended.abort()
+  requests[0]!.resolve(fixture.device)
+  await expect(acquired).rejects.toThrow()
+  expect(fixture.destroy).toHaveBeenCalledOnce()
+  await expect(owner.acquire(ended.signal)).rejects.toThrow()
+  expect(requests).toHaveLength(1)
+})

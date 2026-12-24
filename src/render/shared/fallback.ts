@@ -57,6 +57,7 @@ export class FallbackTerminalRenderer {
   private inactiveCursorStyle?: InactiveCursorStyle
   private readonly options: WebGpuTerminalRendererOptions & SurfaceOptions
   private state: FallbackState
+  private readonly ended = new AbortController()
 
   private constructor(
     renderer: WebGlTerminalRenderer,
@@ -226,6 +227,7 @@ export class FallbackTerminalRenderer {
     if (this.state.kind === FallbackPhase.disposed) return
     const renderer = this.state.renderer
     this.state = { kind: FallbackPhase.disposed, renderer }
+    this.ended.abort()
     this.signal?.removeEventListener('abort', this.handleAbort)
     return renderer.dispose()
   }
@@ -298,11 +300,10 @@ export class FallbackTerminalRenderer {
         await import('../webgpu/renderer.js')
       if (!this.canReplace()) return
       try {
-        return await WebGpuTerminalRenderer.create({
-          ...this.options,
-          canvas,
-          adapterPolicy: 'hardware',
-        })
+        return await WebGpuTerminalRenderer.create(
+          { ...this.options, canvas, adapterPolicy: 'hardware' },
+          this.ended.signal,
+        )
       } catch (cause) {
         if (!(cause instanceof WebGpuUnavailableError)) throw cause
       }

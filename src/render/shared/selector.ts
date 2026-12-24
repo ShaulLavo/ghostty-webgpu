@@ -127,10 +127,13 @@ async function createGpuRenderer(
     signal?.throwIfAborted()
     try {
       if (webGpu)
-        return await webGpu.WebGpuTerminalRenderer.create({
-          ...options,
-          adapterPolicy: options.rendererMode === RendererMode.webgpu ? 'any' : 'hardware',
-        })
+        return await webGpu.WebGpuTerminalRenderer.create(
+          {
+            ...options,
+            adapterPolicy: options.rendererMode === RendererMode.webgpu ? 'any' : 'hardware',
+          },
+          signal,
+        )
       return await createWebGlRenderer(options, backends.slice(index + 1), signal)
     } catch (cause) {
       if (webGpu && cause instanceof webGpu.WebGpuUnavailableError) continue
