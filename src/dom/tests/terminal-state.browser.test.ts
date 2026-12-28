@@ -89,7 +89,7 @@ it('resumes unfinished input once and lets one owner forward replies', async () 
   const source = await leader()
   const forwarded: string[] = []
   source.onData(({ bytes }) => forwarded.push(decoder.decode(bytes)))
-  source.write('\x1b[5n\x1b]0;part')
+  source.write('\x1b[?1004h\x1b[5n\x1b]0;part')
   expect(forwarded).toEqual(['\x1b[0n'])
   const view = await create({ state: source.serializeState() })
   const replies: string[] = []
@@ -106,7 +106,9 @@ it('resumes unfinished input once and lets one owner forward replies', async () 
   for (const terminal of [source, view]) terminal.write('ial\x07ok\x1b[5n')
   expect(titles).toEqual(['partial'])
   expect(lines(view)[0]).toBe('ok')
-  expect(replies).toEqual(['\x1b[0n'])
+  view.focus()
+  view.blur()
+  expect(replies).toEqual(['\x1b[0n', '\x1b[I', '\x1b[O'])
   view.sendInput('x')
   expect(forwarded).toEqual(['\x1b[0n', '\x1b[0n', 'x'])
 })
@@ -171,7 +173,7 @@ it('requires an open local host and rejects malformed state', async () => {
   expect(() => source.serializeState()).toThrow(/not open/)
 })
 
-it('resumes synchronized output without publishing the unfinished frame', async () => {
+it('keeps a restored hold and applies local metrics after a theme change and release', async () => {
   const source = await leader()
   source.write('before')
   await expect.poll(() => source.visibleLines()[0]?.trimEnd()).toBe('before')
@@ -197,6 +199,7 @@ it('resumes synchronized output without publishing the unfinished frame', async 
     expect(lines(view)[0]).toBe('partial')
     expect(view.submittedFrame).toBeUndefined()
     expect(submitted).toEqual([])
+    view.setTheme({ ...view.appearance.theme, background: { r: 3, g: 4, b: 5 } })
     view.write(' done\x1b[?2026l')
   } finally {
     vi.useRealTimers()
@@ -227,20 +230,31 @@ it('acknowledges and captures hidden output without an animation frame', async (
   await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('before hidden')
 })
 
-it('still releases a restored hold on an explicit grid resize', async () => {
-  const source = await leader()
-  source.write('\x1b[?2026hheld')
-  const view = await mount(
-    await create({
-      state: source.serializeState(),
-      appearance: { font: { size: 21 } },
-    }),
-  )
-  const replies: string[] = []
-  view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
-  view.setAppearance({ grid: { columns: 30 } })
-  view.write('\x1b[?2026$p')
-  expect(replies).toEqual(['\x1b[?2026;2$y'])
-  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
-  expect(view.geometry().columns).toBe(30)
-})
+it.each([{ columns: 30 }, { columns: 30, cellHeight: 41, cellWidth: 17 }])(
+  'keeps explicit grid settings after a resize releases a restored hold %j',
+  async (requested) => {
+    const source = await leader()
+    source.write('\x1b[?2026hheld')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    let view: Terminal
+    try {
+      view = await mount(
+        await create({
+          state: source.serializeState(),
+          appearance: { font: { size: 21 } },
+        }),
+      )
+      const replies: string[] = []
+      view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+      view.write('\x1b[?2026$p')
+      view.setAppearance({ grid: requested })
+      view.write('\x1b[?2026$p')
+      expect(replies).toEqual(['\x1b[?2026;1$y', '\x1b[?2026;2$y'])
+    } finally {
+      vi.useRealTimers()
+    }
+    await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+    expect(view.geometry()).toMatchObject(requested)
+    expect(view.geometry().cellHeight).not.toBe(source.geometry().cellHeight)
+  },
+)

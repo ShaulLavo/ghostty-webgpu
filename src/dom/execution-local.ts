@@ -431,8 +431,18 @@ export class LocalTerminalExecution {
     // Even a cell-only native resize releases synchronized output. Keep the local layout
     // and wait to report its metrics until the application finishes the frame.
     if (state.renderHeld && state.subscribeRenderRequest) {
+      const before = this.session.grid
       const retry = () => {
-        if (this.layout === layout) this.syncFixedCellSize(report)
+        if (this.layout !== layout) return
+        // Explicit cell settings supersede this measurement. Theme changes also rebuild the grid.
+        const current = this.session.grid
+        if (
+          current.cellHeight !== before.cellHeight ||
+          current.cellWidth !== before.cellWidth ||
+          current.pixelRatio !== before.pixelRatio
+        )
+          return
+        this.syncFixedCellSize(report)
       }
       const unsubscribe = state.subscribeRenderRequest(() => {
         if (state.renderHeld) return

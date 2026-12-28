@@ -13,10 +13,10 @@ return promises in the main entry.
 ## data events and synchronous replies
 
 `onData(listener)` delivers `{ bytes, origin }`. `bytes` is an owned `Uint8Array` suitable for
-forwarding to a PTY, and `origin` is one of:
+forwarding to a PTY. The origin identifies what produced the bytes.
 
-- `input`: typing, pasting, mouse reports, focus reports or `sendInput`.
-- `reply`: the terminal answering a query, such as a device-status report.
+- `input` covers typing, pasting, mouse reports and `sendInput`.
+- `reply` covers focus reports and answers to terminal queries such as a device-status request.
 
 On the main thread, `write()` parses synchronously and emits a query reply through `onData` before
 that `write()` returns. Observers can therefore reenter terminal operations. Worker calls
@@ -48,7 +48,7 @@ Selection survives the menu click and focus change. A primary click inside the t
 ```ts
 terminal.onData(({ bytes, origin }) => {
   socket.send(bytes)
-  if (origin === 'reply') console.debug('terminal query reply')
+  if (origin === 'reply') console.debug('terminal reply or focus report')
 })
 ```
 
