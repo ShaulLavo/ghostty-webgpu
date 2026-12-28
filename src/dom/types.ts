@@ -15,6 +15,7 @@ import type {
   TerminalRendererTheme,
   TerminalScrollEvent,
   TerminalSelectionEvent,
+  TerminalSessionOptions,
   TerminalSessionRuntime,
   TerminalTheme,
 } from '../term/types.js'
@@ -183,7 +184,12 @@ export type GhosttyWebGpuRendererFactory = (
   signal: AbortSignal,
 ) => Promise<GhosttyWebGpuRenderer>
 
-export interface GhosttyWebGpuTerminalOptions {
+export interface GhosttyWebGpuTerminalOptions
+  extends TerminalHostOptions, Pick<TerminalSessionOptions, 'serializable' | 'state'> {}
+
+interface TerminalHostOptions {
+  /** Fit the container on open and resize. Set false to keep the configured or restored columns and rows. */
+  readonly autoFit?: boolean
   /** Reorder cells with Unicode 13.0 BiDi tables. Defaults to false. */
   readonly bidi?: boolean
   readonly accessibility?: false | GhosttyWebGpuTerminalAccessibilityOptions
@@ -233,8 +239,7 @@ export interface GhosttyWebGpuTerminalPointerHooks {
   customWheelEvent?(event: WheelEvent): boolean | void
 }
 
-export interface GhosttyWebGpuTerminalFromSessionOptions extends GhosttyWebGpuTerminalOptions {
-  readonly autoFit?: boolean
+export interface GhosttyWebGpuTerminalFromSessionOptions extends TerminalHostOptions {
   readonly elements?: TerminalElements
   readonly inputHooks?: GhosttyWebGpuTerminalInputHooks
   readonly pointerHooks?: GhosttyWebGpuTerminalPointerHooks

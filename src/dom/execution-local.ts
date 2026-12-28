@@ -35,11 +35,14 @@ import {
   type SelectionIdentity,
 } from '../term/selection-history.js'
 import type {
+  TerminalAppearanceOptions,
   TerminalFittedFont,
+  TerminalGrid,
   TerminalInputData,
   TerminalKeyInput,
   TerminalLinkRequest,
   TerminalMouseInput,
+  TerminalMutationResult,
   TerminalSessionOptions,
 } from '../term/types.js'
 import type { TerminalElementPadding } from './elements.js'
@@ -58,6 +61,7 @@ type SessionCommands = Pick<
   | 'on'
   | 'setClipboardWritePolicy'
   | 'lineCount'
+  | 'serializeState'
   | 'readLines'
   | 'readLogicalLine'
   | 'getWorkingDirectory'
@@ -87,6 +91,19 @@ type SessionCommands = Pick<
   | 'setAppearance'
   | 'resize'
 >
+
+interface FixedCellUpdate {
+  keepHeight?: boolean
+  keepWidth?: boolean
+  keepRatio?: boolean
+  report?: (cause: unknown) => void
+}
+
+function keepExplicitCells(update: FixedCellUpdate, grid: Partial<TerminalGrid>): void {
+  if (grid.cellHeight !== undefined) update.keepHeight = true
+  if (grid.cellWidth !== undefined) update.keepWidth = true
+  if (grid.pixelRatio !== undefined) update.keepRatio = true
+}
 
 type SelectionGesture = Pick<
   NativeSelectionHistory,
@@ -146,6 +163,7 @@ export class LocalTerminalExecution {
   readonly kind = 'sync' as const
   private disposed = false
   private layout?: SubmittedLayout
+  private pendingFixedCells?: FixedCellUpdate
   private lastFrame?: SubmittedTextFrame
   private lastFullFrame?: RendererFrameSnapshot
   readonly surface = new TerminalSurface(() => this.rendererValue)
@@ -423,6 +441,58 @@ export class LocalTerminalExecution {
     })
   }
 
+  setAppearance(options: TerminalAppearanceOptions) {
+    if (!options.grid) return this.session.setAppearance(options)
+    const { cellHeight, cellWidth, pixelRatio } = options.grid
+    // Font and resize listeners can remeasure or set appearance again before this call returns.
+    const parent = this.pendingFixedCells
+    const update = (this.pendingFixedCells ??= {})
+    let result: TerminalMutationResult
+    try {
+      result = this.session.setAppearance(options)
+    } finally {
+      if (!parent) this.pendingFixedCells = undefined
+    }
+    keepExplicitCells(update, { cellHeight, cellWidth, pixelRatio })
+    if (parent) return result
+    return this.applyFixedCellSize(update) ?? result
+  }
+
+  syncFixedCellSize(report: (cause: unknown) => void, initial?: Partial<TerminalGrid>): void {
+    const update: FixedCellUpdate = this.pendingFixedCells ?? {}
+    update.report = report
+    if (initial) keepExplicitCells(update, initial)
+    if (!this.pendingFixedCells) this.applyFixedCellSize(update)
+  }
+
+  private applyFixedCellSize(update: FixedCellUpdate) {
+    const font = this.layout?.font
+    if (!font || !update.report) return
+    const state = this.session.renderState
+    // Even a cell-only native resize releases synchronized output.
+    if (!state.renderHeld || !state.subscribeRenderRequest) {
+      if (update.keepHeight && update.keepWidth && update.keepRatio) return
+      return this.session.resize({
+        cellHeight: update.keepHeight ? undefined : font.cssCellHeight,
+        cellWidth: update.keepWidth ? undefined : font.cssCellWidth,
+        pixelRatio: update.keepRatio ? undefined : font.pixelRatio,
+      })
+    }
+
+    this.pendingFixedCells = update
+    const retry = () => {
+      if (this.pendingFixedCells !== update) return
+      this.pendingFixedCells = undefined
+      this.applyFixedCellSize(update)
+    }
+    const unsubscribe = state.subscribeRenderRequest(() => {
+      if (state.renderHeld) return
+      unsubscribe()
+      // Render requests can run inside the native parser.
+      void Promise.resolve().then(retry).catch(update.report)
+    })
+  }
+
   submit(snapshot: DisplayedTextFrame): RendererTextFrameSnapshot {
     const captured = snapshot[capturedSubmission]
     let submission = captured instanceof CapturedSubmission ? captured : this.sampleSubmission()
@@ -623,6 +693,7 @@ export class LocalTerminalExecution {
     if (this.disposed) return
     this.disposed = true
     this.layout = undefined
+    this.pendingFixedCells = undefined
     this.lastFrame = undefined
     this.lastFullFrame = undefined
     this.summaryValue = undefined

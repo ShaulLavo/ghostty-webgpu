@@ -3,6 +3,7 @@ import { TerminalSession } from '../../term/session.js'
 import type { TerminalClipboardWrite } from '../../term/types.js'
 import { LocalTerminalExecution } from '../execution-local.js'
 import { calculateTerminalFittedFont } from '../fit.js'
+import { createCommittedExecution } from './committed-execution.js'
 
 const cleanups: Array<() => void> = []
 const decoder = new TextDecoder()
@@ -216,6 +217,17 @@ describe('local terminal execution owner', () => {
         viewport: { x: 2, y: 0 },
       }).selectionInstalled,
     ).toBe(false)
+  })
+
+  it('drops deferred cell measurements when disposed during release', async () => {
+    const { execution, session } = await createCommittedExecution(false, cleanups)
+    const errors: unknown[] = []
+    session.write('\x1b[?2026h')
+    execution.syncFixedCellSize((cause) => errors.push(cause))
+    session.write('\x1b[?2026l')
+    execution.dispose()
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(errors).toEqual([])
   })
 
   it('invalidates native actions synchronously and disposes idempotently', async () => {

@@ -196,7 +196,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
 
   protected constructor(
-    private readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
+    protected readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
     options: GhosttyWebGpuTerminalFromSessionOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
@@ -277,6 +277,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.scrollbarWidthValue =
       options.scrollbar === false ? 0 : scrollbarWidth(options.scrollbar?.width)
 
+    const initialGrid = this.autoFit ? undefined : { ...options.appearance?.grid }
     this.surface = new TerminalHostSurface(execution, {
       autoFit: this.autoFit,
       renderWhenOffscreen: options.renderWhenOffscreen === true,
@@ -287,7 +288,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       applyFit: (result) => this.applyFit(result),
       commitFixed: () => {
         if (!this.fittedFont) throw new Error('Fixed terminal layout requires a measured font')
-        this.commitFixedFont(this.fittedFont)
+        this.commitFixedFont(this.fittedFont, initialGrid)
       },
       clearAtlas: () => this.renderer?.clearTextureAtlas?.(),
       fixedRatio: () => this.fittedFont?.pixelRatio,
@@ -429,6 +430,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   get pendingWriteBytes(): number {
     return this.writeQueue.pendingBytes
+  }
+
+  protected get hasPendingWrites(): boolean {
+    return this.writeQueue.hasPendingWrites
   }
 
   get textarea(): HTMLTextAreaElement | undefined {
@@ -1058,7 +1063,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   setAppearance(options: TerminalAppearanceOptions): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     this.writeQueue.flush()
-    return this.result(this.commands.setAppearance(options))
+    return this.result(this.execution.setAppearance(options))
   }
 
   dispose(): TerminalResult<Mode, void> {
@@ -1440,23 +1445,16 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.updateScrollbar()
   }
 
-  private commitFixedFont(font: TerminalFittedFont): void {
+  private commitFixedFont(font: TerminalFittedFont, initial?: Partial<TerminalGrid>): void {
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
-    const grid = this.execution.grid
     this.execution.commitLayout(font, this.elementsValue!.padding)
     this.renderer?.setFont(font)
     this.fittedFont = font
     this.layoutCommitted = true
     this.writeQueue.flush()
-    this.execution.commands.resize({
-      cellHeight: font.cssCellHeight,
-      cellWidth: font.cssCellWidth,
-      columns: grid.columns,
-      pixelRatio: font.pixelRatio,
-      rows: grid.rows,
-    })
+    this.execution.syncFixedCellSize((cause) => this.reportError(cause, 'appearance.font'), initial)
     if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()
@@ -1637,7 +1635,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     throw new Error('Terminal has been disposed')
   }
 
-  private ensureOpen(): void {
+  protected ensureOpen(): void {
     if (this.stateValue === TerminalLifecycle.open) return
     throw new Error(`Terminal is not open; lifecycle is ${this.stateValue}`)
   }
