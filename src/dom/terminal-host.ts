@@ -196,7 +196,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
 
   protected constructor(
-    private readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
+    protected readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
     options: GhosttyWebGpuTerminalFromSessionOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
@@ -429,6 +429,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   get pendingWriteBytes(): number {
     return this.writeQueue.pendingBytes
+  }
+
+  protected get hasPendingWrites(): boolean {
+    return this.writeQueue.hasPendingWrites
   }
 
   get textarea(): HTMLTextAreaElement | undefined {
@@ -1444,19 +1448,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
-    const grid = this.execution.grid
     this.execution.commitLayout(font, this.elementsValue!.padding)
     this.renderer?.setFont(font)
     this.fittedFont = font
     this.layoutCommitted = true
     this.writeQueue.flush()
-    this.execution.commands.resize({
-      cellHeight: font.cssCellHeight,
-      cellWidth: font.cssCellWidth,
-      columns: grid.columns,
-      pixelRatio: font.pixelRatio,
-      rows: grid.rows,
-    })
+    this.execution.syncFixedCellSize((cause) => this.reportError(cause, 'appearance.font'))
     if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()
@@ -1637,7 +1634,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     throw new Error('Terminal has been disposed')
   }
 
-  private ensureOpen(): void {
+  protected ensureOpen(): void {
     if (this.stateValue === TerminalLifecycle.open) return
     throw new Error(`Terminal is not open; lifecycle is ${this.stateValue}`)
   }

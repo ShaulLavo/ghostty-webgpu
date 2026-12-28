@@ -58,6 +58,7 @@ type SessionCommands = Pick<
   | 'on'
   | 'setClipboardWritePolicy'
   | 'lineCount'
+  | 'serializeState'
   | 'readLines'
   | 'readLogicalLine'
   | 'getWorkingDirectory'
@@ -420,6 +421,31 @@ export class LocalTerminalExecution {
       identity: (this.layout?.identity ?? 0) + 1,
       font,
       padding: Object.freeze({ ...padding }),
+    })
+  }
+
+  syncFixedCellSize(report: (cause: unknown) => void): void {
+    const layout = this.layout
+    if (!layout) return
+    const state = this.session.renderState
+    // Even a cell-only native resize releases synchronized output. Keep the local layout
+    // and wait to report its metrics until the application finishes the frame.
+    if (state.renderHeld && state.subscribeRenderRequest) {
+      const retry = () => {
+        if (this.layout === layout) this.syncFixedCellSize(report)
+      }
+      const unsubscribe = state.subscribeRenderRequest(() => {
+        if (state.renderHeld) return
+        unsubscribe()
+        // Render requests can run inside the native parser.
+        void Promise.resolve().then(retry).catch(report)
+      })
+      return
+    }
+    this.session.resize({
+      cellHeight: layout.font.cssCellHeight,
+      cellWidth: layout.font.cssCellWidth,
+      pixelRatio: layout.font.pixelRatio,
     })
   }
 

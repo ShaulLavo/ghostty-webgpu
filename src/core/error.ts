@@ -22,10 +22,13 @@ export class GhosttyError extends Error {
   }
 }
 
-/** Why `serializeState()` declined to cut now. Each clears on its own; retry after the next write. */
+export const pendingWriteDeferral = 'pending-write'
+
+/** Why `serializeState()` declined to cut now. Retry once the pending operation completes. */
 export type SerializeStateDeferral =
   | 'custom-osc'
   | 'pending-clear'
+  | typeof pendingWriteDeferral
   | 'reentrant'
   | 'unfinished-sequence'
 

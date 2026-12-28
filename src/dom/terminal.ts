@@ -1,9 +1,11 @@
+import { pendingWriteDeferral, SerializeStateDeferredError } from '../core/error.js'
 import {
   createCompatibleTerminalRenderer,
   createStartupTerminalRenderer,
   prewarmCompatibleRenderer,
 } from '../render/shared/selector.js'
 import type { TerminalSession } from '../term/session.js'
+import { workerError } from '../transport/worker-errors.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
 import { LocalTerminalExecution } from './execution-local.js'
 import { TerminalHost } from './terminal-host.js'
@@ -27,6 +29,19 @@ export class Terminal<Mode extends 'sync' | 'async' = 'sync'> extends TerminalHo
     super(execution, options, createStartupTerminalRenderer)
   }
 
+  /** Save the open session for Terminal.create({ state }). A queued or active batch defers capture. */
+  serializeState(this: Terminal<'sync'>): Uint8Array {
+    this.ensureOpen()
+    if (this.execution.kind !== 'sync')
+      throw workerError('capability', 'serializeState', { actor: 'worker' })
+    if (this.hasPendingWrites)
+      throw new SerializeStateDeferredError(
+        pendingWriteDeferral,
+        'Await outstanding batched writes before calling serializeState()',
+      )
+    return this.execution.commands.serializeState()
+  }
+
   /** Move the live local terminal into an empty, measured host. Focus stays with the caller. */
   moveTo(parent: HTMLElement, options?: { readonly signal?: AbortSignal }): Promise<void> {
     return this.movePresentation(parent, createCompatibleTerminalRenderer, options?.signal)
@@ -44,6 +59,8 @@ export class Terminal<Mode extends 'sync' | 'async' = 'sync'> extends TerminalHo
       appearance: options.appearance,
       links: options.links,
       runtime: options.runtime,
+      serializable: options.serializable,
+      state: options.state,
       bidi: options.bidi,
     })
     // Give the core wasm the connection slots it needs before preloading renderer chunks.

@@ -30,6 +30,18 @@ Options controlling visual styling, grid geometry, padding, and scrollbars. Avai
 - **`scrollbackLimit` / `scrollbackByteLimit`:** row and page-memory retention budgets (see [Scrollback & history](https://ghostty.shaulavo.dev/docs/guides/scrollback/)).
 - **`grid`:** `{ columns, rows, cellWidth, cellHeight, pixelRatio }` (auto-fitted synchronously during `open()` when the host container has nonzero size).
 
+## Main-thread snapshots
+
+Set `serializable: true` on the source to track up to 4 KiB of unfinished input. The default tracks
+four bytes. Pause output and await outstanding `writeBatched()` calls before taking a snapshot with
+`terminal.serializeState()`. A queued or active batch defers capture with reason `pending-write`.
+
+Pass the returned `Uint8Array` as `state` to a new `Terminal.create()` on the same Wasm build.
+Set `autoFit: false` to keep the saved columns and rows while measuring the local font. The default
+fits the grid to the container. Resume with the next byte and forward replies from only one terminal.
+During synchronized output, the previous frame stays on the source. Wait for the new view to
+submit a frame after the hold ends.
+
 ## Rendering & startup
 
 Options controlling renderer backend selection, presentation scheduling, and WASM asset loading.

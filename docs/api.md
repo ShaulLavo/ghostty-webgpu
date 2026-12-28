@@ -72,17 +72,48 @@ runtime.dispose()
 
 ## terminal state snapshots
 
-`serializeState()` on `GhosttyTerminal` or `TerminalSession` returns the whole terminal as bytes in
-upstream Ghostty's snapshot format. That covers both screens and their scrollback, the cursor and
-saved cursor, modes and saved modes, the scrolling region, tabstops, charsets, the per-screen Kitty
-keyboard stacks, colors, default cursor style, scrollback budgets, cell size, title and working
-directory. Pass the bytes as `state` to `createTerminal()` or `TerminalSession.create()` to get an
-equivalent terminal. Grid, colors, cursor and scrollback default to the snapshot's; options you
-name, such as `columns` or a session `theme`, override them.
+`serializeState()` on `GhosttyTerminal`, `TerminalSession` or an open main-thread `Terminal` returns
+the native terminal state as a `Uint8Array`. It includes both screens and their scrollback, the
+cursor and saved cursor, modes and saved modes, the scrolling region, tabstops, charsets,
+per-screen Kitty keyboard stacks, colors, default cursor style, scrollback budgets, cell size,
+title and working directory. Pass the bytes as `state` to `createTerminal()`, `TerminalSession.create()` or
+`Terminal.create()`. Explicit settings such as `columns` or a session `theme` override the saved
+values.
 
-- Restoring replays nothing and changes nothing the snapshot carries, so it never answers a query,
-  sends a size report or rings the bell a second time. To keep one party answering queries, create
-  the restored view without `writePty` or drop its `origin: 'reply'` data.
+### Mounting a saved terminal
+
+Pause delivery and take the snapshot after `write()` returns or all outstanding `writeBatched()`
+promises succeed. Record the stream position at that point, before sending any more bytes.
+Keep later output in order while the view opens. Resume with the first byte after that position.
+Neither parsing nor capture waits for a frame. Hidden tabs can still parse output, though browsers
+may delay the timers that drain batched writes or suspend a tab entirely.
+
+```ts
+const state = terminal.serializeState()
+const view = await Terminal.create({ state, autoFit: false })
+view.onData(({ bytes, origin }) => {
+  if (origin === 'input') sendInput(bytes)
+})
+await view.open(container)
+```
+
+Here the source owns PTY replies. Filtering `origin: 'reply'` also drops the view's focus reports,
+which use the same origin as query answers. To resync, create a fresh view and dispose the one it
+replaces. The worker entry does not support snapshots.
+
+By default `open()` fits the grid to the container. Set `autoFit: false` to keep the saved columns
+and rows even when the host changes size. Fonts, pixel ratio and cell measurements remain local.
+During [synchronized output](#synchronized-output), a fixed grid waits until release to update
+the native cell measurements. An explicit grid resize still ends the hold.
+
+A snapshot taken during synchronized output carries the hold and live parser state. It omits the
+previously displayed frame. Register `onText` before opening the new view and keep delivering
+output. Wait for its first submission after the hold ends before revealing the view.
+
+### Snapshot contents and deferrals
+
+- Restoring replays no output, so it never answers an old query or rings the bell again.
+  Later changes such as fitting the container can generate new reports.
 - Every terminal tracks its unfinished input in one native buffer, which `clear()` reads too: 4
   bytes by default, enough for a split UTF-8 character or a short CSI. Create the source with
   `serializable: true` to track up to 4 KiB, so most escape sequences can be cut. The pending bytes
@@ -95,9 +126,11 @@ name, such as `columns` or a session `theme`, override them.
   - `'unfinished-sequence'`: the unfinished input is longer than the terminal tracks.
   - `'custom-osc'`: a custom OSC the source subscribes to is unfinished, so its `customOSC` event
     fires exactly once, on the source.
-  - `'pending-clear'`, on a `TerminalSession`: a `clear()` waits for an escape sequence to end.
+  - `'pending-clear'` on a session or DOM terminal means a clear is waiting for a sequence to end.
+  - `'pending-write'` on a DOM terminal means a batched write is queued or active. Capture leaves
+    the queue alone. Await the writes and retry.
 
-  Retry after the next write. Any other error is a real failure.
+  For unfinished input, retry after the next write. Any other error is a real failure.
 
 - A callback that throws during a write ends the write there and aborts the escape sequence it was
   in, as CAN does, so the next write starts between sequences and a snapshot can cut right away.

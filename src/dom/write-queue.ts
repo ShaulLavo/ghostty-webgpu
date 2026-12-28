@@ -105,6 +105,11 @@ export class TerminalWriteQueue<T> {
     return this.pendingBytesValue
   }
 
+  // Empty writes still have a parse acknowledgement. Cancelled entries may await compaction.
+  get hasPendingWrites(): boolean {
+    return this.active.size > 0 || this.entries.some((entry) => entry.state === EntryState.queued)
+  }
+
   noteInput(): void {
     if (!this.disposed) this.inputPending = true
   }
