@@ -28,8 +28,9 @@ export function clearBacking(canvas: HTMLCanvasElement | OffscreenCanvas): void 
 }
 
 interface FirstFrame {
+  readonly defer: boolean
   validate(): boolean
-  reveal(): void
+  tryReveal(): boolean
 }
 
 class Preparation {
@@ -110,7 +111,8 @@ export class TerminalSurface {
   ): SurfacePreparation | Promise<SurfacePreparation> {
     if (!this.renderer()?.[prepareBacking]) return SurfacePreparation.cancelled
     const demand = (this.pending ??= new Preparation(eligible, firstFrame))
-    if (this.attempting) this.wake()
+    // Overlapping callers join the same deferred turn, even before its first draw.
+    if (this.attempting || demand.firstFrame?.defer) this.wake()
     else this.attempt()
     return demand.outcome ?? demand.result.promise
   }
@@ -150,7 +152,10 @@ export class TerminalSurface {
       if (!ready || this.drawing !== demand) return
       if (demand.firstFrame && !demand.firstFrame.validate()) return
       if (this.drawing !== demand) return
-      demand.firstFrame?.reveal()
+      if (demand.firstFrame && !demand.firstFrame.tryReveal()) {
+        this.wake()
+        return
+      }
       this.drawing = undefined
       demand.finish(SurfacePreparation.ready)
     } catch (cause) {

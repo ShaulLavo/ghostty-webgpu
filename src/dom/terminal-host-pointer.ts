@@ -10,6 +10,7 @@ import { createDomLinkController, type DomLinkController } from './links.js'
 import {
   type CommittedPointerLayout,
   type TerminalPointerController,
+  type TerminalPointerSession,
   TerminalPointerOwner,
   createTerminalPointerController,
   projectPointerPosition,
@@ -33,6 +34,7 @@ function physicalPadding(value: number, pixelRatio: number): number {
 
 interface PointerSource {
   readonly hooks?: GhosttyWebGpuTerminalPointerHooks
+  readonly pointer: TerminalPointerSession
   scrollbar(): TerminalScrollbarController | undefined
   releaseText(): void
   readonly execution:
@@ -49,7 +51,6 @@ type PointerIntent =
   | 'kind'
   | 'linkProjection'
   | 'links'
-  | 'pointer'
   | 'selectionGesture'
   | 'selectionIdentity'
   | 'submittedFrame'
@@ -270,7 +271,7 @@ export class TerminalHostPointer {
         },
         root: elements.root,
         selection,
-        session: this.source.execution.pointer,
+        session: this.source.pointer,
         signal: elements.signal,
       })
     } catch (cause) {

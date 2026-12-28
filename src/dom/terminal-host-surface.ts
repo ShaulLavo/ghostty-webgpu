@@ -1,10 +1,15 @@
+import { EventEmitter } from '../term/events.js'
+import type { GhosttyWebGpuTerminalResizeEvent, TerminalFitProposal } from './types.js'
 import { hasTerminalContent } from '../term/fit-math.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
 import type { TerminalElements, TerminalElementPaddingInput } from './elements.js'
+import { liveDocument } from './move.js'
 import { observeFontResources } from './font-resources.js'
 import {
   createTerminalFitController,
+  gridEquals,
+  measurePresentation,
   type TerminalFitResult,
   terminalPixelRatio,
   type TerminalFitController,
@@ -16,6 +21,7 @@ import type { SurfacePreparation } from '../render/shared/surface.js'
 
 interface SurfaceHost {
   readonly autoFit: boolean
+  readonly propose?: TerminalFitProposal
   readonly renderWhenOffscreen: boolean
   readonly environment?: Partial<TerminalFitEnvironment>
   readonly scrollbarWidth: number
@@ -36,6 +42,8 @@ interface SurfaceHost {
 export class TerminalHostSurface {
   foreground = true
   fit?: TerminalFitController
+  private proposals?: EventEmitter<GhosttyWebGpuTerminalResizeEvent>
+  private offered?: GhosttyWebGpuTerminalResizeEvent
   private covered?: TerminalElements
   private installReceived?: () => void
   private intersecting = true
@@ -48,6 +56,57 @@ export class TerminalHostSurface {
     private readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
     private readonly host: SurfaceHost,
   ) {}
+
+  get controlled(): boolean {
+    return this.host.propose !== undefined
+  }
+
+  measureInitialFit(elements: TerminalElements) {
+    const { host, execution } = this
+    if (!host.autoFit || host.propose || execution.kind !== 'sync') return undefined
+    return measurePresentation(
+      elements,
+      execution.appearance.font,
+      host.environment,
+      host.padding,
+      () => host.scrollbarWidth,
+    )
+  }
+
+  commitGrid(result: TerminalFitResult, insetsChanged: boolean): void {
+    const { execution, host } = this
+    if (execution.kind !== 'sync') return
+    const previous = execution.grid
+    if (host.propose) {
+      execution.renderer.refreshRows?.(0, previous.rows - 1)
+      return
+    }
+    host.flush()
+    execution.commands.resize(result.grid)
+    // Insets and cell metrics can change without a native row or column resize.
+    if (
+      insetsChanged ||
+      (previous.rows === result.grid.rows &&
+        previous.columns === result.grid.columns &&
+        !gridEquals(previous, result.grid))
+    )
+      execution.renderer.refreshRows?.(0, result.grid.rows - 1)
+  }
+
+  fitNow(): boolean {
+    if (!this.fit?.fitNow()) return false
+    if (this.controlled) this.publishFit()
+    return true
+  }
+
+  private publishFit(destination?: TerminalElements): boolean {
+    const grid = this.fit?.measuredGrid
+    if (!this.proposals || !grid || this.covered !== destination) return false
+    if (this.offered?.cols === grid.columns && this.offered.rows === grid.rows) return false
+    this.offered = Object.freeze({ cols: grid.columns, rows: grid.rows })
+    this.proposals.emit(this.offered)
+    return true
+  }
 
   get visible(): boolean {
     return this.foreground && this.intersecting
@@ -117,11 +176,14 @@ export class TerminalHostSurface {
     return !elements.signal.aborted && this.host.elements() === elements
   }
 
-  private reveal(elements: TerminalElements): void {
+  private tryReveal(elements: TerminalElements): boolean {
+    // After validation the draw still owns the backing. Acceptance may require another draw.
+    if (this.controlled && this.publishFit(elements)) return false
     this.covered = undefined
     this.installReceived = undefined
     elements.root.style.removeProperty('visibility')
     elements.root.inert = false
+    return true
   }
 
   installFit(
@@ -156,16 +218,28 @@ export class TerminalHostSurface {
       font: execution.appearance.font,
       getScrollbarWidth: () => host.scrollbarWidth,
       initialResult,
-      deferFirstFit: this.covered === elements,
+      deferFirstFit: this.controlled || this.covered === elements,
       onFit: host.applyFit,
-      onMeasure: () => execution.surface.wake(),
+      onMeasure: () => {
+        execution.surface.wake()
+        if (host.propose) this.publishFit()
+      },
       padding: host.padding ?? initialPadding,
       paddingElement: elements.canvas,
       signal: elements.signal,
     })
     this.fit = fit
+    if (host.propose) {
+      this.proposals = new EventEmitter((cause) => host.report(cause, 'autoFit'))
+      this.proposals.subscribe(host.propose)
+    }
     return () => {
-      if (this.fit === fit) this.fit = undefined
+      if (this.fit === fit) {
+        this.fit = undefined
+        this.proposals?.dispose()
+        this.proposals = undefined
+        this.offered = undefined
+      }
       fit.dispose()
     }
   }
@@ -224,8 +298,9 @@ export class TerminalHostSurface {
       const covered = this.covered
       const firstFrame = covered
         ? {
+            defer: this.controlled,
             validate: () => this.validate(execution, covered),
-            reveal: () => this.reveal(covered),
+            tryReveal: () => this.tryReveal(covered),
           }
         : undefined
       return execution.surface.prepare(this.layoutCheck(), firstFrame)
@@ -257,14 +332,16 @@ export class TerminalHostSurface {
     // Installation belongs to the active preparation. Nested requests join its
     // demand even from the incoming controller's subscription callbacks.
     if (this.covered) {
+      const { root } = this.covered
+      if (this.controlled && (!root.isConnected || !liveDocument(root.ownerDocument)))
+        throw new Error('Terminal destination was removed')
       if (!this.installReceived) return false
       if (!this.fit) this.installReceived()
     }
     this.host.flush()
     const elements = this.host.elements()
     if (!this.foreground || !elements) return false
-    const fit = this.fit
-    if (fit) return fit.fitNow()
+    if (this.fit) return this.fitNow()
     const { root, canvas } = elements
     if (
       !hasTerminalContent(
