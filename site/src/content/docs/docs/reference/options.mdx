@@ -28,7 +28,15 @@ Options controlling visual styling, grid geometry, padding, and scrollbars. Avai
 - **`backgroundOpacity`:** number in `[0, 1]`, default `1`.
 - **`colorScheme`:** `'dark' | 'light'`.
 - **`scrollbackLimit` / `scrollbackByteLimit`:** row and page-memory retention budgets (see [Scrollback & history](https://ghostty.shaulavo.dev/docs/guides/scrollback/)).
-- **`grid`:** `{ columns, rows, cellWidth, cellHeight, pixelRatio }` (auto-fitted synchronously during `open()` when the host container has nonzero size).
+- **`grid`:** `{ columns, rows, cellWidth, cellHeight, pixelRatio }` (fitted to a measurable host during `open()` by default).
+
+## Main-thread fitting
+
+By default, `autoFit` resizes the terminal to its container. Set it to `false` for a fixed grid.
+With a built-in renderer, pass a callback to receive proposed `{ cols, rows }` without resizing the
+emulator. Apply an accepted size with `setAppearance({ grid: { columns: cols, rows } })`.
+The callback follows the terminal across documents and receives the final destination size during
+`prepareSurface()`. Synchronous acceptance takes effect before the first reveal. Use `onResize` to observe applied sizes.
 
 ## Main-thread snapshots
 

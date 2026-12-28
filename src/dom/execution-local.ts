@@ -28,6 +28,7 @@ import {
   type NativeLinkDiscoveryRequest,
 } from '../term/link-snapshot.js'
 import { promptCursorHidden } from '../term/prompt-cursor.js'
+import { nativeGrid } from '../term/session-appearance.js'
 import { TerminalSession, type TerminalSessionKeyOptions } from '../term/session.js'
 import {
   NativeSelectionHistory,
@@ -97,6 +98,26 @@ interface FixedCellUpdate {
   keepWidth?: boolean
   keepRatio?: boolean
   report?: (cause: unknown) => void
+}
+
+// Only reports cross into native pixels. Selection, links and gestures use the displayed layout.
+function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalMouseInput {
+  const { event, state } = input
+  const local = state.geometry
+  const { cellWidth, cellHeight } = nativeGrid(grid)
+  const x = Math.floor(((event.x - local.paddingLeft) * cellWidth) / local.cellWidth)
+  const y = Math.floor(((event.y - local.paddingTop) * cellHeight) / local.cellHeight)
+  const geometry = {
+    ...local,
+    cellWidth,
+    cellHeight,
+    screenWidth: local.paddingLeft + grid.columns * cellWidth + local.paddingRight,
+    screenHeight: local.paddingTop + grid.rows * cellHeight + local.paddingBottom,
+  }
+  return {
+    event: { ...event, x: x + local.paddingLeft, y: y + local.paddingTop },
+    state: { ...state, geometry },
+  }
 }
 
 function keepExplicitCells(update: FixedCellUpdate, grid: Partial<TerminalGrid>): void {
@@ -327,6 +348,12 @@ export class LocalTerminalExecution {
     resetMouseTracking: () => this.session.resetMouseTracking(),
     scrollWheel: (delta: number, horizontal: boolean) =>
       this.session.scrollWheel(delta, horizontal),
+  }
+  controlledPointer() {
+    return {
+      ...this.pointer,
+      mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
+    }
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),

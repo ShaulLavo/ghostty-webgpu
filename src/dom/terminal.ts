@@ -12,6 +12,7 @@ import { TerminalHost } from './terminal-host.js'
 import type {
   GhosttyWebGpuTerminalFromSessionOptions,
   GhosttyWebGpuTerminalOptions,
+  TerminalHostOptions,
 } from './types.js'
 
 const createFromSessionInternal = Symbol('createFromSessionInternal')
@@ -24,7 +25,7 @@ export class Terminal<Mode extends 'sync' | 'async' = 'sync'> extends TerminalHo
 
   private constructor(
     execution: LocalTerminalExecution | WorkerTerminalExecution,
-    options: GhosttyWebGpuTerminalFromSessionOptions,
+    options: TerminalHostOptions,
   ) {
     super(execution, options, createStartupTerminalRenderer)
   }
@@ -55,6 +56,8 @@ export class Terminal<Mode extends 'sync' | 'async' = 'sync'> extends TerminalHo
   }
 
   static async create(options: GhosttyWebGpuTerminalOptions = {}): Promise<Terminal> {
+    if (typeof options.autoFit === 'function' && options.rendererFactory)
+      throw new TypeError('Fit proposals require built-in rendering')
     const pending = LocalTerminalExecution.create({
       appearance: options.appearance,
       links: options.links,

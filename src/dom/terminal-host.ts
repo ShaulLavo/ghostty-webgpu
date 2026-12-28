@@ -79,7 +79,7 @@ import {
 import {
   fitTerminalFont,
   gridEquals,
-  measurePresentation,
+  fittedFontEquals,
   fittedFontSettingsEqual,
   terminalPixelRatio,
   type TerminalFitEnvironment,
@@ -96,6 +96,7 @@ import type {
   GhosttyWebGpuTerminalDiagnostics,
   GhosttyWebGpuTerminalLifecycle,
   GhosttyWebGpuTerminalFromSessionOptions,
+  TerminalHostOptions,
   GhosttyWebGpuTerminalListener,
   GhosttyWebGpuTerminalOptions,
   GhosttyWebGpuTerminalScrollbarOptions,
@@ -197,7 +198,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   protected constructor(
     protected readonly execution: LocalTerminalExecution | WorkerTerminalExecution,
-    options: GhosttyWebGpuTerminalFromSessionOptions,
+    options: TerminalHostOptions,
     defaultRendererFactory?: GhosttyWebGpuRendererFactory,
   ) {
     this.movable =
@@ -219,6 +220,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       },
     )
     this.autoFit = options.autoFit !== false
+    const propose = typeof options.autoFit === 'function' ? options.autoFit : undefined
     this.compositorAsset = options.compositorAsset
     this.fitEnvironment = options.fitEnvironment
     this.input = new TerminalHostInput(
@@ -251,6 +253,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer = new TerminalHostPointer(
       {
         execution,
+        pointer:
+          propose && execution.kind === 'sync' ? execution.controlledPointer() : execution.pointer,
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
@@ -280,6 +284,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const initialGrid = this.autoFit ? undefined : { ...options.appearance?.grid }
     this.surface = new TerminalHostSurface(execution, {
       autoFit: this.autoFit,
+      propose,
       renderWhenOffscreen: options.renderWhenOffscreen === true,
       environment: this.fitEnvironment,
       scrollbarWidth: this.scrollbarWidthValue,
@@ -478,6 +483,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       opening.abort()
       this.events.emit('open', elements.root)
       this.events.flushPending()
+      if (this.surface.controlled) this.surface.fitNow()
     } catch (cause) {
       if (renderer)
         invokeCleanup(
@@ -1125,15 +1131,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private prepareInitialFit(elements: TerminalElements): TerminalFitMeasurementResult | undefined {
-    if (this.execution.kind !== 'sync' || !this.autoFit) return undefined
-    const measured = measurePresentation(
-      elements,
-      this.execution.appearance.font,
-      this.fitEnvironment,
-      this.padding,
-      () => this.scrollbarWidthValue,
-    )
-    if (!measured) return undefined
+    const measured = this.surface.measureInitialFit(elements)
+    if (!measured || this.execution.kind !== 'sync') return undefined
     const { result } = measured
     elements.setPadding(result.padding)
     elements.canvas.style.width = `${result.grid.columns * result.font.cssCellWidth}px`
@@ -1421,25 +1420,23 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
-    const previous = this.execution.grid
     const paddingChanged = this.elementsValue?.setPadding(result.padding) === true
     const scrollbarWidthChanged = this.scrollbar?.setWidth(result.scrollbarWidth) === true
+    const insetsChanged = paddingChanged || scrollbarWidthChanged
+    if (
+      this.surface.controlled &&
+      !insetsChanged &&
+      this.layoutCommitted &&
+      this.fittedFont &&
+      fittedFontEquals(this.fittedFont, result.font)
+    )
+      return
     this.execution.commitLayout(result.font, result.padding)
     this.renderer?.setFont(result.font)
     this.fittedFont = result.font
     this.layoutCommitted = true
-    if (paddingChanged || scrollbarWidthChanged) this.pointer.invalidateLinks()
-    this.writeQueue.flush()
-    this.execution.commands.resize(result.grid)
-    // Padding can change without native cells changing; submit its new layout with owned rows.
-    if (
-      paddingChanged ||
-      scrollbarWidthChanged ||
-      (previous.rows === result.grid.rows &&
-        previous.columns === result.grid.columns &&
-        !gridEquals(previous, result.grid))
-    )
-      this.renderer?.refreshRows?.(0, result.grid.rows - 1)
+    if (insetsChanged) this.pointer.invalidateLinks()
+    this.surface.commitGrid(result, insetsChanged)
     if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()

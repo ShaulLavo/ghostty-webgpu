@@ -185,11 +185,14 @@ export type GhosttyWebGpuRendererFactory = (
 ) => Promise<GhosttyWebGpuRenderer>
 
 export interface GhosttyWebGpuTerminalOptions
-  extends TerminalHostOptions, Pick<TerminalSessionOptions, 'serializable' | 'state'> {}
+  extends TerminalOptionsBase, Pick<TerminalSessionOptions, 'serializable' | 'state'> {}
 
-interface TerminalHostOptions {
-  /** Fit the container on open and resize. Set false to keep the configured or restored columns and rows. */
-  readonly autoFit?: boolean
+export type TerminalFitProposal = (size: GhosttyWebGpuTerminalResizeEvent) => void
+
+interface TerminalOptionsBase {
+  /** Fit automatically by default, keep the grid with false, or propose sizes to a callback
+   * without resizing. Accept a proposal with setAppearance({ grid: { columns, rows } }). */
+  readonly autoFit?: boolean | TerminalFitProposal
   /** Reorder cells with Unicode 13.0 BiDi tables. Defaults to false. */
   readonly bidi?: boolean
   readonly accessibility?: false | GhosttyWebGpuTerminalAccessibilityOptions
@@ -239,10 +242,14 @@ export interface GhosttyWebGpuTerminalPointerHooks {
   customWheelEvent?(event: WheelEvent): boolean | void
 }
 
-export interface GhosttyWebGpuTerminalFromSessionOptions extends TerminalHostOptions {
+export interface TerminalHostOptions extends TerminalOptionsBase {
   readonly elements?: TerminalElements
   readonly inputHooks?: GhosttyWebGpuTerminalInputHooks
   readonly pointerHooks?: GhosttyWebGpuTerminalPointerHooks
+}
+
+export interface GhosttyWebGpuTerminalFromSessionOptions extends TerminalHostOptions {
+  readonly autoFit?: boolean
 }
 
 export interface GhosttyWebGpuTerminalAppearanceApi {

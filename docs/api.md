@@ -187,13 +187,37 @@ runs immediately when no older output is queued.
 An abort signal cancels its write only while that write is still queued. Active and completed writes
 are unaffected. Terminal disposal rejects queued and unacknowledged writes and releases their byte
 charges. Ordinary `write`, `writeln`, `writeAndReadGeometry`, reset, appearance changes and fitted
-resizes flush older batched writes first, preserving stream order. Worker batched writes transfer
-the queue's owned buffers to the worker; caller-owned buffers remain attached and unchanged.
+resizes that change the native grid flush older batched writes first, preserving stream order.
+Worker batched writes transfer the queue's owned buffers to the worker. Caller-owned buffers
+remain attached and unchanged.
+
+## Proposing a grid
+
+Pass a callback as `autoFit` on a main-thread terminal with a built-in renderer when another
+party decides the grid. The callback receives `{ cols, rows }`. It can ignore the offer, accept
+it immediately or wait for an ordered resize. Apply the accepted size with
+`terminal.setAppearance({ grid: { columns: cols, rows } })` before writing the output that uses it.
+
+The first measurable size arrives while the terminal is open, before `open()` resolves when
+space is available. Each distinct change in capacity produces another offer. The renderer uses
+the local font, padding, scrollbar and pixel ratio while preserving native rows, columns and cell
+dimensions. Mouse reports use the native pixel dimensions reported to the application.
+Selection and link hit testing use the displayed cells. Read `submittedFrame.grid` for displayed measurements. `geometry()` describes the
+emulator. Measuring alone never drains queued writes, ends synchronized output or answers a query.
+`onResize` still reports applied grid changes. A callback failure goes to the error event.
+
+Automatic fitting remains the default. With `autoFit: false` the terminal keeps its configured
+columns and rows and updates native cell measurements for local fonts.
 
 ## Moving a live terminal
 
-Use `await terminal.moveTo(parent, { signal })` on a local terminal with automatic fit and the
-built-in renderer. The destination must be an empty, connected element with usable space in
+Use `await terminal.moveTo(parent, { signal })` with automatic fitting or a fit callback and the
+built-in main-thread renderer. With a fit callback, the first preparation rechecks the destination
+after the current turn. It offers the measured size while the host is still covered. If you accept
+synchronously, preparation draws the accepted grid before reporting 'ready', even when clipped.
+Staging and failed moves produce no destination offer.
+
+The destination must be an empty, connected element with usable space in
 a visible, same-origin document. Keep it covered and inert during the move. Do not hide it with
 `display: none`. Call `await terminal.prepareSurface()` at its final size and uncover it after
 the result is `'ready'`. Focus it explicitly if appropriate.

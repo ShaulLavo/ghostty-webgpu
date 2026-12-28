@@ -355,6 +355,10 @@ export class TerminalFitController {
     this.disposePixelRatioSubscription = undefined
   }
 
+  get measuredGrid(): TerminalFitGrid | undefined {
+    return this.lastResult?.grid
+  }
+
   get hasPendingFrame(): boolean {
     return this.frameHandle !== undefined
   }
