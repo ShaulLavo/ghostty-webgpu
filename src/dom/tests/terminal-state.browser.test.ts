@@ -6,6 +6,7 @@ import {
   Terminal,
   TerminalSession,
   type GhosttyWebGpuTerminalOptions,
+  type TerminalGrid,
 } from '../../../dist/index.js'
 import type {
   Terminal as WorkerTerminal,
@@ -231,16 +232,16 @@ it('acknowledges and captures hidden output without an animation frame', async (
   await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('before hidden')
 })
 
-async function restoreHeld() {
+async function restoreView(held = true, initial?: Partial<TerminalGrid>) {
   const source = await leader()
-  source.write('\x1b[?2026hheld')
+  source.write(held ? '\x1b[?2026hheld' : 'held')
   const state = source.serializeState()
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     return await mount(
       await create({
         state,
-        appearance: { font: { size: 21 } },
+        appearance: { font: { size: 21 }, grid: initial },
         fitEnvironment: { getPixelRatio: () => 2 },
       }),
     )
@@ -262,7 +263,7 @@ it.each([
 ])(
   'fills only omitted metrics after a grid resize releases a restored hold %j',
   async (requested) => {
-    const view = await restoreHeld()
+    const view = await restoreView()
     const replies: string[] = []
     view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
     view.write('\x1b[?2026$p')
@@ -275,7 +276,7 @@ it.each([
 )
 
 it('respects explicitly repeated saved dimensions alongside a new column count', async () => {
-  const view = await restoreHeld()
+  const view = await restoreView()
   const { cellWidth, cellHeight } = view.appearance.grid
   view.setAppearance({ grid: { columns: 30, cellHeight, cellWidth } })
   await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
@@ -283,7 +284,7 @@ it('respects explicitly repeated saved dimensions alongside a new column count',
 })
 
 it('honors a no-op cell request until release and measures the next font normally', async () => {
-  const view = await restoreHeld()
+  const view = await restoreView()
   const { cellWidth, pixelRatio } = view.appearance.grid
   view.setAppearance({ grid: { cellWidth, pixelRatio } })
   expect(view.submittedFrame).toBeUndefined()
@@ -299,9 +300,84 @@ it('honors a no-op cell request until release and measures the next font normall
 })
 
 it('keeps both explicit changes made before the deferred measurement runs', async () => {
-  const view = await restoreHeld()
+  const view = await restoreView()
   view.setAppearance({ grid: { cellWidth: 17 } })
   view.setAppearance({ grid: { cellHeight: 41 } })
   await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
   expect(view.appearance.grid).toMatchObject({ cellWidth: 17, cellHeight: 41, pixelRatio: 2 })
+})
+
+const combinedUpdates = [true, false].flatMap((held) =>
+  [true, false].flatMap((same) => [true, false].map((resize) => ({ held, same, resize }))),
+)
+
+it.each(combinedUpdates)(
+  'honors a combined font and grid update %j',
+  async ({ held, same, resize }) => {
+    const view = await restoreView(held)
+    const cellWidth = same ? view.appearance.grid.cellWidth : 17
+    const columns = resize ? 30 : grid.columns
+    const requested = resize ? { columns, cellWidth } : { cellWidth }
+    view.setAppearance({ font: { size: 26 }, grid: requested })
+    expect(view.geometry()).toMatchObject({ columns, cellWidth })
+    if (!held)
+      expect(view.appearance.grid).toMatchObject({ ...measuredCells(view), columns, cellWidth })
+    const replies: string[] = []
+    view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+    view.write('\x1b[?2026$p')
+    expect(replies).toEqual([held && same && !resize ? '\x1b[?2026;1$y' : '\x1b[?2026;2$y'])
+    view.write(' done\x1b[?2026l')
+    await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held done')
+    expect(view.appearance.grid).toMatchObject({ ...measuredCells(view), columns, cellWidth })
+  },
+)
+
+it.each([true, false])('keeps explicit initial metrics on a fixed grid, held %s', async (held) => {
+  const view = await restoreView(held, { cellHeight: 41, pixelRatio: 1 })
+  view.write(' done\x1b[?2026l')
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held done')
+  expect(view.appearance.grid).toMatchObject({
+    cellHeight: 41,
+    cellWidth: Math.round(measuredCells(view).cellWidth),
+    pixelRatio: 1,
+  })
+  view.setFont({ size: 26 })
+  expect(view.appearance.grid).toMatchObject(measuredCells(view))
+})
+
+it.each([true, false])(
+  'keeps the latest reentrant settings when a resize commits, held %s',
+  async (held) => {
+    const view = await restoreView(held)
+    const sub = view.onResize(() => {
+      sub.dispose()
+      view.setAppearance({ font: { size: 31 }, grid: { cellWidth: 19 } })
+    })
+    view.setAppearance({ font: { size: 26 }, grid: { columns: 30, cellHeight: 41, cellWidth: 17 } })
+    expect(view.geometry()).toMatchObject({ columns: 30, cellWidth: 19, cellHeight: 41 })
+    await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+    expect(view.appearance.font.size).toBe(31)
+    expect(view.appearance.grid).toMatchObject({
+      columns: 30,
+      cellHeight: 41,
+      cellWidth: 19,
+      pixelRatio: 2,
+    })
+  },
+)
+
+it('keeps a pending measurement through rejected updates and a second hold', async () => {
+  const view = await restoreView()
+  const cellWidth = view.appearance.grid.cellWidth
+  view.setAppearance({ grid: { cellWidth } })
+  expect(() => view.setAppearance({ font: { size: 26 }, grid: { cellHeight: 0 } })).toThrow(
+    RangeError,
+  )
+  expect(view.appearance.font.size).toBe(21)
+  view.write('\x1b[?2026l\x1b[?2026h')
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+  view.setFont({ size: 31 })
+  view.write(' done\x1b[?2026l')
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held done')
+  expect(view.appearance.grid).toMatchObject({ ...measuredCells(view), cellWidth })
 })

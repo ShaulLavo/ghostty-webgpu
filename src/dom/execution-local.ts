@@ -37,10 +37,12 @@ import {
 import type {
   TerminalAppearanceOptions,
   TerminalFittedFont,
+  TerminalGrid,
   TerminalInputData,
   TerminalKeyInput,
   TerminalLinkRequest,
   TerminalMouseInput,
+  TerminalMutationResult,
   TerminalSessionOptions,
 } from '../term/types.js'
 import type { TerminalElementPadding } from './elements.js'
@@ -90,10 +92,17 @@ type SessionCommands = Pick<
   | 'resize'
 >
 
-interface FixedCellSize {
-  cellHeight?: number
-  cellWidth?: number
-  pixelRatio?: number
+interface FixedCellUpdate {
+  keepHeight?: boolean
+  keepWidth?: boolean
+  keepRatio?: boolean
+  report?: (cause: unknown) => void
+}
+
+function keepExplicitCells(update: FixedCellUpdate, grid: Partial<TerminalGrid>): void {
+  if (grid.cellHeight !== undefined) update.keepHeight = true
+  if (grid.cellWidth !== undefined) update.keepWidth = true
+  if (grid.pixelRatio !== undefined) update.keepRatio = true
 }
 
 type SelectionGesture = Pick<
@@ -154,7 +163,7 @@ export class LocalTerminalExecution {
   readonly kind = 'sync' as const
   private disposed = false
   private layout?: SubmittedLayout
-  private pendingFixedCells?: FixedCellSize
+  private pendingFixedCells?: FixedCellUpdate
   private lastFrame?: SubmittedTextFrame
   private lastFullFrame?: RendererFrameSnapshot
   readonly surface = new TerminalSurface(() => this.rendererValue)
@@ -433,54 +442,54 @@ export class LocalTerminalExecution {
   }
 
   setAppearance(options: TerminalAppearanceOptions) {
-    const pending = this.pendingFixedCells
-    if (!pending || !options.grid) return this.session.setAppearance(options)
+    if (!options.grid) return this.session.setAppearance(options)
     const { cellHeight, cellWidth, pixelRatio } = options.grid
-    const result = this.session.setAppearance(options)
-    // A successful request owns each named metric, even when its value didn't change.
-    if (cellHeight !== undefined) pending.cellHeight = undefined
-    if (cellWidth !== undefined) pending.cellWidth = undefined
-    if (pixelRatio !== undefined) pending.pixelRatio = undefined
-    return result
+    // Font and resize listeners can remeasure or set appearance again before this call returns.
+    const parent = this.pendingFixedCells
+    const update = (this.pendingFixedCells ??= {})
+    let result: TerminalMutationResult
+    try {
+      result = this.session.setAppearance(options)
+    } finally {
+      if (!parent) this.pendingFixedCells = undefined
+    }
+    keepExplicitCells(update, { cellHeight, cellWidth, pixelRatio })
+    if (parent) return result
+    return this.applyFixedCellSize(update) ?? result
   }
 
-  syncFixedCellSize(report: (cause: unknown) => void): void {
+  syncFixedCellSize(report: (cause: unknown) => void, initial?: Partial<TerminalGrid>): void {
+    const update: FixedCellUpdate = this.pendingFixedCells ?? {}
+    update.report = report
+    if (initial) keepExplicitCells(update, initial)
+    if (!this.pendingFixedCells) this.applyFixedCellSize(update)
+  }
+
+  private applyFixedCellSize(update: FixedCellUpdate) {
     const font = this.layout?.font
-    if (!font) return
-    this.applyFixedCellSize(
-      {
-        cellHeight: font.cssCellHeight,
-        cellWidth: font.cssCellWidth,
-        pixelRatio: font.pixelRatio,
-      },
-      report,
-    )
-  }
-
-  private applyFixedCellSize(size: FixedCellSize, report: (cause: unknown) => void): void {
+    if (!font || !update.report) return
     const state = this.session.renderState
     // Even a cell-only native resize releases synchronized output.
     if (!state.renderHeld || !state.subscribeRenderRequest) {
-      this.pendingFixedCells = undefined
-      if (
-        size.cellHeight === undefined &&
-        size.cellWidth === undefined &&
-        size.pixelRatio === undefined
-      )
-        return
-      this.session.resize(size)
-      return
+      if (update.keepHeight && update.keepWidth && update.keepRatio) return
+      return this.session.resize({
+        cellHeight: update.keepHeight ? undefined : font.cssCellHeight,
+        cellWidth: update.keepWidth ? undefined : font.cssCellWidth,
+        pixelRatio: update.keepRatio ? undefined : font.pixelRatio,
+      })
     }
 
-    this.pendingFixedCells = size
+    this.pendingFixedCells = update
     const retry = () => {
-      if (this.pendingFixedCells === size) this.applyFixedCellSize(size, report)
+      if (this.pendingFixedCells !== update) return
+      this.pendingFixedCells = undefined
+      this.applyFixedCellSize(update)
     }
     const unsubscribe = state.subscribeRenderRequest(() => {
       if (state.renderHeld) return
       unsubscribe()
       // Render requests can run inside the native parser.
-      void Promise.resolve().then(retry).catch(report)
+      void Promise.resolve().then(retry).catch(update.report)
     })
   }
 

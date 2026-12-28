@@ -104,10 +104,13 @@ replaces. The worker entry does not support snapshots.
 By default `open()` fits the grid to the container. Set `autoFit: false` to keep the saved columns
 and rows even when the host changes size. Fonts, pixel ratio and cell measurements remain local.
 During [synchronized output](#synchronized-output), a fixed grid waits until release to update
-the native cell measurements. An explicit grid resize still ends the hold. If you call
-`setAppearance()` before the deferred update runs, each `grid` field you supply (`cellWidth`,
-`cellHeight` or `pixelRatio`) takes precedence, even if it matches the saved value. The view
-fills in the remaining fields from the local font and display.
+the native cell measurements. An explicit grid resize still ends the hold.
+
+On a fixed grid, `Terminal.create()` and `setAppearance()` honor each explicit `cellWidth`,
+`cellHeight` or `pixelRatio` even when you change the font in the same call or repeat a saved
+value. While a measurement is pending, the latest successful request for each field wins.
+The view measures the rest using the latest font and local display. Once that update finishes,
+a later font change measures the cells afresh.
 
 A snapshot taken during synchronized output carries the hold and live parser state. It omits the
 previously displayed frame. Register `onText` before opening the new view and keep delivering

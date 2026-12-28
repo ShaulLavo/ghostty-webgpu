@@ -277,6 +277,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.scrollbarWidthValue =
       options.scrollbar === false ? 0 : scrollbarWidth(options.scrollbar?.width)
 
+    const initialGrid = this.autoFit ? undefined : { ...options.appearance?.grid }
     this.surface = new TerminalHostSurface(execution, {
       autoFit: this.autoFit,
       renderWhenOffscreen: options.renderWhenOffscreen === true,
@@ -287,7 +288,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       applyFit: (result) => this.applyFit(result),
       commitFixed: () => {
         if (!this.fittedFont) throw new Error('Fixed terminal layout requires a measured font')
-        this.commitFixedFont(this.fittedFont)
+        this.commitFixedFont(this.fittedFont, initialGrid)
       },
       clearAtlas: () => this.renderer?.clearTextureAtlas?.(),
       fixedRatio: () => this.fittedFont?.pixelRatio,
@@ -1444,7 +1445,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.updateScrollbar()
   }
 
-  private commitFixedFont(font: TerminalFittedFont): void {
+  private commitFixedFont(font: TerminalFittedFont, initial?: Partial<TerminalGrid>): void {
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
@@ -1453,7 +1454,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = font
     this.layoutCommitted = true
     this.writeQueue.flush()
-    this.execution.syncFixedCellSize((cause) => this.reportError(cause, 'appearance.font'))
+    this.execution.syncFixedCellSize((cause) => this.reportError(cause, 'appearance.font'), initial)
     if (this.stateValue !== TerminalLifecycle.open) return
     this.replayLastFrame()
     this.updateScrollbar()
