@@ -1,5 +1,6 @@
 import { afterEach, expect, expectTypeOf, it, vi } from 'vitest'
 import {
+  fitTerminalFont,
   GhosttyError,
   SerializeStateDeferredError,
   Terminal,
@@ -230,31 +231,77 @@ it('acknowledges and captures hidden output without an animation frame', async (
   await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('before hidden')
 })
 
-it.each([{ columns: 30 }, { columns: 30, cellHeight: 41, cellWidth: 17 }])(
-  'keeps explicit grid settings after a resize releases a restored hold %j',
+async function restoreHeld() {
+  const source = await leader()
+  source.write('\x1b[?2026hheld')
+  const state = source.serializeState()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    return await mount(
+      await create({
+        state,
+        appearance: { font: { size: 21 } },
+        fitEnvironment: { getPixelRatio: () => 2 },
+      }),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+function measuredCells(view: Terminal) {
+  const font = fitTerminalFont(document, view.appearance.font, 2)
+  return { cellWidth: font.cssCellWidth, cellHeight: font.cssCellHeight, pixelRatio: 2 }
+}
+
+it.each([
+  { columns: 30 },
+  { columns: 30, cellWidth: 17 },
+  { columns: 30, cellHeight: 41 },
+  { columns: 30, cellHeight: 41, cellWidth: 17 },
+])(
+  'fills only omitted metrics after a grid resize releases a restored hold %j',
   async (requested) => {
-    const source = await leader()
-    source.write('\x1b[?2026hheld')
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    let view: Terminal
-    try {
-      view = await mount(
-        await create({
-          state: source.serializeState(),
-          appearance: { font: { size: 21 } },
-        }),
-      )
-      const replies: string[] = []
-      view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
-      view.write('\x1b[?2026$p')
-      view.setAppearance({ grid: requested })
-      view.write('\x1b[?2026$p')
-      expect(replies).toEqual(['\x1b[?2026;1$y', '\x1b[?2026;2$y'])
-    } finally {
-      vi.useRealTimers()
-    }
+    const view = await restoreHeld()
+    const replies: string[] = []
+    view.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+    view.write('\x1b[?2026$p')
+    view.setAppearance({ grid: requested })
+    view.write('\x1b[?2026$p')
+    expect(replies).toEqual(['\x1b[?2026;1$y', '\x1b[?2026;2$y'])
     await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
-    expect(view.geometry()).toMatchObject(requested)
-    expect(view.geometry().cellHeight).not.toBe(source.geometry().cellHeight)
+    expect(view.appearance.grid).toMatchObject({ ...measuredCells(view), ...requested })
   },
 )
+
+it('respects explicitly repeated saved dimensions alongside a new column count', async () => {
+  const view = await restoreHeld()
+  const { cellWidth, cellHeight } = view.appearance.grid
+  view.setAppearance({ grid: { columns: 30, cellHeight, cellWidth } })
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+  expect(view.appearance.grid).toMatchObject({ columns: 30, cellWidth, cellHeight, pixelRatio: 2 })
+})
+
+it('honors a no-op cell request until release and measures the next font normally', async () => {
+  const view = await restoreHeld()
+  const { cellWidth, pixelRatio } = view.appearance.grid
+  view.setAppearance({ grid: { cellWidth, pixelRatio } })
+  expect(view.submittedFrame).toBeUndefined()
+  view.write('\x1b[?2026l')
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+  expect(view.appearance.grid).toMatchObject({
+    cellWidth,
+    cellHeight: Math.round(measuredCells(view).cellHeight),
+    pixelRatio,
+  })
+  view.setFont({ size: 26 })
+  expect(view.appearance.grid).toMatchObject(measuredCells(view))
+})
+
+it('keeps both explicit changes made before the deferred measurement runs', async () => {
+  const view = await restoreHeld()
+  view.setAppearance({ grid: { cellWidth: 17 } })
+  view.setAppearance({ grid: { cellHeight: 41 } })
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('held')
+  expect(view.appearance.grid).toMatchObject({ cellWidth: 17, cellHeight: 41, pixelRatio: 2 })
+})

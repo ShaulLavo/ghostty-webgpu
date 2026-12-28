@@ -1062,7 +1062,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   setAppearance(options: TerminalAppearanceOptions): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     this.writeQueue.flush()
-    return this.result(this.commands.setAppearance(options))
+    return this.result(this.execution.setAppearance(options))
   }
 
   dispose(): TerminalResult<Mode, void> {
