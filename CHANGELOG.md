@@ -1,5 +1,12 @@
 # ghostty-webgpu
 
+## 0.3.50
+
+### Patch Changes
+
+- Pass a callback to autoFit to receive proposed columns and rows while the terminal keeps its native grid and cell measurements. The callback follows the terminal when it moves between documents.
+- Save an open main-thread terminal with `serializeState()` and restore it with `Terminal.create({ state, autoFit: false })`. The new terminal keeps the saved grid, both screens, scrollback and modes. Await batched writes before saving.
+
 ## 0.3.49
 
 ### Patch Changes
