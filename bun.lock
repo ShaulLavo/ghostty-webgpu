@@ -71,7 +71,7 @@
     },
     "packages/line-editor": {
       "name": "@ghostty-webgpu/line-editor",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "devDependencies": {
         "typescript": "7.0.2",
         "vitest": "5.0.2",
@@ -93,7 +93,7 @@
     },
     "packages/shaders": {
       "name": "@ghostty-webgpu/shaders",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "dependencies": {
         "@ghostty-webgpu/shader-abi": "workspace:*",
       },
