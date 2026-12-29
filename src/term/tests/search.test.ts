@@ -62,13 +62,16 @@ it('navigates both ways through history without replacing the selection', async 
 it('coalesces replacement and follows reflow and alternate-screen transitions', async () => {
   const session = await create()
   session.write(' '.repeat(79) + 'XY')
-  const results: string[] = []
-  session.on('search', (event) => results.push(event.query))
+  const events: TerminalSearchEvent[] = []
+  session.on('search', (event) => events.push(event))
   const first = await result(session, () => {
     session.search('old')
     session.search('xy')
   })
-  expect(results).toEqual(['xy'])
+  // A slice can yield a progress event before the replacement finishes.
+  expect(events.every((event) => event.query === 'xy')).toBe(true)
+  expect(events.filter((event) => event.phase !== SearchPhase.searching)).toEqual([first])
+  expect(first.phase).toBe(SearchPhase.complete)
   expect(first.spans.map((span) => span.row)).toEqual([0, 1])
   const resized = await result(session, () => session.resize({ ...session.grid, columns: 90 }))
   expect(resized.spans).toEqual([{ row: 0, start: 79, end: 81, current: true }])
