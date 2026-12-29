@@ -13,7 +13,7 @@ import {
   attachCanvasImage,
   observeDisplayedFrame,
 } from './displayed-frame.js'
-import { CanvasImageRelay } from '../../dom/frames/canvas-image.js'
+import { CanvasImageRelay } from '../../dom/canvas-image.js'
 
 const state: RenderStateSource = {
   acknowledge: () => 0,

@@ -13,7 +13,7 @@ import { WebGpuTextPass } from '../../../dist/render/webgpu/text-pass.js'
 import { FrameCoordinator } from '../../../dist/render/shared/frame-coordinator.js'
 import { TestClock } from '../../render/webgl/tests/fixture.js'
 import { subscribeCanvasImage } from '../../../packages/shaders/src/canvas-image.js'
-import { CanvasImageRelay } from '../frames/canvas-image.js'
+import { CanvasImageRelay } from '../canvas-image.js'
 
 const cleanups: (() => unknown)[] = []
 let runtime: GhosttyRuntime

@@ -20,7 +20,7 @@ import type {
 } from '../core/types.js'
 import type { RendererFrameSnapshot, RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
-import { bindCanvasImage, bindStartupBackend, CanvasImageRelay } from './frames/canvas-image.js'
+import { bindCanvasImage, bindStartupBackend, CanvasImageRelay } from './canvas-image.js'
 import {
   attachCanvasImage,
   observeDisplayedFrame,
@@ -34,7 +34,7 @@ import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
-import { TerminalHostSurface } from './terminal-host-surface.js'
+import { TerminalHostSurface } from './frames/host-surface.js'
 import {
   browserOutputTimingClock,
   outputTimingLimits,
