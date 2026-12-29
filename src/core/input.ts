@@ -45,20 +45,6 @@ export interface NormalizedMouseEvent {
 
 type NativeEncoder = (buffer: number, capacity: number, outLength: number) => number
 
-function createHandle(
-  runtime: GhosttyRuntime,
-  operation: string,
-  create: (out: number) => number,
-): number {
-  const out = runtime.memory.allocateOpaque()
-  try {
-    assertGhosttyResult(operation, create(out))
-    return runtime.memory.takeOpaque(out, operation)
-  } finally {
-    runtime.memory.freeOpaque(out)
-  }
-}
-
 function readEncodedBytes(
   runtime: GhosttyRuntime,
   operation: string,
@@ -154,11 +140,11 @@ export class GhosttyKeyEncoder {
     const runtime = terminal.runtime
     this.runtime = runtime
     this.terminal = terminal
-    this.eventHandle = createHandle(runtime, 'ghostty_key_event_new', (out) =>
+    this.eventHandle = runtime.memory.createHandle('ghostty_key_event_new', (out) =>
       runtime.exports.ghostty_key_event_new(0, out),
     )
     try {
-      this.encoderHandle = createHandle(runtime, 'ghostty_key_encoder_new', (out) =>
+      this.encoderHandle = runtime.memory.createHandle('ghostty_key_encoder_new', (out) =>
         runtime.exports.ghostty_key_encoder_new(0, out),
       )
     } catch (cause) {
@@ -255,10 +241,10 @@ export class GhosttyMouseEncoder {
     this.positionLayout = requireLayout(runtime.layouts, 'GhosttyMousePosition')
     this.geometryLayout = requireLayout(runtime.layouts, 'GhosttyMouseEncoderSize')
     try {
-      this.eventHandle = createHandle(runtime, 'ghostty_mouse_event_new', (out) =>
+      this.eventHandle = runtime.memory.createHandle('ghostty_mouse_event_new', (out) =>
         runtime.exports.ghostty_mouse_event_new(0, out),
       )
-      this.encoderHandle = createHandle(runtime, 'ghostty_mouse_encoder_new', (out) =>
+      this.encoderHandle = runtime.memory.createHandle('ghostty_mouse_encoder_new', (out) =>
         runtime.exports.ghostty_mouse_encoder_new(0, out),
       )
       this.positionPointer = runtime.memory.allocate(this.positionLayout.size)

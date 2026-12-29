@@ -17,21 +17,17 @@ export class CellPin {
     const value = requireLayout(runtime.layouts, 'GhosttyPointValue')
     const coordinate = requireLayout(runtime.layouts, 'GhosttyPointCoordinate')
     const pointer = runtime.memory.allocate(point.size)
-    const out = runtime.memory.allocateOpaque()
     try {
       const view = runtime.memory.view
       view.setInt32(pointer + point.fields.tag!.offset, tag, true)
       const position = pointer + point.fields.value!.offset + value.fields.coordinate!.offset
       view.setUint16(position + coordinate.fields.x!.offset, cell.x, true)
       view.setUint32(position + coordinate.fields.y!.offset, cell.y, true)
-      assertGhosttyResult(
-        'cell.pin',
+      this.handle = runtime.memory.createHandle('cell.pin', (out) =>
         runtime.exports.ghostty_terminal_grid_ref_track(vt.handle, pointer, out),
       )
-      this.handle = runtime.memory.takeOpaque(out, 'cell.pin')
     } finally {
       runtime.memory.free(pointer, point.size)
-      runtime.memory.freeOpaque(out)
     }
   }
 

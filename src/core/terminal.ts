@@ -311,7 +311,12 @@ export class GhosttyTerminal {
     const serializable = options.serializable === true
     this.continuationBytes = serializable ? continuationLimitBytes : scalarContinuationBytes
     const restored = options.state ? decodeTerminalState(this.resources, options.state) : undefined
-    this.handleValue = restored?.handle ?? this.createHandle()
+    const { columns, rows } = this.sizeValue
+    this.handleValue =
+      restored?.handle ??
+      this.resources.memory.createHandle('ghostty_terminal_new', (out) =>
+        this.resources.exports.ghostty_terminal_new(0, out, columns, rows),
+      )
     this.directoryHistory = new WorkingDirectoryHistory(
       this.handleValue,
       this.resources.memory,
@@ -1078,24 +1083,6 @@ export class GhosttyTerminal {
    */
   private continuation(capacity = this.continuationBytes): Uint8Array | undefined {
     return readContinuation(this.resources, this.handleValue, capacity)
-  }
-
-  private createHandle(): number {
-    const out = this.resources.memory.allocateOpaque()
-    try {
-      assertGhosttyResult(
-        'ghostty_terminal_new',
-        this.resources.exports.ghostty_terminal_new(
-          0,
-          out,
-          this.sizeValue.columns,
-          this.sizeValue.rows,
-        ),
-      )
-      return this.resources.memory.takeOpaque(out, 'ghostty_terminal_new')
-    } finally {
-      this.resources.memory.freeOpaque(out)
-    }
   }
 
   private readRequiredData<T>(
