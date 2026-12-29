@@ -510,11 +510,8 @@ class BrowserInputController implements DomInputController {
     const compositionInput = input.isComposing || inputType.includes('Composition')
     const pendingDelete = this.pendingDelete
     this.pendingDelete = PendingDelete.none
-    // A trailing edit can repopulate the old field after the browser moved focus.
-    if (
-      this.composition.phase === CompositionPhase.interrupted &&
-      (compositionInput || inputType === 'insertText')
-    ) {
+    // A late edit can reach the old field without a composition label. Focus resumes input.
+    if (this.composition.phase === CompositionPhase.interrupted) {
       this.text.empty()
       return
     }

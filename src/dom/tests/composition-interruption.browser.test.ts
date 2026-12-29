@@ -261,3 +261,19 @@ it.each([InputDecision.claim, InputDecision.pass])(
     expect(output).toEqual(accepted.concat(final))
   },
 )
+
+it.each(['', 'insertReplacementText', 'insertFromComposition'])(
+  'drops a late %j edit after a composition loses focus and accepts a fresh edit',
+  async (inputType) => {
+    const { terminal, field, output } = await open()
+    compose(field)
+    finish(field)
+    terminal.blur()
+    edit(field, final, inputType)
+    expect(output).toEqual([final])
+    expect(field.value).toBe('')
+    terminal.focus()
+    edit(field, final)
+    expect(output).toEqual([final, final])
+  },
+)
