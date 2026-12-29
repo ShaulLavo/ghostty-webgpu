@@ -143,6 +143,20 @@ it('accumulates CSS pixels per gesture and pans in both directions', async () =>
   expect(document.activeElement).not.toBe(terminal.textarea)
 })
 
+it('scrolls by displayed rows after the terminal is scaled vertically', async () => {
+  const { canvas, host, offsets, bottom, height } = await open()
+  host.style.transformOrigin = 'top left'
+  host.style.transform = 'scaleY(2)'
+  const bounds = canvas.getBoundingClientRect()
+  const x = bounds.left + 10
+  const y = bounds.top + 10
+  const delta = 2.25 * height * 2
+  dispatchPointTouch(canvas, 'pointerdown', x, y)
+  dispatchPointTouch(canvas, 'pointermove', x, y + delta)
+  dispatchPointTouch(canvas, 'pointerup', x, y + delta)
+  expect(offsets).toEqual([bottom - 2])
+})
+
 it('pans the worker viewport and reveals its scrollbar', async () => {
   await requireWorkerWebGl()
   const family = 'WorkerTouch'

@@ -35,6 +35,7 @@ export interface RawPhysicalPointerPosition {
 }
 
 export interface TerminalPointerProjection {
+  readonly clientCellHeight: number
   readonly mouse: {
     readonly geometry: TerminalMouseGeometry
     readonly x: number
@@ -147,17 +148,6 @@ function viewportCoordinate(
   return clamp(Math.floor((position - padding) / cellSize), 0, count - 1)
 }
 
-function rawPhysicalPosition(
-  point: Pick<MouseEvent, 'clientX' | 'clientY'>,
-  layout: CommittedPointerLayout,
-): RawPhysicalPointerPosition {
-  const bounds = layout.canvas.getBoundingClientRect()
-  return {
-    x: (point.clientX - bounds.left) * layout.grid.pixelRatio,
-    y: (point.clientY - bounds.top) * layout.grid.pixelRatio,
-  }
-}
-
 function mouseGeometry(layout: CommittedPointerLayout): TerminalMouseGeometry {
   const physical = layout.physical
   return {
@@ -176,8 +166,15 @@ export function projectPointerPosition(
   point: Pick<MouseEvent, 'clientX' | 'clientY'>,
   layout: CommittedPointerLayout,
 ): TerminalPointerProjection {
-  const raw = rawPhysicalPosition(point, layout)
-  const physical = layout.physical
+  const { physical, grid } = layout
+  const bounds = layout.canvas.getBoundingClientRect()
+  // The rendered box includes padding and any zoom or scale applied by the host.
+  const scaleX = bounds.width > 0 ? physical.screenWidth / bounds.width : grid.pixelRatio
+  const scaleY = bounds.height > 0 ? physical.screenHeight / bounds.height : grid.pixelRatio
+  const raw = {
+    x: (point.clientX - bounds.left) * scaleX,
+    y: (point.clientY - bounds.top) * scaleY,
+  }
   const viewport = {
     x: viewportCoordinate(
       raw.x,
@@ -188,6 +185,7 @@ export function projectPointerPosition(
     y: viewportCoordinate(raw.y, physical.paddingTop, physical.deviceCellHeight, layout.grid.rows),
   }
   return {
+    clientCellHeight: physical.deviceCellHeight / scaleY,
     mouse: { geometry: mouseGeometry(layout), x: raw.x, y: raw.y },
     raw,
     selection: {
@@ -258,6 +256,11 @@ function heldButton(buttons: ReadonlySet<TerminalMouseButton>): TerminalMouseBut
 function wholeWheelLines(value: number): number {
   if (value < 0) return Math.ceil(value)
   return Math.floor(value)
+}
+
+function wheelButton(lines: number, horizontal: boolean): TerminalMouseButton {
+  if (horizontal) return lines < 0 ? 'six' : 'seven'
+  return lines < 0 ? 'four' : 'five'
 }
 
 function wheelLineDelta(event: WheelEvent, layout: CommittedPointerLayout): number {
@@ -468,17 +471,12 @@ class PointerRoutingController implements TerminalPointerController {
         return this.moveMouseOwner(event, projection)
       return this.moveSelectionOwner(event, projection)
     }
-    const lines = touch.takeLines(event, layout.grid.cellHeight)
+    const projection = projectPointerPosition(event, layout)
+    const lines = touch.takeLines(event, projection.clientCellHeight)
     if (!lines) return
     const owner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
     if (owner === WheelOwner.viewport) this.onTouchScroll?.()
-    this.routeWheelLines(
-      lines,
-      owner,
-      projectPointerPosition(event, layout),
-      terminalModifiers(event),
-      false,
-    )
+    this.routeWheelLines(lines, owner, projection, terminalModifiers(event), false)
   }
 
   private endTouch(event: PointerEvent): void {
@@ -866,7 +864,7 @@ class PointerRoutingController implements TerminalPointerController {
       this.observe(this.session.scrollWheel(lines, horizontal), 'pointer.scroll')
       return
     }
-    const button: TerminalMouseButton = lines < 0 ? 'four' : 'five'
+    const button = wheelButton(lines, horizontal)
     for (let index = 0; index < Math.abs(lines); index += 1) {
       this.emitMouse('press', button, projection, modifiers)
       this.emitMouse('release', button, projection, modifiers)

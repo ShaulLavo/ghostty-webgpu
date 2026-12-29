@@ -293,6 +293,34 @@ function clickCell(
 }
 
 describe('physical pointer projections', () => {
+  it.each([0.5, 1.5])('hits the displayed cell after the host zooms to %s', async (zoom) => {
+    const { layout, canvas, data, session } = await createHarness({
+      paddingBottom: 12,
+      paddingLeft: 6,
+      paddingRight: 10,
+      paddingTop: 8,
+      pixelRatio: 2,
+    })
+    canvas.style.zoom = String(zoom)
+    const bounds = canvas.getBoundingClientRect()
+    const { paddingLeft, paddingTop, deviceCellWidth, deviceCellHeight } = layout.physical
+    const x = paddingLeft + 5.5 * deviceCellWidth
+    const y = paddingTop + 1.5 * deviceCellHeight
+    const point = {
+      clientX: bounds.left + (x * zoom) / layout.grid.pixelRatio,
+      clientY: bounds.top + (y * zoom) / layout.grid.pixelRatio,
+    }
+    const projection = projectPointerPosition(point, layout)
+    expect(projection.selection.viewport).toEqual({ x: 5, y: 1 })
+    expect(projection.mouse).toMatchObject({ x, y })
+
+    session.write(`${escape}[?1000h${escape}[?1006h`)
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', { ...point, pointerId: 1, button: 0, buttons: 1 }),
+    )
+    expect(data).toEqual([`${escape}[<0;6;2M`])
+  })
+
   it('keeps raw mouse pixels while subtracting asymmetric padding only for selection viewport', () => {
     const canvas = createCanvas()
     const layout = committedLayout(canvas, {
@@ -593,6 +621,21 @@ describe('wheel routing', () => {
     expect(harness.data).toEqual([`${escape}[A`])
     dispatchWheel(harness.layout, point.x, point.y, { deltaMode: 2, deltaY: 1 })
     expect(harness.data.at(-1)).toBe(`${escape}[B`.repeat(harness.layout.grid.rows))
+  })
+
+  it('reports left and right wheel motion to the application', async () => {
+    const { session, layout, data } = await createHarness()
+    const point = cellPosition(layout, 0, 0)
+    session.write(`${escape}[?1000h${escape}[?1006h`)
+    for (const deltaX of [-1, 1]) {
+      dispatchWheel(layout, point.x, point.y, { deltaMode: WheelEvent.DOM_DELTA_LINE, deltaX })
+    }
+    expect(data).toEqual([
+      `${escape}[<66;1;1M`,
+      `${escape}[<66;1;1m`,
+      `${escape}[<67;1;1M`,
+      `${escape}[<67;1;1m`,
+    ])
   })
 
   it('accumulates pixel residuals for viewport scrolling and emits native wheel pairs when tracked', async () => {
