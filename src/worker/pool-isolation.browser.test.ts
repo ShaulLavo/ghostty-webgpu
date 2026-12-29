@@ -42,6 +42,35 @@ async function open(
   return terminal
 }
 
+it.each([
+  { backend: 'webgl', pooled: false },
+  { backend: 'webgl', pooled: true },
+  { backend: 'webgpu', pooled: false },
+  { backend: 'webgpu', pooled: true },
+] as const)(
+  'reflows a fixed $backend grid and keeps painting (pool $pooled)',
+  async ({ backend, pooled }) => {
+    if (backend === 'webgl') await requireWorkerWebGl()
+    else requireWebGpu()
+    const pool = pooled ? new TerminalWorkerPool({ workers: 1 }) : undefined
+    const terminal = await open(backend, before, pool)
+    await terminal.write('ABCDEFGHIJKLMNO')
+    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('ABCDEFGHIJKLMNO')
+
+    await terminal.setAppearance({ grid: { columns: 8, rows: 4 } })
+    await terminal.write('P')
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.submittedFrame?.grid.columns).toBe(8)
+    expect(terminal.submittedFrame?.grid.rows).toBe(4)
+    expect(terminal.visibleLines()[1]?.trimEnd()).toBe('IJKLMNOP')
+
+    await terminal.setAppearance({ grid: { columns: 20, rows: 3 } })
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.submittedFrame?.grid.columns).toBe(20)
+    expect(terminal.visibleLines()[0]?.trimEnd()).toBe('ABCDEFGHIJKLMNOP')
+  },
+)
+
 async function brightPixels(terminal: Terminal) {
   const image = new Image()
   image.src = `data:image/png;base64,${await page.screenshot({ element: terminal.canvas!, save: false, scale: 'css' })}`

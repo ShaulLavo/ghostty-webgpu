@@ -401,7 +401,7 @@ export class TerminalWorkerRuntime {
     )
   }
 
-  private applyLayout(layout: WorkerLayout): void {
+  private applyLayout(layout: WorkerLayout, gridChanged = false): void {
     if (this.layout && layout.identity < this.layout.identity) return
     const execution = this.native()
     const previous = this.layout
@@ -424,6 +424,7 @@ export class TerminalWorkerRuntime {
       ? Math.max(1, Math.floor(height / font.cssCellHeight))
       : execution.grid.rows
     if (
+      !gridChanged &&
       previous &&
       this.layoutFont &&
       layoutEquals(previous, layout) &&
@@ -729,8 +730,10 @@ export class TerminalWorkerRuntime {
         const family = request.args[0].font?.family
         if (family && !this.initialize.faces.some((face) => face.family === family))
           throw workerError('capability', 'font.family', { faceCount: this.faces.length })
+        // A fixed grid can already have its new size while the renderer still has the old one.
+        const previousGrid = native.grid
         const result = native.commands.setAppearance(...request.args)
-        if (this.layout) this.applyLayout(this.layout)
+        if (this.layout) this.applyLayout(this.layout, !gridEquals(previousGrid, native.grid))
         this.renderer?.setTheme(native.appearance.rendererTheme)
         this.renderer?.setCursorBlinkEnabled(native.appearance.cursor.blink)
         return result
