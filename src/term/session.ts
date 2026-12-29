@@ -47,6 +47,7 @@ import type {
 } from '../core/types.js'
 import type { RenderStateSource } from '../render/shared/types.js'
 import { carriageReturn, lineFeed, PromptCursor, promptCursorHidden } from './prompt-cursor.js'
+import { SessionSearch } from './session-search.js'
 import { EventEmitter } from './events.js'
 import {
   appearancesEqual,
@@ -470,6 +471,7 @@ export interface TerminalSessionKeyOptions {
 
 export class TerminalSession<TEvent = unknown> {
   private activeOperations = 0
+  private find?: SessionSearch
   // Output bytes a waiting clear may still see; serializing state must refuse while set.
   private pendingClearBytes?: number
   private customOscGeneration = 0
@@ -944,6 +946,39 @@ export class TerminalSession<TEvent = unknown> {
     this.effectState.clipboardWrite = policy
   }
 
+  search(query: string): void {
+    this.ensureActive()
+    if (!query) return this.clearSearch()
+    this.find?.dispose()
+    const session = this
+    this.find = new SessionSearch({
+      terminal: this.terminal,
+      get revision() { return session.revision },
+      get alternateScreen() { return session.alternateScreen },
+      subscribe: (listener) => this.on('renderRequest', listener),
+      reveal: (row) => this.scrollToRow(row),
+      publish: this.emitters.search.emit,
+      error: (cause) => this.emitters.error.emit({cause, operation: 'search'}),
+    }, query)
+  }
+
+  searchNext(): void {
+    this.ensureActive()
+    this.find?.move(1)
+  }
+
+  searchPrevious(): void {
+    this.ensureActive()
+    this.find?.move(-1)
+  }
+
+  clearSearch(): void {
+    this.ensureActive()
+    const search = this.find
+    this.find = undefined
+    search?.stop()
+  }
+
   scrollToTop(): TerminalMutationResult {
     return this.runOperation(() => this.scroll(() => this.terminal.scrollToTop()))
   }
@@ -1192,6 +1227,8 @@ export class TerminalSession<TEvent = unknown> {
     if (this.disposed) return
     this.disposed = true
     this.promptCursor = undefined
+    this.find?.dispose()
+    this.find = undefined
     this.disposeResource('links.dispose', () => this.links.dispose())
     this.disposeResource('selection.dispose', () => this.selection.dispose())
     this.disposeResource('mouse.dispose', () => this.mouseEncoder.dispose())
@@ -1348,6 +1385,9 @@ export class TerminalSession<TEvent = unknown> {
     this.pendingClearBytes = undefined
     const hadSelection = this.selection.hasSelection
     this.promptCursor = undefined
+    const search = this.find
+    this.find = undefined
+    search?.dispose()
     this.terminal.reset()
     this.selection.reset()
     this.selection.clear()
@@ -1355,6 +1395,7 @@ export class TerminalSession<TEvent = unknown> {
     this.invalidateLinks()
     this.revisionValue += 1
     const scroll = this.commitScrollChange()
+    search?.stop()
     this.flushEffects()
     if (hadSelection) this.emitSelection()
     if (scroll) this.emitState(this.emitters.scroll, () => this.scrollValue)

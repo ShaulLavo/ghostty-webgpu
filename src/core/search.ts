@@ -165,8 +165,7 @@ export class NativeSearch {
     }
   }
 
-  spans(): readonly SearchSpan[] {
-    const selected = this.selectedHit()
+  spans(selected = this.selectedHit()): readonly SearchSpan[] {
     const size = this.terminal.size
     const { offset } = this.terminal.scrollbar
     return this.withMatches(true, (length, at) => {
