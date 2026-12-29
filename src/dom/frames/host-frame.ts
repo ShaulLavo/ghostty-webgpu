@@ -38,7 +38,12 @@ export class HostFrame {
     return this.publicFrame
   }
 
-  accept(snapshot: RendererTextFrameSnapshot, summary: TerminalSubmittedSnapshot | undefined, elements: TerminalElements | undefined, worker:boolean): void {
+  accept(
+    snapshot: RendererTextFrameSnapshot,
+    summary: TerminalSubmittedSnapshot | undefined,
+    elements: TerminalElements | undefined,
+    worker: boolean,
+  ): void {
     this.snapshot = snapshot
     if (this.overlay) this.paintSearch(elements, summary)
     const canvas = elements?.canvas
@@ -54,14 +59,22 @@ export class HostFrame {
     }
   }
 
-  search(event: TerminalSearchEvent, elements: TerminalElements | undefined, summary: TerminalSubmittedSnapshot | undefined):void {
-    if (event.phase !== SearchPhase.complete && event.phase !== SearchPhase.searching) return this.clearSearch()
+  search(
+    event: TerminalSearchEvent,
+    elements: TerminalElements | undefined,
+    summary: TerminalSubmittedSnapshot | undefined,
+  ): void {
+    if (event.phase !== SearchPhase.complete && event.phase !== SearchPhase.searching)
+      return this.clearSearch()
     this.overlay ??= new SearchOverlay(event)
     this.overlay.result = event
     this.paintSearch(elements, summary)
   }
 
-  paintSearch(elements: TerminalElements | undefined, summary: TerminalSubmittedSnapshot | undefined): void {
+  paintSearch(
+    elements: TerminalElements | undefined,
+    summary: TerminalSubmittedSnapshot | undefined,
+  ): void {
     this.overlay?.paint(elements?.root, summary, this.snapshot, this.mapper)
   }
 
@@ -70,7 +83,7 @@ export class HostFrame {
     this.overlay = undefined
   }
 
-  detach():void {
+  detach(): void {
     this.snapshot = undefined
     this.publicFrameSource = undefined
     this.publicFrame = undefined

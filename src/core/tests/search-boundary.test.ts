@@ -90,17 +90,20 @@ it('keeps a match exactly once when output moves the active page before the next
   expect(check()).toEqual([{ start: { x: 0, y: 572 }, end: { x: 0, y: 572 } }])
 })
 
-it.each([0, 80])('refreshes an editable suffix after %i intervening wrapped cells', async (cells) => {
-  const query = 'X' + 'a'.repeat(cells) + 'Z'
-  const { write, check } = await fixture(query)
-  write(lastCell + query + toTop)
-  const original = check()
-  expect(original).toEqual([{ start: { x: 79, y: 572 }, end: { x: 0, y: 573 + cells / 80 } }])
-  write('\x1b[HY')
-  expect(check()).toEqual([])
-  write('\x1b[HZ')
-  expect(check()).toEqual(original)
-})
+it.each([0, 80])(
+  'refreshes an editable suffix after %i intervening wrapped cells',
+  async (cells) => {
+    const query = 'X' + 'a'.repeat(cells) + 'Z'
+    const { write, check } = await fixture(query)
+    write(lastCell + query + toTop)
+    const original = check()
+    expect(original).toEqual([{ start: { x: 79, y: 572 }, end: { x: 0, y: 573 + cells / 80 } }])
+    write('\x1b[HY')
+    expect(check()).toEqual([])
+    write('\x1b[HZ')
+    expect(check()).toEqual(original)
+  },
+)
 
 it.each([
   { before: 'Z', after: 'Y', initial: 1, final: 0 },

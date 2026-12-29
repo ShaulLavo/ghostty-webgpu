@@ -17,7 +17,7 @@ async function create() {
 
 function result(session: TerminalSession, action: () => void) {
   return new Promise<TerminalSearchEvent>((resolve, reject) => {
-    const errors = session.on('error', ({cause}) => reject(cause))
+    const errors = session.on('error', ({ cause }) => reject(cause))
     const listener = session.on('search', (event) => {
       if (event.phase === SearchPhase.searching) return
       listener.dispose()
@@ -31,22 +31,31 @@ function result(session: TerminalSession, action: () => void) {
 it('navigates both ways through history without replacing the selection', async () => {
   const session = await create()
   session.write('Hit\r\n' + 'a\r\n'.repeat(572) + 'hit\r\n' + 'b\r\n'.repeat(800) + 'HIT')
-  session.selectRange({x:0,y:0},{x:2,y:0})
+  session.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
   const selected = session.getSelection()
   expect(selected).toBe('Hit')
   const first = await result(session, () => session.search('hit'))
-  expect(first).toMatchObject({phase:'complete',count:3,index:0,spans:[{row:9,start:0,end:3,current:true}]})
-  for (const index of [1,2,0]) {
+  expect(first).toMatchObject({
+    phase: 'complete',
+    count: 3,
+    index: 0,
+    spans: [{ row: 9, start: 0, end: 3, current: true }],
+  })
+  for (const index of [1, 2, 0]) {
     const next = await result(session, () => session.searchNext())
     expect(next.index).toBe(index)
-    expect(next.spans.some(span => span.current)).toBe(true)
+    expect(next.spans.some((span) => span.current)).toBe(true)
   }
-  for (const index of [2,1,0]) {
+  for (const index of [2, 1, 0]) {
     const previous = await result(session, () => session.searchPrevious())
     expect(previous.index).toBe(index)
-    expect(previous.spans.some(span => span.current)).toBe(true)
+    expect(previous.spans.some((span) => span.current)).toBe(true)
   }
-  expect(await result(session, () => session.clearSearch())).toMatchObject({phase:'idle',count:0,spans:[]})
+  expect(await result(session, () => session.clearSearch())).toMatchObject({
+    phase: 'idle',
+    count: 0,
+    spans: [],
+  })
   expect(session.getSelection()).toBe(selected)
 })
 
@@ -54,19 +63,19 @@ it('coalesces replacement and follows reflow and alternate-screen transitions', 
   const session = await create()
   session.write(' '.repeat(79) + 'XY')
   const results: string[] = []
-  session.on('search', event => results.push(event.query))
+  session.on('search', (event) => results.push(event.query))
   const first = await result(session, () => {
     session.search('old')
     session.search('xy')
   })
   expect(results).toEqual(['xy'])
-  expect(first.spans.map(span => span.row)).toEqual([0,1])
-  const resized = await result(session, () => session.resize({...session.grid,columns:90}))
-  expect(resized.spans).toEqual([{row:0,start:79,end:81,current:true}])
+  expect(first.spans.map((span) => span.row)).toEqual([0, 1])
+  const resized = await result(session, () => session.resize({ ...session.grid, columns: 90 }))
+  expect(resized.spans).toEqual([{ row: 0, start: 79, end: 81, current: true }])
   const alt = await result(session, () => session.write('\x1b[?1049h\x1b[Hxy xy'))
-  expect(alt).toMatchObject({alternateScreen:true,count:2})
+  expect(alt).toMatchObject({ alternateScreen: true, count: 2 })
   const primary = await result(session, () => session.write('\x1b[?1049l'))
-  expect(primary).toMatchObject({alternateScreen:false,count:1})
+  expect(primary).toMatchObject({ alternateScreen: false, count: 1 })
   expect((await result(session, () => session.reset())).phase).toBe('idle')
 })
 
@@ -75,18 +84,18 @@ it('resumes on the native synchronized-output timeout with no subsequent write',
   session.write('x')
   await result(session, () => session.search('x'))
   const events: TerminalSearchEvent[] = []
-  session.on('search', event => events.push(event))
+  session.on('search', (event) => events.push(event))
   session.write('\x1b[?2026hx')
   session.searchNext()
-  await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), {timeout:10000})
+  await vi.waitFor(() => expect(events.length).toBeGreaterThan(0), { timeout: 10000 })
   expect(session.renderState.renderHeld).toBe(false)
-  expect(events[0]).toMatchObject({count:2,index:1})
+  expect(events[0]).toMatchObject({ count: 2, index: 1 })
 })
 
 it('limits oversized queries explicitly and releases a live scan on dispose', async () => {
   const session = await create()
   const limited = await result(session, () => session.search('界'.repeat(1500)))
-  expect(limited).toMatchObject({phase:'limited',count:0,index:null,spans:[]})
+  expect(limited).toMatchObject({ phase: 'limited', count: 0, index: null, spans: [] })
   session.search('other')
   session.dispose()
   expect(() => session.searchNext()).toThrow('disposed')
@@ -95,19 +104,19 @@ it('limits oversized queries explicitly and releases a live scan on dispose', as
 it('keeps sessions independent and settles on the exact count after streaming long wraps', async () => {
   const a = await create()
   const b = await create()
-  a.write(('abc'.repeat(500)+'target').repeat(1500))
+  a.write(('abc'.repeat(500) + 'target').repeat(1500))
   b.write('target')
   const settled = result(a, () => a.search('target'))
   const other = result(b, () => b.search('target'))
-  for (let i=0;i<8;i++) {
-    a.write('z'.repeat(50000)+'target')
-    await new Promise(resolve=>setTimeout(resolve,0))
+  for (let i = 0; i < 8; i++) {
+    a.write('z'.repeat(50000) + 'target')
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   expect((await other).count).toBe(1)
   await settled
   const final = await result(a, () => a.write('target'))
   expect(final.count).toBe(1509)
-  expect(final.spans.some(span=>span.current)).toBe(true)
+  expect(final.spans.some((span) => span.current)).toBe(true)
 })
 
 it('bounds highlight transfer for overlapping matches and keeps the current hit distinct', async () => {
@@ -115,10 +124,10 @@ it('bounds highlight transfer for overlapping matches and keeps the current hit 
   session.write('a'.repeat(800))
   const first = await result(session, () => session.search('a'.repeat(161)))
   expect(first.count).toBe(640)
-  expect(first.spans.filter(span => span.current)).toEqual([
-    {row:7,start:79,end:80,current:true},
-    {row:8,start:0,end:80,current:true},
-    {row:9,start:0,end:80,current:true},
+  expect(first.spans.filter((span) => span.current)).toEqual([
+    { row: 7, start: 79, end: 80, current: true },
+    { row: 8, start: 0, end: 80, current: true },
+    { row: 9, start: 0, end: 80, current: true },
   ])
   expect(first.spans.length).toBeLessThanOrEqual(13)
 })

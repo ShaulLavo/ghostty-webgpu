@@ -26,7 +26,6 @@ Search covers the active screen and its retained history. When an app such as Vi
 
 Use the event's `query` to match results to the field. The `index` is zero-based in newest-first order, or `null` when no match is selected. While `phase` is `searching`, `count` reports matches found so far. Show a total only for `complete`. If the phase is `limited`, the search stopped early. Ask the user to refine the query. An `error` means the search failed, and `idle` means no search is active.
 
-
 Each event includes `revision` and the visible matches in `spans`. Each span gives a zero-based viewport `row`, a logical `start` column and an exclusive `end` column. The current match has `current` set to true. A wrapped match can cover several spans. The terminal draws the marks separately from your selection.
 
 Queries can contain up to 4,096 UTF-8 bytes. A scan stops if it observes more than 100,000 matches or the shared Wasm memory grows by more than 32 MiB during the search. These checks run between native calls, so a call can exceed either limit. Shorten an oversized query or use more specific text for a common match.

@@ -7,12 +7,17 @@ import type { GhosttyTerminal } from './terminal.js'
 
 // Ghostty 4344d66 feeds active pages backwards into a forward matcher. The viewport
 // traverses the same pages forwards. History owns every start before the first such page.
-function editableWrap(terminal: GhosttyTerminal, row: number, top: number, length: number): boolean {
+function editableWrap(
+  terminal: GhosttyTerminal,
+  row: number,
+  top: number,
+  length: number,
+): boolean {
   if (row <= 0 || length < 2) return false
   // An editable suffix may reach across several full rows of the same wrapped line.
   let remaining = length - 1
   for (let y = top - 1; y >= row - 1; y--) {
-    const line = terminal.readLines(y, y + 1, {trimRight:false})[0]
+    const line = terminal.readLines(y, y + 1, { trimRight: false })[0]
     if (!line?.wrapped) return false
     if (y === row - 1) return true
     remaining -= line.text.length
@@ -21,7 +26,7 @@ function editableWrap(terminal: GhosttyTerminal, row: number, top: number, lengt
   return false
 }
 
-function activePage(terminal: GhosttyTerminal, query:string) {
+function activePage(terminal: GhosttyTerminal, query: string) {
   const { memory, layouts, exports } = terminal.runtime
   const point = requireLayout(layouts, 'GhosttyPoint')
   const ref = requireLayout(layouts, 'GhosttyGridRef')
@@ -30,12 +35,18 @@ function activePage(terminal: GhosttyTerminal, query:string) {
   const output = input + point.size
   try {
     memory.view.setInt32(input + point.fields.tag!.offset, PointTag.Active, true)
-    assertGhosttyResult('search.boundary', exports.ghostty_terminal_grid_ref(terminal.handle, input, output))
+    assertGhosttyResult(
+      'search.boundary',
+      exports.ghostty_terminal_grid_ref(terminal.handle, input, output),
+    )
     const top = terminal.scrollbackLength
     const row = top - memory.view.getUint16(output + ref.fields.y!.offset, true)
-    const {columns, rows} = terminal.size
+    const { columns, rows } = terminal.size
     return {
-      row, columns, rows, screen: terminal.activeScreen,
+      row,
+      columns,
+      rows,
+      screen: terminal.activeScreen,
       node: memory.view.getUint32(output + ref.fields.node!.offset, true),
       editableWrap: editableWrap(terminal, row, top, query.length),
     }
@@ -44,7 +55,7 @@ function activePage(terminal: GhosttyTerminal, query:string) {
   }
 }
 
-function firstStart(length: number, at: (i:number)=>SearchHit, row: number): number {
+function firstStart(length: number, at: (i: number) => SearchHit, row: number): number {
   let low = 0
   let high = length
   while (low < high) {
@@ -55,7 +66,6 @@ function firstStart(length: number, at: (i:number)=>SearchHit, row: number): num
   return low
 }
 
-
 type ActivePage = ReturnType<typeof activePage>
 
 export class SearchBoundary {
@@ -65,7 +75,10 @@ export class SearchBoundary {
   private active = 0
   private search?: NativeSearch
 
-  constructor(private readonly terminal: GhosttyTerminal, private readonly query:string) {}
+  constructor(
+    private readonly terminal: GhosttyTerminal,
+    private readonly query: string,
+  ) {}
 
   get native(): NativeSearch {
     return this.search!
@@ -77,9 +90,17 @@ export class SearchBoundary {
 
   private canResume(page: ActivePage): boolean {
     const last = this.page
-    return last !== undefined && !last.editableWrap && !page.editableWrap &&
-      last.columns === page.columns && last.rows === page.rows && last.screen === page.screen &&
-      last.row === page.row && last.node === page.node && this.origin?.point()?.y === 0
+    return (
+      last !== undefined &&
+      !last.editableWrap &&
+      !page.editableWrap &&
+      last.columns === page.columns &&
+      last.rows === page.rows &&
+      last.screen === page.screen &&
+      last.row === page.row &&
+      last.node === page.node &&
+      this.origin?.point()?.y === 0
+    )
   }
 
   refresh(): void {
@@ -88,12 +109,15 @@ export class SearchBoundary {
     if (restart) {
       this.dispose()
       this.search = new NativeSearch(this.terminal, this.query)
-      this.origin = new CellPin(this.terminal, {x:0,y:0}, PointTag.Screen)
+      this.origin = new CellPin(this.terminal, { x: 0, y: 0 }, PointTag.Screen)
       this.history = 0
     }
     this.page = page
     this.atBottom(() => {
-      this.active = this.native.withMatches(true, (length, at) => length - firstStart(length, at, page.row))
+      this.active = this.native.withMatches(
+        true,
+        (length, at) => length - firstStart(length, at, page.row),
+      )
     })
     // Consume the initial overlapping history node before a write can move the boundary.
     if (restart) this.step()
@@ -108,18 +132,18 @@ export class SearchBoundary {
     this.history += search.count - before
   }
 
-  at(index:number): SearchHit {
+  at(index: number): SearchHit {
     if (index >= this.active) {
       return this.native.withMatches(false, (length, at) => at(length - this.count + index))
     }
-    const read = () => this.native.withMatches(true, (length,at) => at(length - 1 - index))
+    const read = () => this.native.withMatches(true, (length, at) => at(length - 1 - index))
     if (this.terminal.viewportActive) return read()
     const hit = this.atBottom(read)
     this.native.feed()
     return hit
   }
 
-  private atBottom<T>(read:()=>T): T {
+  private atBottom<T>(read: () => T): T {
     const restore = this.terminal.viewportActive ? undefined : this.terminal.scrollbar.offset
     try {
       if (restore !== undefined) this.terminal.scrollToBottom()
@@ -130,7 +154,7 @@ export class SearchBoundary {
     }
   }
 
-  dispose():void {
+  dispose(): void {
     this.search?.dispose()
     this.origin?.dispose()
     this.origin = undefined

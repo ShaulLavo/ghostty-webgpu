@@ -119,9 +119,7 @@ export class NativeSearch {
   spans(selected?: SearchHit): readonly SearchSpan[] {
     const size = this.terminal.size
     const { offset } = this.terminal.scrollbar
-    return this.withMatches(true, (length, at) =>
-      viewportSpans(length, at, selected, offset, size),
-    )
+    return this.withMatches(true, (length, at) => viewportSpans(length, at, selected, offset, size))
   }
 
   /** Read synchronously without mutating the terminal or search. Only copied hits may escape. */

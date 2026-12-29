@@ -146,7 +146,7 @@ it('qualifies the first alternate cell omitted by native navigation', async () =
 it('qualifies reversed active page order across a page split', async () => {
   const { search } = await find(beforeBoundary + 'X\r\nX', 'X')
   expect(search.count).toBe(2)
-  expect(search.withMatches(false, (_, at) => [at(0).start.y, at(1).start.y])).toEqual([572,573])
+  expect(search.withMatches(false, (_, at) => [at(0).start.y, at(1).start.y])).toEqual([572, 573])
 })
 
 it('qualifies a viewport-only match soft-wrapped between active pages', async () => {
@@ -158,9 +158,9 @@ it('qualifies a viewport-only match soft-wrapped between active pages', async ()
 it('qualifies duplicate native history results when a wrapped page overlaps the active area', async () => {
   const { search } = await find('X' + beforeBoundary + 'a'.repeat(81) + '\r\n'.repeat(10), 'X')
   expect(search.count).toBe(2)
-  expect(search.withMatches(false, (_, at) => [at(0),at(1)])).toEqual([
-    {start:{x:0,y:0},end:{x:0,y:0}},
-    {start:{x:0,y:0},end:{x:0,y:0}},
+  expect(search.withMatches(false, (_, at) => [at(0), at(1)])).toEqual([
+    { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
+    { start: { x: 0, y: 0 }, end: { x: 0, y: 0 } },
   ])
 })
 

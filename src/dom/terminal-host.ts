@@ -45,10 +45,7 @@ import type { LinkProvider, LinkProviderRegistration } from '../term/links.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import { TerminalWriteQueue } from './write-queue.js'
 import type { TerminalBatchedWriteOptions } from './write-queue.js'
-import type {
-  TerminalSubmittedFrame,
-  TerminalSubmittedText,
-} from './submitted-frame.js'
+import type { TerminalSubmittedFrame, TerminalSubmittedText } from './submitted-frame.js'
 import type { SurfaceRelease } from '../render/shared/surface.js'
 import type { SurfaceResult, TerminalApi, TerminalResult } from './terminal-api.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -1362,10 +1359,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     )
     this.trackSubscription(this.commands.on('renderRequest', () => this.handleRenderRequest()))
     this.trackSubscription(this.commands.on('resize', ({ grid }) => this.handleResize(grid)))
-    this.trackSubscription(this.commands.on('search', (event) => {
-      this.frame.search(event, this.elementsValue, this.execution.submittedFrame)
-      this.events.emit('search', event)
-    }))
+    this.trackSubscription(
+      this.commands.on('search', (event) => {
+        this.frame.search(event, this.elementsValue, this.execution.submittedFrame)
+        this.events.emit('search', event)
+      }),
+    )
     this.trackSubscription(this.commands.on('scroll', (scroll) => this.handleScroll(scroll)))
     this.trackSubscription(
       this.commands.on('selection', (selection) => this.handleSelection(selection)),

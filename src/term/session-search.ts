@@ -12,7 +12,7 @@ const maxSteps = 1_000_000
 const emptySpans: readonly TerminalSearchSpan[] = Object.freeze([])
 
 interface SearchOwner {
-  readonly session: {readonly revision: number; readonly alternateScreen: boolean}
+  readonly session: { readonly revision: number; readonly alternateScreen: boolean }
   readonly terminal: GhosttyTerminal
   subscribe(listener: () => void): TerminalSessionSubscription
   reveal(row: number): void
@@ -35,7 +35,10 @@ export class SessionSearch {
   private spans: readonly TerminalSearchSpan[] = emptySpans
   private alternate = false
 
-  constructor(private readonly owner: SearchOwner, private readonly query: string) {
+  constructor(
+    private readonly owner: SearchOwner,
+    private readonly query: string,
+  ) {
     this.initialBytes = this.bytes
     this.mutation = owner.subscribe(this.invalidate)
     this.releaseHold = owner.terminal.subscribeRenderHold(this.invalidate)
@@ -75,7 +78,10 @@ export class SessionSearch {
   }
 
   private start(): boolean {
-    if (this.query.length > maxQueryBytes || new TextEncoder().encode(this.query).length > maxQueryBytes) {
+    if (
+      this.query.length > maxQueryBytes ||
+      new TextEncoder().encode(this.query).length > maxQueryBytes
+    ) {
       this.stop(SearchPhase.limited)
       return false
     }
@@ -108,7 +114,11 @@ export class SessionSearch {
   }
 
   private exhausted(results: SearchBoundary): boolean {
-    return results.count > maxHits || this.bytes - this.initialBytes > maxGrowth || this.steps >= maxSteps
+    return (
+      results.count > maxHits ||
+      this.bytes - this.initialBytes > maxGrowth ||
+      this.steps >= maxSteps
+    )
   }
 
   private select(results: SearchBoundary, changed: boolean, complete: boolean): boolean {
@@ -135,15 +145,17 @@ export class SessionSearch {
   }
 
   private publish(phase: SearchPhase, count: number): void {
-    this.owner.publish(Object.freeze({
-      phase,
-      count,
-      index: this.index,
-      alternateScreen: this.owner.session.alternateScreen,
-      revision: this.owner.session.revision,
-      query: phase === SearchPhase.idle ? '' : this.query,
-      spans: this.spans,
-    }))
+    this.owner.publish(
+      Object.freeze({
+        phase,
+        count,
+        index: this.index,
+        alternateScreen: this.owner.session.alternateScreen,
+        revision: this.owner.session.revision,
+        query: phase === SearchPhase.idle ? '' : this.query,
+        spans: this.spans,
+      }),
+    )
   }
 
   stop(phase: SearchPhase = SearchPhase.idle): void {

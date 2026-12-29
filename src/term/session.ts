@@ -950,14 +950,17 @@ export class TerminalSession<TEvent = unknown> {
     this.ensureActive()
     if (!query) return this.clearSearch()
     this.find?.dispose()
-    this.find = new SessionSearch({
-      terminal: this.terminal,
-      session: this,
-      subscribe: (listener) => this.on('renderRequest', listener),
-      reveal: (row) => this.scrollToRow(row),
-      publish: this.emitters.search.emit,
-      error: (cause) => this.emitters.error.emit({cause, operation: 'search'}),
-    }, query)
+    this.find = new SessionSearch(
+      {
+        terminal: this.terminal,
+        session: this,
+        subscribe: (listener) => this.on('renderRequest', listener),
+        reveal: (row) => this.scrollToRow(row),
+        publish: this.emitters.search.emit,
+        error: (cause) => this.emitters.error.emit({ cause, operation: 'search' }),
+      },
+      query,
+    )
   }
 
   searchNext(): void {

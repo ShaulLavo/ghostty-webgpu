@@ -7,11 +7,14 @@ const matchColor = 'rgba(255, 205, 58, 0.38)'
 const currentColor = 'rgba(255, 120, 45, 0.72)'
 
 function visualColumns(mapper: RowBidiMapper, snapshot: RendererTextFrameSnapshot, row: number) {
-  const line = snapshot.rows.find(candidate => candidate.y === row)
+  const line = snapshot.rows.find((candidate) => candidate.y === row)
   if (!line) return
-  return mapper.getMap(line.cells.map((text, x) => ({
-    text, continuation: line.continuations[x] === true,
-  }))).logicalToVisual
+  return mapper.getMap(
+    line.cells.map((text, x) => ({
+      text,
+      continuation: line.continuations[x] === true,
+    })),
+  ).logicalToVisual
 }
 
 /** One backing pixel per grid cell. The terminal owns the glyphs and actual selection. */
@@ -29,7 +32,11 @@ export class SearchOverlay {
     mapper: RowBidiMapper | undefined,
   ): void {
     if (!root || !frame || !snapshot || snapshot.renderHeld) return
-    if (this.result.revision > frame.nativeRevision && this.painted?.revision === frame.nativeRevision) return
+    if (
+      this.result.revision > frame.nativeRevision &&
+      this.painted?.revision === frame.nativeRevision
+    )
+      return
     if (this.result.revision !== frame.nativeRevision || !this.result.spans.length) {
       this.dispose()
       return
@@ -53,16 +60,21 @@ export class SearchOverlay {
     this.painted = this.result
   }
 
-  private draw(context:CanvasRenderingContext2D, snapshot:RendererTextFrameSnapshot, mapper:RowBidiMapper|undefined, selected:boolean):void {
+  private draw(
+    context: CanvasRenderingContext2D,
+    snapshot: RendererTextFrameSnapshot,
+    mapper: RowBidiMapper | undefined,
+    selected: boolean,
+  ): void {
     context.fillStyle = selected ? currentColor : matchColor
     let previous: number | undefined
     let columns: readonly number[] | undefined
-    for (const { row,start,end,current } of this.result.spans) {
+    for (const { row, start, end, current } of this.result.spans) {
       if (current !== selected) continue
-      if (mapper && previous !== row) columns = visualColumns(mapper,snapshot,row)
+      if (mapper && previous !== row) columns = visualColumns(mapper, snapshot, row)
       previous = row
       if (!columns) {
-        context.fillRect(start, row, end-start, 1)
+        context.fillRect(start, row, end - start, 1)
         continue
       }
       for (let x = start; x < end; x++) context.fillRect(columns[x] ?? x, row, 1, 1)
@@ -74,7 +86,8 @@ export class SearchOverlay {
     const canvas = root.ownerDocument.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
     canvas.setAttribute('data-ghostty-search', '')
-    canvas.style.cssText = 'position:absolute;pointer-events:none;image-rendering:pixelated;z-index:1'
+    canvas.style.cssText =
+      'position:absolute;pointer-events:none;image-rendering:pixelated;z-index:1'
     root.append(canvas)
     this.canvas = canvas
   }

@@ -20,8 +20,12 @@ function firstVisible(length: number, at: (i: number) => SearchHit, offset: numb
 }
 
 function sameHit(hit: SearchHit, selected: SearchHit | undefined): boolean {
-  return selected?.start.y === hit.start.y && selected.start.x === hit.start.x &&
-    selected.end.y === hit.end.y && selected.end.x === hit.end.x
+  return (
+    selected?.start.y === hit.start.y &&
+    selected.start.x === hit.start.x &&
+    selected.end.y === hit.end.y &&
+    selected.end.x === hit.end.x
+  )
 }
 
 export function viewportSpans(
