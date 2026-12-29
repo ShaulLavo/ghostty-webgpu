@@ -65,8 +65,6 @@ export const GHOSTTY_VT_EXPORTS = [
   'ghostty_search_free',
   'ghostty_search_get',
   'ghostty_search_new',
-  'ghostty_search_select_next',
-  'ghostty_search_select_prev',
   'ghostty_search_set',
   'ghostty_search_tick',
   'ghostty_selection_gesture_event',

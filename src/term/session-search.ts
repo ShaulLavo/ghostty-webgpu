@@ -12,8 +12,7 @@ const maxSteps = 1_000_000
 const emptySpans: readonly TerminalSearchSpan[] = Object.freeze([])
 
 interface SearchOwner {
-  readonly revision: number
-  readonly alternateScreen: boolean
+  readonly session: {readonly revision: number; readonly alternateScreen: boolean}
   readonly terminal: GhosttyTerminal
   subscribe(listener: () => void): TerminalSessionSubscription
   reveal(row: number): void
@@ -113,10 +112,10 @@ export class SessionSearch {
   }
 
   private select(results: SearchBoundary, changed: boolean, complete: boolean): boolean {
-    if (this.alternate !== this.owner.alternateScreen || !results.count) {
+    if (this.alternate !== this.owner.session.alternateScreen || !results.count) {
       this.index = null
       this.selected = undefined
-      this.alternate = this.owner.alternateScreen
+      this.alternate = this.owner.session.alternateScreen
     }
     if (!results.count) {
       if (complete) this.moves = 0
@@ -140,8 +139,8 @@ export class SessionSearch {
       phase,
       count,
       index: this.index,
-      alternateScreen: this.owner.alternateScreen,
-      revision: this.owner.revision,
+      alternateScreen: this.owner.session.alternateScreen,
+      revision: this.owner.session.revision,
       query: phase === SearchPhase.idle ? '' : this.query,
       spans: this.spans,
     }))

@@ -1,3 +1,5 @@
+import { SearchOverlay } from './search-overlay.js'
+import { SearchPhase, type TerminalSearchEvent } from '../term/search-types.js'
 import { loadBidiMapper } from '../bidi/loader.js'
 import type { SelectionCoordinates, SelectionPoint } from '../core/selection.js'
 import { createExtensionDispatch, ExtensionManager } from '../extensions/manager.js'
@@ -135,6 +137,8 @@ function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup
 }
 
 export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements TerminalApi<Mode> {
+  private searchOverlay?: SearchOverlay
+  private searchMapper?: Awaited<ReturnType<typeof loadBidiMapper>>
   private readonly commands: LocalTerminalExecution['commands'] | WorkerTerminalExecution
   private readonly accessibility: TerminalHostAccessibility
   private readonly surface: TerminalHostSurface
@@ -654,6 +658,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         this.surface.installFit(elements, initialFitResult, initialFit?.desiredPadding),
       )
     this.binding.add(() => this.pointer.dispose())
+    this.searchMapper = bidiMapper
     this.pointer.attach(elements, bidiMapper)
     this.replayLastFrame()
   }
@@ -952,6 +957,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   search(query: string): TerminalResult<Mode, void> {
     this.ensureOpen()
+    this.removeSearchMarks()
     return this.result(this.commands.search(query))
   }
 
@@ -967,6 +973,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   clearSearch(): TerminalResult<Mode, void> {
     this.ensureOpen()
+    this.removeSearchMarks()
     return this.result(this.commands.clearSearch())
   }
 
@@ -1100,6 +1107,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       return this.result(this.execution.kind === 'async' ? this.execution.dispose() : undefined)
     this.stateValue = TerminalLifecycle.disposing
     this.moving?.abort()
+    this.removeSearchMarks()
     this.canvasImages.dispose()
     this.writeQueue.dispose()
     this.nextGeneration()
@@ -1384,6 +1392,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     )
     this.trackSubscription(this.commands.on('renderRequest', () => this.handleRenderRequest()))
     this.trackSubscription(this.commands.on('resize', ({ grid }) => this.handleResize(grid)))
+    this.trackSubscription(this.commands.on('search', (event) => this.handleSearch(event)))
     this.trackSubscription(this.commands.on('scroll', (scroll) => this.handleScroll(scroll)))
     this.trackSubscription(
       this.commands.on('selection', (selection) => this.handleSelection(selection)),
@@ -1526,6 +1535,25 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.events.emit('scroll', scroll)
   }
 
+  private handleSearch(event: TerminalSearchEvent): void {
+    if (event.phase === SearchPhase.idle || !event.spans.length) this.removeSearchMarks()
+    else {
+      this.searchOverlay ??= new SearchOverlay(event)
+      this.searchOverlay.result = event
+      this.paintSearch()
+    }
+    this.events.emit('search', event)
+  }
+
+  private removeSearchMarks(): void {
+    this.searchOverlay?.dispose()
+    this.searchOverlay = undefined
+  }
+
+  private paintSearch(): void {
+    this.searchOverlay?.paint(this.element, this.execution.submittedFrame, this.lastFrame, this.searchMapper)
+  }
+
   private handleSelection(selection: GhosttyWebGpuTerminalEventMap['selection']): void {
     this.renderer?.notifySelectionChange()
     this.events.emit('selection', selection)
@@ -1567,6 +1595,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private handleCleanUpdate(): void {
     if (this.execution.kind !== 'sync') return
     this.execution.confirmCleanUpdate()
+    if (this.searchOverlay) this.paintSearch()
     if (!this.pointer.needsFrame) return
     const snapshot = this.readFrame()
     if (snapshot) this.pointer.updateLinkFrame(snapshot)
@@ -1590,6 +1619,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private updateFrameUi(snapshot: RendererTextFrameSnapshot): void {
     this.lastFrame = snapshot
+    if (this.searchOverlay) this.paintSearch()
     const summary = this.execution.submittedFrame
     const canvas = this.elementsValue?.canvas
     if (summary && canvas && this.execution.kind === 'async') {

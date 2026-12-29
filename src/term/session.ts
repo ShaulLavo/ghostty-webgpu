@@ -950,11 +950,9 @@ export class TerminalSession<TEvent = unknown> {
     this.ensureActive()
     if (!query) return this.clearSearch()
     this.find?.dispose()
-    const session = this
     this.find = new SessionSearch({
       terminal: this.terminal,
-      get revision() { return session.revision },
-      get alternateScreen() { return session.alternateScreen },
+      session: this,
       subscribe: (listener) => this.on('renderRequest', listener),
       reveal: (row) => this.scrollToRow(row),
       publish: this.emitters.search.emit,

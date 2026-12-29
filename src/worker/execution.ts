@@ -80,6 +80,7 @@ export class WorkerTerminalExecution {
   private readonly pending = new Map<number, Pending>()
   /** The `open` request the worker hasn't replied to, even if this side stopped waiting for it. */
   private openRequest?: number
+  private searchControl = 0
   private readonly emitters = new Map<TerminalSessionEventType, EventEmitter<unknown>>()
   private readonly terminal: string
   private readonly generation = 1
@@ -383,6 +384,7 @@ export class WorkerTerminalExecution {
     this.state = freezeWorkerValue({ ...message.state, appearance })
     if (message.type === 'event') {
       if (this.disposed) return
+      if (message.event === 'search' && message.control < this.searchControl) return
       // Subscribers get the frozen appearance the terminal itself reports, not another clone.
       const value =
         message.event === 'appearance'
@@ -653,6 +655,7 @@ export class WorkerTerminalExecution {
     return this.request(WorkerCommand.getWorkingDirectory, [])
   }
   search(query: string) {
+    this.searchControl = this.control + 1
     return this.request(WorkerCommand.search, [query])
   }
   searchNext() {
@@ -662,6 +665,7 @@ export class WorkerTerminalExecution {
     return this.request(WorkerCommand.searchPrevious, [])
   }
   clearSearch() {
+    this.searchControl = this.control + 1
     return this.request(WorkerCommand.clearSearch, [])
   }
   scrollToTop() {

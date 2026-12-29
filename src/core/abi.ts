@@ -592,8 +592,6 @@ export interface GhosttyWasmExports extends WebAssembly.Exports {
   ghostty_search_get(search: number, data: number, value: number): number
   ghostty_search_feed(search: number): number
   ghostty_search_tick(search: number, outStatus: number): number
-  ghostty_search_select_next(search: number): number
-  ghostty_search_select_prev(search: number): number
   ghostty_formatter_terminal_new(allocator: number, outFormatter: number, terminal: number): number
   ghostty_formatter_free(formatter: number): void
   ghostty_formatter_set(formatter: number, option: number, value: number): number

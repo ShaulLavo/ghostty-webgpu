@@ -80,7 +80,7 @@
       "scripts/glyph-index.zig": "b3e9845b276a4036af0a6e0dd2a87e13d5ae79fe2414ff01cd5669cfccb55cb5",
       "scripts/unknown-osc.zig": "2a67828d72de111397f65a93cc13b9bfd6c08cc4ee848feca7f95e3bd01ac174",
       "scripts/ghostty-source.ts": "f87852c521a48c96171508845928504ecb8532eb07befe41a3770b26d054de56",
-      "scripts/ghostty-vt-exports.ts": "9b69b479f622ae834e9a485049b608d3dde4143d8e14cf31f6a59695bb0aebf3",
+      "scripts/ghostty-vt-exports.ts": "f9dcd693d6d2915951ff0efe824fca546fef3bb7b454603626b1b332a182d848",
       "scripts/wasm-exports.ts": "1b03a3db978bfe750cb0361a5b2d028e1e2fe56dc02004cce19a69024af60be9",
       "scripts/wasm-provenance.ts": "ba1d3de50b3c67a51442c63b6a2066f4d05f6dc306f936eeec823b8b3ac66938",
       "src/core/version.ts": "665e6f7caa03cbb777779d852203066c07504c46ba89a50daad87098cc559454"
@@ -88,8 +88,8 @@
   },
   "artifacts": {
     "ghostty-vt.wasm": {
-      "bytes": 834866,
-      "sha256": "d099002a78925a1cb4b6d251dce026f900c2b32825b411162a0aee6a8e249a4f",
+      "bytes": 834204,
+      "sha256": "5b76afa565340e6b0d9ae82f2ee75fed9fa2dbb4a03add1e9ca64ab125d8df6c",
       "nameSectionSha256": []
     },
     "bridge.wasm": {

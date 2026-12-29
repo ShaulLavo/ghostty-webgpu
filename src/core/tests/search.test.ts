@@ -33,7 +33,6 @@ async function find(text: string, query: string, columns = 80, rows = 10) {
   active = search
   expect(search.status).toBe('feed-required')
   expect(search.count).toBe(0)
-  expect(search.index).toBeNull()
   settle(search)
   return { search, terminal }
 }
@@ -41,30 +40,6 @@ async function find(text: string, query: string, columns = 80, rows = 10) {
 function span(row: number, start: number, end: number, current = false) {
   return { row, start, end, current }
 }
-
-it('wraps in both directions, preserving the terminal selection and copied spans', async () => {
-  const { search, terminal } = await find('FOO foo\r\nfOo', 'foo')
-  terminal.selectAll()
-  const selection = terminal.getSelection()
-  expect(selection).toBe('FOO foo\nfOo')
-  const before = search.spans()
-  expect(search.count).toBe(3)
-  search.next()
-  settle(search)
-  expect(search.index).toBe(0)
-  expect(search.spans()).toEqual([span(0, 0, 3), span(0, 4, 7), span(1, 0, 3, true)])
-  search.previous()
-  settle(search)
-  expect(search.index).toBe(2)
-  expect(search.spans()[0]).toEqual(span(0, 0, 3, true))
-  search.next()
-  settle(search)
-  expect(search.index).toBe(0)
-  expect(terminal.getSelection()).toBe(selection)
-  search.dispose()
-  terminal.dispose()
-  expect(before).toEqual([span(0, 0, 3), span(0, 4, 7), span(1, 0, 3)])
-})
 
 it.each([
   ['x界', '界', span(0, 1, 3)],
@@ -88,73 +63,31 @@ it('matches soft wraps only and clips partially visible matches at both edges', 
   )
   expect(search.count).toBe(1)
   expect(search.spans()).toEqual([])
-  search.next()
+  terminal.scrollToTop()
   settle(search)
-  expect(search.spans()).toEqual([span(0, 4, 8, true), span(1, 0, 8, true)])
+  expect(search.spans()).toEqual([span(0, 4, 8), span(1, 0, 8)])
   terminal.scrollBy(1)
   settle(search)
-  expect(search.spans()).toEqual([span(0, 0, 8, true), span(1, 0, 8, true)])
+  expect(search.spans()).toEqual([span(0, 0, 8), span(1, 0, 8)])
   terminal.scrollBy(1)
   settle(search)
-  expect(search.spans()).toEqual([span(0, 0, 8, true)])
+  expect(search.spans()).toEqual([span(0, 0, 8)])
 })
 
-it('does not join hard breaks and navigates an empty result set safely', async () => {
+it('does not join hard breaks and returns an empty result set', async () => {
   const { search } = await find('abcd\r\nEFGH', 'dE', 4, 2)
-  search.next()
-  search.previous()
   settle(search)
   expect(search.count).toBe(0)
-  expect(search.index).toBeNull()
-  expect(search.spans()).toEqual([])
-})
-
-it('resumes primary selection after switching screens and reflects rewrites', async () => {
-  const { search, terminal } = await find('X X', 'X')
-  search.next()
-  terminal.write('\x1b[?1049h\x1b[H X')
-  settle(search)
-  expect(search.count).toBe(1)
-  expect(search.index).toBeNull()
-  expect(search.spans()).toEqual([span(0, 1, 2)])
-  terminal.write('\x1b[?1049l')
-  settle(search)
-  expect(search.count).toBe(2)
-  expect(search.index).toBe(0)
-  expect(search.spans()).toEqual([span(0, 0, 1), span(0, 2, 3, true)])
-  terminal.write('\r   ')
-  settle(search)
-  expect(search.count).toBe(0)
-  expect(search.index).toBeNull()
   expect(search.spans()).toEqual([])
 })
 
 it('replaces pre-reflow coordinates with the new wrapped range', async () => {
   const { search, terminal } = await find('...abcD', 'abcd', 10, 4)
   expect(search.spans()).toEqual([span(0, 3, 7)])
-  search.next()
   terminal.resize({ columns: 5 })
   terminal.scrollToTop()
   settle(search)
-  expect(search.index).toBeNull()
   expect(search.spans()).toEqual([span(0, 3, 5), span(1, 0, 2)])
-})
-
-it('reveals a history hit and releases it on eviction', async () => {
-  const { search, terminal } = await find('find\r\n' + 'z\r\n'.repeat(700), 'find')
-  expect(search.count).toBe(1)
-  expect(search.spans()).toEqual([])
-  search.next()
-  settle(search)
-  expect(terminal.scrollbar.offset).toBe(0)
-  expect(search.spans()).toEqual([span(0, 0, 4, true)])
-  terminal.scrollToBottom()
-  terminal.setScrollbackLimit(10)
-  terminal.write('y\r\n'.repeat(2100))
-  settle(search)
-  expect(search.count).toBe(0)
-  expect(search.index).toBeNull()
-  expect(search.spans()).toEqual([])
 })
 
 it('copies only visible matches from a dense page, even after Wasm memory grows', async () => {
@@ -165,15 +98,13 @@ it('copies only visible matches from a dense page, even after Wasm memory grows'
   expect(before[0]).toEqual(span(0, 0, 1))
   expect(before.at(-1)).toEqual(span(9, 79, 80))
   terminal.runtime.exports.memory.grow(1)
-  search.next()
   settle(search)
-  expect(search.spans().at(-1)).toEqual(span(9, 79, 80, true))
+  expect(search.spans().at(-1)).toEqual(span(9, 79, 80))
   expect(before.at(-1)).toEqual(span(9, 79, 80))
 })
 
 it('allows either disposal order and rejects reads after disposal', async () => {
   const { search, terminal } = await find('x', 'x')
-  search.next()
   terminal.dispose()
   expect(() => search.feed()).toThrow('disposed')
   expect(() => search.spans()).toThrow('disposed')
@@ -210,40 +141,27 @@ it('qualifies the first alternate cell omitted by native navigation', async () =
   const { search } = await find('\x1b[?1049h\x1b[HX', 'X')
   expect(search.spans()).toEqual([span(0, 0, 1)])
   expect(search.count).toBe(0)
-  search.next()
-  expect(search.index).toBeNull()
 })
 
 it('qualifies reversed active page order across a page split', async () => {
   const { search } = await find(beforeBoundary + 'X\r\nX', 'X')
   expect(search.count).toBe(2)
-  search.next()
-  settle(search)
-  expect(search.index).toBe(0)
-  expect(search.spans()).toEqual([span(8, 0, 1, true), span(9, 0, 1)])
-  search.next()
-  settle(search)
-  expect(search.index).toBe(1)
-  expect(search.spans()).toEqual([span(8, 0, 1), span(9, 0, 1, true)])
+  expect(search.withMatches(false, (_, at) => [at(0).start.y, at(1).start.y])).toEqual([572,573])
 })
 
 it('qualifies a viewport-only match soft-wrapped between active pages', async () => {
   const { search } = await find(beforeBoundary + ' '.repeat(79) + 'XZ', 'XZ')
   expect(search.spans()).toEqual([span(8, 79, 80), span(9, 0, 1)])
   expect(search.count).toBe(0)
-  search.next()
-  expect(search.index).toBeNull()
 })
 
 it('qualifies duplicate native history results when a wrapped page overlaps the active area', async () => {
   const { search } = await find('X' + beforeBoundary + 'a'.repeat(81) + '\r\n'.repeat(10), 'X')
   expect(search.count).toBe(2)
-  for (const index of [0, 1]) {
-    search.next()
-    settle(search)
-    expect(search.index).toBe(index)
-    expect(search.spans()).toEqual([span(0, 0, 1, true)])
-  }
+  expect(search.withMatches(false, (_, at) => [at(0),at(1)])).toEqual([
+    {start:{x:0,y:0},end:{x:0,y:0}},
+    {start:{x:0,y:0},end:{x:0,y:0}},
+  ])
 })
 
 it('reads indexed screen coordinates lazily, including wide tails and offscreen matches', async () => {

@@ -7,8 +7,6 @@ import type { TerminalSize } from './types.js'
 const SearchData = {
   Status: 1,
   TotalMatches: 3,
-  SelectedIndex: 4,
-  SelectedMatch: 5,
   Matches: 6,
   ViewportMatches: 7,
 } as const
@@ -129,35 +127,18 @@ export class NativeSearch {
     return this.scalar(SearchData.TotalMatches)
   }
 
-  get index(): number | null {
-    return this.scalar(SearchData.SelectedIndex)
-  }
-
-  next(): void {
-    const result = this.runtime.exports.ghostty_search_select_next(this.active)
-    if (result !== GhosttyResult.NoValue) assertGhosttyResult('ghostty_search_select_next', result)
-  }
-
-  previous(): void {
-    const result = this.runtime.exports.ghostty_search_select_prev(this.active)
-    if (result !== GhosttyResult.NoValue) assertGhosttyResult('ghostty_search_select_prev', result)
-  }
-
   dispose(): void {
     if (!this.handle) return
     this.runtime.exports.ghostty_search_free(this.handle)
     this.handle = 0
   }
 
-  private scalar(data: typeof SearchData.Status | typeof SearchData.TotalMatches): number
-  private scalar(data: typeof SearchData.SelectedIndex): number | null
-  private scalar(data: number): number | null {
+  private scalar(data: number): number {
     const handle = this.active
     const { exports, memory } = this.runtime
     const out = memory.borrow(scalarBytes)
     try {
       const result = exports.ghostty_search_get(handle, data, out)
-      if (data === SearchData.SelectedIndex && result === GhosttyResult.NoValue) return null
       assertGhosttyResult('ghostty_search_get', result)
       return memory.view.getUint32(out, true)
     } finally {
@@ -165,12 +146,23 @@ export class NativeSearch {
     }
   }
 
-  spans(selected = this.selectedHit()): readonly SearchSpan[] {
+  spans(selected?: SearchHit): readonly SearchSpan[] {
     const size = this.terminal.size
     const { offset } = this.terminal.scrollbar
     return this.withMatches(true, (length, at) => {
       const spans: SearchSpan[] = []
-      for (let i = 0; i < length; i++) appendSpans(spans, at(i), selected, offset, size)
+      let first = 0
+      let last = length
+      while (first < last) {
+        const mid = Math.floor((first + last) / 2)
+        if (at(mid).end.y < offset) first = mid + 1
+        else last = mid
+      }
+      for (let i = first; i < length; i++) {
+        const hit = at(i)
+        if (hit.start.y >= offset + size.rows) break
+        appendSpans(spans, hit, selected, offset, size)
+      }
       return spans
     })
   }
@@ -213,22 +205,6 @@ export class NativeSearch {
     } finally {
       if (matches) memory.free(matches, bytes)
       matches = 0
-    }
-  }
-
-  private selectedHit(): SearchHit | undefined {
-    const handle = this.active
-    const { exports, memory } = this.runtime
-    const length = this.coordinate.size + this.selection.size
-    const scratch = memory.borrow(length)
-    const selected = scratch + this.coordinate.size
-    try {
-      const result = exports.ghostty_search_get(handle, SearchData.SelectedMatch, selected)
-      if (result === GhosttyResult.NoValue) return undefined
-      assertGhosttyResult('ghostty_search_get(SELECTED_MATCH)', result)
-      return this.hit(selected, scratch)
-    } finally {
-      memory.release(scratch, length)
     }
   }
 
