@@ -40,7 +40,15 @@ export function createFindBar(terminal: FindTerminal, container: HTMLElement): F
   }
 
   function update(event: TerminalSearchEvent): void {
-    if (!subscription || !query || event.query !== query) return
+    if (!subscription) return
+    if (event.phase === SearchPhase.idle) {
+      command++
+      query = ''
+      input.value = ''
+      show('')
+      return
+    }
+    if (!query || event.query !== query) return
     const active = event.phase === SearchPhase.complete || event.phase === SearchPhase.searching
     show(statusLabel(event), active && event.count > 0)
   }

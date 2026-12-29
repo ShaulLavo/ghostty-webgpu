@@ -47,7 +47,7 @@ function activePage(terminal: GhosttyTerminal, query: string) {
       columns,
       rows,
       screen: terminal.activeScreen,
-      node: memory.view.getUint32(output + ref.fields.node!.offset, true),
+      pageAddress: memory.view.getUint32(output + ref.fields.node!.offset, true),
       editableWrap: editableWrap(terminal, row, top, query.length),
     }
   } finally {
@@ -98,7 +98,7 @@ export class SearchBoundary {
       last.rows === page.rows &&
       last.screen === page.screen &&
       last.row === page.row &&
-      last.node === page.node &&
+      last.pageAddress === page.pageAddress &&
       this.origin?.point()?.y === 0
     )
   }

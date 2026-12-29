@@ -131,3 +131,30 @@ it('bounds highlight transfer for overlapping matches and keeps the current hit 
   ])
   expect(first.spans.length).toBeLessThanOrEqual(13)
 })
+
+it('keeps the requested history index through a partial refresh after navigation', async () => {
+  const session = await create()
+  const crlf = '\r\n'
+  session.write(
+    'XZ' + crlf.repeat(100) + 'XZ' + crlf.repeat(19954) + ' '.repeat(79) + 'XZ' + crlf.repeat(9),
+  )
+  const first = await result(session, () => session.search('XZ'))
+  expect(first).toMatchObject({ count: 3, index: 0 })
+  // Advance the slice clock deterministically so the next refresh yields before row 100.
+  let clock = 0
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 0.6))
+  try {
+    const next = await result(session, () => session.searchNext())
+    expect(session.scrollbar.offset).toBe(100)
+    expect(next).toMatchObject({ count: 3, index: 1 })
+    expect(next.spans).toContainEqual({ row: 0, start: 0, end: 2, current: true })
+    const oldest = await result(session, () => session.searchNext())
+    expect(oldest.index).toBe(2)
+    expect(session.scrollbar.offset).toBe(0)
+    const previous = await result(session, () => session.searchPrevious())
+    expect(previous.index).toBe(1)
+    expect(previous.spans).toContainEqual({ row: 0, start: 0, end: 2, current: true })
+  } finally {
+    now.mockRestore()
+  }
+})

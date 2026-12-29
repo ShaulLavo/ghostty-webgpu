@@ -212,3 +212,16 @@ it('releases an active search, its subscription and controls on disposal', () =>
   expect(f.terminal.search).toHaveBeenCalledOnce()
   expect(f.terminal.clearSearch).toHaveBeenCalledOnce()
 })
+
+it('drops the query and controls when the session cancels a search', () => {
+  using f = fixture()
+  f.bar.open()
+  f.edit('build')
+  f.emit({})
+  f.emit({ phase: SearchPhase.idle, query: '', count: 0, index: null })
+  expect(f.input.value).toBe('')
+  expect(f.status.textContent).toBe('')
+  expect(f.button('Next match').disabled).toBe(true)
+  expect(f.button('Previous match').disabled).toBe(true)
+  expect(f.terminal.clearSearch).not.toHaveBeenCalled()
+})

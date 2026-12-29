@@ -127,19 +127,25 @@ export class SessionSearch {
   }
 
   private select(results: SearchBoundary, changed: boolean, complete: boolean): boolean {
-    if (this.alternate !== this.owner.session.alternateScreen || !results.count) {
+    if (this.alternate !== this.owner.session.alternateScreen || (complete && !results.count)) {
       this.index = null
       this.selected = undefined
       this.alternate = this.owner.session.alternateScreen
     }
     if (!results.count) {
+      this.selected = undefined
       if (complete) this.moves = 0
       return false
     }
     const reveal = this.index === null || this.moves !== 0
-    if (!changed && !reveal) return false
+    if (!changed && !reveal && this.selected) return false
     const count = results.count
     const next = (this.index ?? 0) + this.moves
+    // A refresh may initially cover only the newest page. Never wrap against a partial count.
+    if (!complete && (next < 0 || next >= count)) {
+      this.selected = undefined
+      return false
+    }
     this.index = ((next % count) + count) % count
     this.moves = 0
     this.selected = results.at(this.index)
@@ -154,7 +160,7 @@ export class SessionSearch {
       Object.freeze({
         phase,
         count,
-        index: this.index,
+        index: this.selected ? this.index : null,
         alternateScreen: this.owner.session.alternateScreen,
         revision: this.owner.session.revision,
         query: phase === SearchPhase.idle ? '' : this.query,
