@@ -952,6 +952,33 @@ describe('terminal scrollbar in Chromium', () => {
     expect(controller.visible).toBe(true)
   })
 
+  it('retires a held thumb when scrollback disappears and ignores the old release', () => {
+    const actions = scrollbarActions()
+    const controller = createTerminalScrollbar({
+      actions: actions.controller,
+      clock: new FakeScrollbarClock(),
+      root: appendRoot(48, 200),
+      snapshot: scrollbar(80, 100, 20),
+    })
+    cleanups.push(() => controller.dispose())
+    const captured = installPointerCapture(controller.element)
+    const thumb = controller.thumb.getBoundingClientRect()
+    const y = thumb.top + thumb.height / 2
+    dispatchPointer(controller.element, 'pointerdown', thumb.left, y)
+    expect(captured.has(7)).toBe(true)
+    controller.update(scrollbar(0, 20, 20))
+    expect(captured.size).toBe(0)
+    expect(controller.visible).toBe(false)
+    expect(controller.hasPendingTimer).toBe(false)
+    dispatchPointer(controller.element, 'pointerdown', thumb.left, y)
+    expect(controller.dragging).toBe(false)
+    controller.update(scrollbar(80, 100, 20))
+    dispatchPointer(controller.element, 'pointerup', thumb.left, thumb.top)
+    expect(actions.calls).toEqual([])
+    controller.notifyActivity()
+    expect(controller.visible).toBe(true)
+  })
+
   it('restores a hidden updated thumb before deciding between paging and dragging', () => {
     const root = appendRoot(48, 200)
     const actions = scrollbarActions()
