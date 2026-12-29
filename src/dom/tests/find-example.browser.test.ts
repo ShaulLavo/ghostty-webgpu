@@ -1,9 +1,9 @@
 import { expect, expectTypeOf, it, vi } from 'vitest'
 import { cdp, server, userEvent } from 'vitest/browser'
-import type { TerminalApi } from '../../dom/terminal-api.js'
+import type { TerminalApi } from 'ghostty-webgpu'
 import { EventEmitter } from '../../term/events.js'
 import { SearchPhase, type TerminalSearchEvent } from '../../term/search-types.js'
-import { createFindBar } from './index.js'
+import { createFindBar } from '../../../site/src/examples/find.js'
 
 type FindTerminal = Parameters<typeof createFindBar>[0]
 
@@ -13,6 +13,7 @@ function fixture() {
   document.body.append(slot, grid)
   const events = new EventEmitter<TerminalSearchEvent>()
   const terminal = {
+    element: slot,
     search: vi.fn<FindTerminal['search']>(),
     searchNext: vi.fn<FindTerminal['searchNext']>(),
     searchPrevious: vi.fn<FindTerminal['searchPrevious']>(),

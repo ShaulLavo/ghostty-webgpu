@@ -2,4 +2,4 @@
 'ghostty-webgpu': patch
 ---
 
-Find text in terminal history with highlighted matches, a result count and keyboard navigation. Use the search API on its own or load the optional find bar from `ghostty-webgpu/find`.
+Search retained terminal output with highlighted matches, result counts and next and previous navigation. The guide includes a find bar you can copy into your app.

@@ -169,18 +169,8 @@ it.each(['canvas2d-fill-text', 'worker-gl'] as const)(
     slot.style.height = 'auto'
     slot.style.maxWidth = '100%'
     terminal.element!.parentElement!.before(slot)
-    const { createFindBar } = await import('../../../dist/extensions/find/index.js')
+    const { createFindBar } = await import('../../../site/src/examples/find.js')
     const bar = createFindBar(terminal, slot)
-    terminal.element!.addEventListener(
-      'keydown',
-      (event) => {
-        if (event.key !== 'F3') return
-        event.preventDefault()
-        event.stopPropagation()
-        bar.open()
-      },
-      { capture: true },
-    )
     try {
       terminal.focus()
       await userEvent.keyboard('{F3}build')
@@ -196,6 +186,11 @@ it.each(['canvas2d-fill-text', 'worker-gl'] as const)(
       )
       if (mode === 'canvas2d-fill-text') await saveScreenshot('find-bar.png')
       await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+      await vi.waitFor(() => expect(label.textContent).toBe('1 of 2'), wait)
+      await userEvent.keyboard('{Escape}')
+      expect(marks(terminal)).toBeNull()
+      expect(document.activeElement).toBe(terminal.textarea)
+      await userEvent.keyboard('{F3}build')
       await vi.waitFor(() => expect(label.textContent).toBe('1 of 2'), wait)
       await terminal.reset()
       await vi.waitFor(() => expect(label.textContent).toBe(''), wait)

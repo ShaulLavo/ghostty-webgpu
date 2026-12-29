@@ -9,6 +9,7 @@ import { browserHangCaps } from './src/tests/hang-caps.ts'
 import { workerChunkFixture } from './scripts/browser/worker-chunk-fixture.ts'
 import { swiftShaderArgs, swiftShaderEnv } from './scripts/browser/swiftshader-launch.mjs'
 import { BrowserName, NodePlatform } from './scripts/platform.ts'
+import { packageAliases } from './site/scripts/package-aliases.ts'
 
 // Vitest's browser worker plugin only injects __vitest_browser_runner__ for static ?worker_file URLs.
 function dynamicUrlWorkerRunner(): Plugin {
@@ -81,6 +82,7 @@ export function createBrowserTestConfig() {
   )
   return {
     cacheDir,
+    resolve: { alias: packageAliases },
     // Keep lazy dependency optimization from reloading an active browser test.
     optimizeDeps: {
       include: ['@discoveryjs/json-ext', '@shaulavo/hotkeys', '@xterm/xterm', '@xterm/addon-webgl'],

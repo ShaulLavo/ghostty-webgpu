@@ -33,6 +33,6 @@ Remove `TextDecoder` / `TextEncoder` wrappers from your WebSocket hot path. Set 
 
 - **Download size:** `ghostty-web` 0.4.0 downloads `146.1 KiB` brotli (41 ms PC / 61 ms Mac unthrottled cold paint). `ghostty-webgpu` downloads `269.2 KiB` brotli (80 ms PC / 101 ms Mac) because it ships the unpatched upstream `libghostty-vt` build, `bridge.wasm`, and the Canvas pixel compositor alongside the GPU renderers.
 - **Heavy output and stability:** In the November 2026 five-way suite, `ghostty-webgpu` uses a fraction of `ghostty-web`'s CPU on dense output and 16-terminal workloads, and stays stable under the unpaced 1 MiB write-queue overload and Unicode bursts where `ghostty-web` 0.4.0 crashes. See [Benchmarks](https://ghostty.shaulavo.dev/docs/concepts/benchmarks/) and [correctness](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/correctness.md).
-- **Feature scope:** DEC mode 2026 synchronized output, mode 2027 grapheme clustering, opt-in GSUB ligatures, lazy BiDi, OSC 8 links, and host-side link providers are shipped. [Search retained output](https://ghostty.shaulavo.dev/docs/guides/find/) with the optional Find bar. Sixel and Kitty images remain unsupported.
+- **Feature scope:** DEC mode 2026 synchronized output, mode 2027 grapheme clustering, opt-in GSUB ligatures, lazy BiDi, OSC 8 links, and host-side link providers are shipped. [Search retained output](https://ghostty.shaulavo.dev/docs/guides/find/) with the search API. Sixel and Kitty images remain unsupported.
 
 </Aside>

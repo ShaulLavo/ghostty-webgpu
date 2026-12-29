@@ -32,7 +32,7 @@ WebGPU needs a secure context and a hardware adapter. Without one, the terminal 
 - Worker entry: WebGPU and WebGL2 rendering, host-side link providers, and keyboard link discovery are implemented. No Canvas modes. Hotkeys are main-entry only.
 - Accessibility: opt-in text mirror and live region (`accessibility: {}`). No screen-reader audit yet.
 - Clipboard: OSC 52 writes are denied unless the host sets a `clipboardWrite` policy. OSC 52 reads get no reply.
-- Main-thread and worker terminals search retained output. [Find in terminal output](../site/src/content/docs/docs/guides/find.mdx) covers the optional `ghostty-webgpu/find` bar and custom controls.
+- Main-thread and worker terminals search retained output. [Find in terminal output](../site/src/content/docs/docs/guides/find.mdx) covers the search commands, events and a copyable find bar.
 - Sixel and Kitty images remain unsupported.
 - Ligatures: opt-in `ligatures` option; see [optional ligatures](api.md#optional-ligatures).
 - VT conformance: 167 of 169 selected cases pass. Full conformance is not claimed. See [correctness](correctness.md).

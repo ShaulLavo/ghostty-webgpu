@@ -1,4 +1,4 @@
-import { SearchPhase, type TerminalSearchEvent } from '../../term/search-types.js'
+import { SearchPhase, type TerminalSearchEvent } from 'ghostty-webgpu'
 
 export const searching = 'Searching…'
 export const failed = 'Search failed'

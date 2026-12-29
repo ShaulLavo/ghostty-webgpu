@@ -20,6 +20,7 @@ import type { RenderSchedulerClock } from '../../render/shared/scheduler.js'
 import { TerminalSession } from '../../term/session.js'
 import type { TerminalAccessibilityController } from '../accessibility.js'
 import { createTerminalElements } from '../elements.js'
+import type { HostFrame } from '../frames/host-frame.js'
 import type { TerminalSubmittedSnapshot } from '../submitted-frame.js'
 import { createGhosttyWebGpuTerminalFromSession } from '../terminal.js'
 import { saveScreenshot } from '../../tests/artifacts.js'
@@ -150,9 +151,9 @@ function controller(terminal: object): TerminalAccessibilityController {
 }
 
 function submittedSnapshot(terminal: object): RendererTextFrameSnapshot {
-  const value = Reflect.get(terminal, 'lastFrame') as RendererTextFrameSnapshot | undefined
-  expect(value).toBeDefined()
-  return value!
+  const frame = Reflect.get(terminal, 'frame') as HostFrame
+  expect(frame.snapshot).toBeDefined()
+  return frame.snapshot!
 }
 
 async function expectDisplayed(

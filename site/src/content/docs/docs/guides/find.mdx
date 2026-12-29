@@ -1,31 +1,41 @@
 ---
 title: Find in terminal output
-description: Add a Find bar to a main-thread or worker terminal, or use search events to build your own controls.
+description: Search retained text, follow the result count and navigate between highlighted matches.
 ---
 
 import { Code } from '@astrojs/starlight/components'
-import sample from '../../../../examples/find.ts?raw'
+import commands from '../../../../examples/find-commands.ts?raw'
+import bar from '../../../../examples/find.ts?raw'
+import controls from '../../../../examples/find-utils.ts?raw'
 
-To find a command in scrollback, give your app a Find button and an empty container beside the terminal. Keep the container outside the grid so the bar leaves the top row visible. After `await terminal.open(host)`, call `attachFind(terminal, slot, button)`. The first click or F3 keypress loads `ghostty-webgpu/find`.
+Call `terminal.search(query)` to highlight matches and reveal the newest one. Use `searchNext()` to move to an older match and `searchPrevious()` to go back. Both wrap at the ends. Call `clearSearch()` to remove the highlights. Your text selection and clipboard stay intact.
 
-<Code code={sample} lang='ts' title='find.ts' />
+Subscribe to the `search` event before starting a search. A new query replaces the current one. Worker commands return promises that acknowledge the command. The event tells you when the scan finishes.
 
-The bar starts hidden. `open()` focuses the field and selects any existing query. Change F3 to your preferred shortcut. The bar listens for keys only inside its own controls.
+<Code code={commands} lang='ts' title='find-commands.ts' />
 
-- **Enter** moves to the next match. **Shift+Enter** moves to the previous match.
-- **Escape** and the close button clear the search and return focus to the terminal.
-- `close()` clears the query and hides the bar without moving focus to the terminal. Call the cleanup function from the example before disposing the terminal. It removes the click listener and calls `bar.dispose()` to remove the controls.
+The same commands and event work on a headless `TerminalSession`. Search covers the active screen and its retained history. If a program such as Vim switches to the alternate screen, `alternateScreen` becomes true and the count refers to that screen. Search matches plain text across soft wraps and ignores case for ASCII letters.
 
-Style `bar.element` with the `.ghostty-find` selector. For example, set `color-scheme: dark` on the container for dark system colors. Target `.ghostty-find input`, `.ghostty-find output`, and `.ghostty-find button` to style the field, status, and controls.
+## Read the results
 
-## Build your own controls
+Use `query` to match events to the search field. The `index` is zero-based, newest first, or `null` when no match is selected.
 
-One search runs per terminal. Use `terminal.search(query)` to start or replace it, `searchNext()` and `searchPrevious()` to navigate, and `clearSearch()` to remove the highlights. Worker commands return promises. Subscribe with `terminal.on('search', listener)` before starting a search and call `dispose()` on the subscription when you finish.
+- During `searching`, `count` is the number of matches found so far. Show a total only for `complete`.
+- If the phase is `limited`, try a shorter or more specific query. An `error` means the scan failed.
+- When the phase becomes `idle`, clear the field and count.
 
-Search covers the active screen and its retained history. When an app such as Vim uses the alternate screen, `alternateScreen` is true and the count refers to that screen. Search uses plain text and ignores case for ASCII letters. You can search only the lines the terminal still retains.
+Each event includes the terminal `revision` and the visible highlights in `spans`. Each span describes one zero-based viewport `row`, a logical `start` column and an exclusive `end` column. The current match has `current` set to true. A wrapped match can cover several rows, and adjacent matches can share a span.
 
-Use the event's `query` to match results to the field. The `index` is zero-based in newest-first order, or `null` when no match is selected. While `phase` is `searching`, `count` reports matches found so far. Show a total only for `complete`. If the phase is `limited`, the search stopped early. Ask the user to refine the query. An `error` means the search failed, and `idle` means no search is active.
+Queries can contain up to 4,096 UTF-8 bytes. A scan stops if it observes more than 100,000 matches or the shared Wasm memory grows by more than 32 MiB during the search. Checks run between native calls, so a call can exceed either limit.
 
-Each event includes `revision` and the visible matches in `spans`. Each span gives a zero-based viewport `row`, a logical `start` column and an exclusive `end` column. The current match has `current` set to true. A wrapped match can cover several spans. The terminal draws the marks separately from your selection.
+## Copy a find bar into your app
 
-Queries can contain up to 4,096 UTF-8 bytes. A scan stops if it observes more than 100,000 matches or the shared Wasm memory grows by more than 32 MiB during the search. These checks run between native calls, so a call can exceed either limit. Shorten an oversized query or use more specific text for a common match.
+Copy both files below into the same folder. After `await terminal.open(host)`, call `const bar = createFindBar(terminal, slot)`. Use a separate element above or below the terminal for `slot` so the bar leaves every row visible.
+
+Press **F3** in the terminal to open the bar. Change the shortcut in `find.ts` or call `bar.open()` from a button. **Enter** and **Shift+Enter** move between matches. **Escape** clears the search and returns focus to the terminal.
+
+Call `bar.dispose()` before disposing the terminal. This removes the controls, keyboard listener and subscription.
+
+<Code code={bar} lang='ts' title='find.ts' />
+
+<Code code={controls} lang='ts' title='find-utils.ts' />
