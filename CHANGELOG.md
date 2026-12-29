@@ -1,5 +1,12 @@
 # ghostty-webgpu
 
+## 0.3.52
+
+### Patch Changes
+
+- Prevent a late keyboard edit from duplicating committed text in a terminal that lost focus during composition.
+- Keep mouse reports, selection, links and touch scrolling aligned with the displayed cells when a page applies CSS zoom or scaling. Horizontal scrolling now sends left and right wheel events to mouse-aware applications.
+
 ## 0.3.51
 
 ### Patch Changes
