@@ -102,7 +102,7 @@ export class SessionSearch {
     const complete = search.status === SearchPhase.complete
     const moved = this.select(results, changed, complete)
     if (this.disposed || this.dirty) return
-    if (changed || moved) this.spans = Object.freeze(search.spans(this.selected).map(span => Object.freeze(span)))
+    if (changed || moved) this.spans = search.spans(this.selected)
     if (!complete) this.schedule()
     this.publish(complete ? SearchPhase.complete : SearchPhase.searching, results.count)
   }

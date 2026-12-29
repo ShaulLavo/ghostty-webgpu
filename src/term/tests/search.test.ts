@@ -109,3 +109,16 @@ it('keeps sessions independent and settles on the exact count after streaming lo
   expect(final.count).toBe(1509)
   expect(final.spans.some(span=>span.current)).toBe(true)
 })
+
+it('bounds highlight transfer for overlapping matches and keeps the current hit distinct', async () => {
+  const session = await create()
+  session.write('a'.repeat(800))
+  const first = await result(session, () => session.search('a'.repeat(161)))
+  expect(first.count).toBe(640)
+  expect(first.spans.filter(span => span.current)).toEqual([
+    {row:7,start:79,end:80,current:true},
+    {row:8,start:0,end:80,current:true},
+    {row:9,start:0,end:80,current:true},
+  ])
+  expect(first.spans.length).toBeLessThanOrEqual(13)
+})

@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
+import { saveScreenshot } from '../../tests/artifacts.js'
 import { Terminal as WorkerTerminal, TerminalWorkerPool } from '../../../dist/worker/index.js'
 import { Terminal } from '../terminal.js'
 import type { TerminalApi } from '../terminal-api.js'
@@ -136,7 +138,6 @@ it.each(['canvas2d-fill-text','worker-gl'] as const)('uses the app shortcut, nav
   slot.style.height='auto'
   terminal.element!.parentElement!.before(slot)
   const {createFindBar}=await import('../../../dist/extensions/find/index.js')
-  const {userEvent}=await import('vitest/browser')
   const bar=createFindBar(terminal,slot)
   terminal.element!.addEventListener('keydown', event=>{
     if(event.key!=='F3')return
@@ -155,6 +156,7 @@ it.each(['canvas2d-fill-text','worker-gl'] as const)('uses the app shortcut, nav
       expect(alpha(terminal,6,0)).toBeGreaterThan(0)
     },wait)
     expect(bar.element.getBoundingClientRect().bottom).toBeLessThanOrEqual(terminal.element!.getBoundingClientRect().top)
+    if (mode==='canvas2d-fill-text') await saveScreenshot('find-bar.png')
     await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
     await vi.waitFor(()=>expect(label.textContent).toBe('1 of 2'),wait)
     await userEvent.keyboard('{Escape}')
@@ -163,4 +165,25 @@ it.each(['canvas2d-fill-text','worker-gl'] as const)('uses the app shortcut, nav
     expect(input).not.toHaveBeenCalled()
     expect(errors).toEqual([])
   }finally{bar.dispose()}
+})
+
+it('reprojects onto a replacement surface after hidden output and a move',async()=>{
+  const terminal=await Terminal.create({rendererMode:'canvas2d-fill-text',padding:9})
+  terminals.push(terminal)
+  const first=container()
+  await terminal.open(first)
+  terminal.write('build')
+  terminal.search('build')
+  await vi.waitFor(()=>expect(alpha(terminal,0,0)).toBeGreaterThan(0),wait)
+  expect(await terminal.releaseSurface()).toBe('released')
+  terminal.write('\r\x1b[2K    build')
+  await terminal.prepareSurface()
+  await vi.waitFor(()=>expect(alpha(terminal,4,0)).toBeGreaterThan(0),wait)
+  await terminal.moveTo(container())
+  await terminal.prepareSurface()
+  await vi.waitFor(()=>{
+    expect(alpha(terminal,0,0)).toBe(0)
+    expect(alpha(terminal,4,0)).toBeGreaterThan(0)
+  },wait)
+  expect(first.querySelector('[data-ghostty-search]')).toBeNull()
 })

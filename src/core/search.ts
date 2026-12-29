@@ -2,7 +2,7 @@ import { CellData, CellWide, GhosttyResult, PointTag } from './abi.js'
 import { assertGhosttyResult, createGhosttyError } from './error.js'
 import { fieldOffset, requireLayout } from './memory.js'
 import type { GhosttyTerminal } from './terminal.js'
-import type { TerminalSize } from './types.js'
+import { viewportSpans, type SearchSpan } from './search-utils.js'
 
 const SearchData = {
   Status: 1,
@@ -21,36 +21,6 @@ export type SearchHit = {
 }
 
 type MatchReader<T> = (length: number, at: (i: number) => SearchHit) => T
-
-interface SearchSpan {
-  readonly row: number
-  readonly start: number
-  readonly end: number
-  readonly current: boolean
-}
-
-function appendSpans(
-  spans: SearchSpan[],
-  hit: SearchHit,
-  selected: SearchHit | undefined,
-  offset: number,
-  size: TerminalSize,
-): void {
-  const first = hit.start.y - offset
-  const last = hit.end.y - offset
-  if (last < 0 || first >= size.rows) return
-  const current =
-    selected?.start.y === hit.start.y &&
-    selected.start.x === hit.start.x &&
-    selected.end.y === hit.end.y &&
-    selected.end.x === hit.end.x
-  const bottom = Math.min(last, size.rows - 1)
-  for (let row = Math.max(first, 0); row <= bottom; row++) {
-    const start = row === first ? hit.start.x : 0
-    const end = row === last ? Math.min(hit.end.x + 1, size.columns) : size.columns
-    spans.push({ row, start, end, current })
-  }
-}
 
 function createSearch(terminal: GhosttyTerminal, query: string): number {
   const { memory, layouts, exports } = terminal.runtime
@@ -149,22 +119,9 @@ export class NativeSearch {
   spans(selected?: SearchHit): readonly SearchSpan[] {
     const size = this.terminal.size
     const { offset } = this.terminal.scrollbar
-    return this.withMatches(true, (length, at) => {
-      const spans: SearchSpan[] = []
-      let first = 0
-      let last = length
-      while (first < last) {
-        const mid = Math.floor((first + last) / 2)
-        if (at(mid).end.y < offset) first = mid + 1
-        else last = mid
-      }
-      for (let i = first; i < length; i++) {
-        const hit = at(i)
-        if (hit.start.y >= offset + size.rows) break
-        appendSpans(spans, hit, selected, offset, size)
-      }
-      return spans
-    })
+    return this.withMatches(true, (length, at) =>
+      viewportSpans(length, at, selected, offset, size),
+    )
   }
 
   /** Read synchronously without mutating the terminal or search. Only copied hits may escape. */

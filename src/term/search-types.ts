@@ -8,13 +8,8 @@ export const SearchPhase = {
 
 export type SearchPhase = (typeof SearchPhase)[keyof typeof SearchPhase]
 
-/** A logical viewport row and half-open range of columns, all zero-based. */
-export interface TerminalSearchSpan {
-  readonly row: number
-  readonly start: number
-  readonly end: number
-  readonly current: boolean
-}
+/** A highlighted run of cells. Adjacent matches may share one run. */
+export type TerminalSearchSpan = import('../core/search-utils.js').SearchSpan
 
 export interface TerminalSearchEvent {
   readonly query: string

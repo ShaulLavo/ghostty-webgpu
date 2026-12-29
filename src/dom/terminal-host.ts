@@ -1536,7 +1536,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private handleSearch(event: TerminalSearchEvent): void {
-    if (event.phase === SearchPhase.idle || !event.spans.length) this.removeSearchMarks()
+    if (event.phase === SearchPhase.idle || event.phase === SearchPhase.error || event.phase === SearchPhase.limited) this.removeSearchMarks()
     else {
       this.searchOverlay ??= new SearchOverlay(event)
       this.searchOverlay.result = event

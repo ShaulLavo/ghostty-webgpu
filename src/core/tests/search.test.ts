@@ -94,13 +94,13 @@ it('copies only visible matches from a dense page, even after Wasm memory grows'
   const { search, terminal } = await find('z'.repeat(80 * 400), 'z')
   expect(search.count).toBe(80 * 400)
   const before = search.spans()
-  expect(before).toHaveLength(800)
-  expect(before[0]).toEqual(span(0, 0, 1))
-  expect(before.at(-1)).toEqual(span(9, 79, 80))
+  expect(before).toHaveLength(10)
+  expect(before[0]).toEqual(span(0, 0, 80))
+  expect(before.at(-1)).toEqual(span(9, 0, 80))
   terminal.runtime.exports.memory.grow(1)
   settle(search)
-  expect(search.spans().at(-1)).toEqual(span(9, 79, 80))
-  expect(before.at(-1)).toEqual(span(9, 79, 80))
+  expect(search.spans().at(-1)).toEqual(span(9, 0, 80))
+  expect(before.at(-1)).toEqual(span(9, 0, 80))
 })
 
 it('allows either disposal order and rejects reads after disposal', async () => {

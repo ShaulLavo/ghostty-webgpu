@@ -29,6 +29,7 @@ export class SearchOverlay {
     mapper: RowBidiMapper | undefined,
   ): void {
     if (!root || !frame || !snapshot || snapshot.renderHeld) return
+    if (this.result.revision > frame.nativeRevision && this.painted?.revision === frame.nativeRevision) return
     if (this.result.revision !== frame.nativeRevision || !this.result.spans.length) {
       this.dispose()
       return
