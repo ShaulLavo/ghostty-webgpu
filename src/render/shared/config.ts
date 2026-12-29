@@ -1,4 +1,4 @@
-import { fontMetricsEqual, normalizeFontMetrics } from '../../term/font-metrics.js'
+import { normalizeFontMetrics } from '../../term/font-metrics.js'
 import type { TerminalFittedFont } from '../../term/types.js'
 import {
   defaultRendererTheme,
@@ -30,18 +30,6 @@ function nonEmptyString(name: string, value: string): string {
 function fittedFontWeight(name: string, value: number): number {
   if (Number.isInteger(value) && value >= 1 && value <= 1000) return value
   throw new RangeError(`${name} must be an integer from 1 to 1000`)
-}
-
-function fontSettingsEqual(left: TerminalFittedFont, right: TerminalFittedFont): boolean {
-  return (
-    fontMetricsEqual(left.settings.metrics, right.settings.metrics) &&
-    left.settings.boldWeight === right.settings.boldWeight &&
-    left.settings.family === right.settings.family &&
-    left.settings.letterSpacing === right.settings.letterSpacing &&
-    left.settings.lineHeight === right.settings.lineHeight &&
-    left.settings.size === right.settings.size &&
-    left.settings.weight === right.settings.weight
-  )
 }
 
 let animationFrameDepth = 0
@@ -108,22 +96,6 @@ export function copyFittedFont(font: TerminalFittedFont): TerminalFittedFont {
     pixelRatio: positiveFinite('font.pixelRatio', font.pixelRatio),
     settings,
   })
-}
-
-export function fittedFontsEqual(left: TerminalFittedFont, right: TerminalFittedFont): boolean {
-  if (!fontSettingsEqual(left, right)) return false
-  return (
-    left.charLeft === right.charLeft &&
-    left.charTop === right.charTop &&
-    left.cssCellHeight === right.cssCellHeight &&
-    left.cssCellWidth === right.cssCellWidth &&
-    left.deviceBaseline === right.deviceBaseline &&
-    left.deviceCellHeight === right.deviceCellHeight &&
-    left.deviceCellWidth === right.deviceCellWidth &&
-    left.deviceCharHeight === right.deviceCharHeight &&
-    left.deviceCharWidth === right.deviceCharWidth &&
-    left.pixelRatio === right.pixelRatio
-  )
 }
 
 export function fittedFontGeometryEquals(

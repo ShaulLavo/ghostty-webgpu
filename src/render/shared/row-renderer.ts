@@ -6,11 +6,11 @@ import { FrameObserver } from './frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { ReadRowsOptions, RenderCursorSnapshot, RenderRow } from '../../core/types.js'
 import type { TerminalFittedFont } from '../../term/types.js'
+import { fittedFontsEqual } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
   copyFittedFont,
-  fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
 } from './config.js'

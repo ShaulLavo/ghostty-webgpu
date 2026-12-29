@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TerminalFontSettings } from '../../term/types.js'
 import {
   calculateTerminalFittedFont,
-  fittedFontEquals,
+  fittedFontsEqual,
   type TerminalFontMeasurement,
 } from '../fit.js'
 import { projectPointerPosition, type CommittedPointerLayout } from '../pointer.js'
@@ -154,5 +154,5 @@ it('treats a font post metric change as a new fitted font', () => {
     1,
   )
   expect(first.settings.metrics).toEqual({ unitsPerEm: 1000, underlineThickness: 50 })
-  expect(fittedFontEquals(first, next)).toBe(false)
+  expect(fittedFontsEqual(first, next)).toBe(false)
 })

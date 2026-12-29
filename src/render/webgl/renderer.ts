@@ -23,12 +23,12 @@ import {
   acquireGlyphRasterizer,
   releaseGlyphRasterizer,
 } from '../shared/atlas/shared-rasterizer.js'
+import { fittedFontsEqual } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
   copyFittedFont,
   fittedFontGeometryEquals,
-  fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
 } from '../shared/config.js'

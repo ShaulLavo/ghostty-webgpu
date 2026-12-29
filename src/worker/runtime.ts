@@ -11,10 +11,11 @@ import type { DeviceLease, DeviceOwner } from '../render/webgpu/device-owner.js'
 import { LocalTerminalExecution } from '../dom/execution-local.js'
 import {
   calculateTerminalFittedFont,
-  fittedFontEquals,
+  calculateTerminalFitGrid,
+  fittedFontsEqual,
   gridEquals,
-  hasTerminalContent,
   paddingEquals,
+  terminalContentSize,
 } from '../term/fit-math.js'
 import type { GhosttyWebGpuRenderer } from '../dom/types.js'
 import type { InactiveCursorStyle } from '../render/shared/cursor.js'
@@ -408,34 +409,25 @@ export class TerminalWorkerRuntime {
     const initial = previous === undefined
     this.layout = layout
     execution.surface.wake()
-    const padding = layout.padding
-    const width = layout.width - padding.left - padding.right - layout.scrollbarWidth
-    const height = layout.height - padding.top - padding.bottom
-    if (layout.autoFit && (width <= 0 || height <= 0)) {
+    const { padding, width, height, scrollbarWidth } = layout
+    const size = layout.autoFit
+      ? terminalContentSize(width, height, padding, scrollbarWidth)
+      : execution.grid
+    if (!size) {
       // A hidden initial host still needs submission metadata, without a native resize.
       if (initial) execution.commitLayout(this.fit(layout), padding)
       return
     }
     const font = this.fit(layout)
-    const columns = layout.autoFit
-      ? Math.max(1, Math.floor(width / font.cssCellWidth))
-      : execution.grid.columns
-    const rows = layout.autoFit
-      ? Math.max(1, Math.floor(height / font.cssCellHeight))
-      : execution.grid.rows
+    const grid = calculateTerminalFitGrid(font, size)
+    const { columns, rows } = grid
     if (
       !gridChanged &&
       previous &&
       this.layoutFont &&
       layoutEquals(previous, layout) &&
-      fittedFontEquals(this.layoutFont, font) &&
-      gridEquals(execution.grid, {
-        columns,
-        rows,
-        cellWidth: font.cssCellWidth,
-        cellHeight: font.cssCellHeight,
-        pixelRatio: font.pixelRatio,
-      })
+      fittedFontsEqual(this.layoutFont, font) &&
+      gridEquals(execution.grid, grid)
     )
       return
     // No await splits the font, native grid and renderer commit.
@@ -443,13 +435,7 @@ export class TerminalWorkerRuntime {
     execution.commitLayout(font, padding)
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
-    execution.commands.resize({
-      columns,
-      rows,
-      cellWidth: font.cssCellWidth,
-      cellHeight: font.cssCellHeight,
-      pixelRatio: font.pixelRatio,
-    })
+    execution.commands.resize(grid)
     if (deferred) return
     this.renderer?.resize({ columns, rows })
     this.renderer?.refreshRows?.(0, rows - 1)
@@ -889,7 +875,7 @@ export class TerminalWorkerRuntime {
     if (!this.foreground || !this.layout || this.deferredLayout) return false
     if (this.shared.settled.holds(this.settleTarget)) return false
     const { width, height, padding, scrollbarWidth } = this.layout
-    return hasTerminalContent(width, height, padding, scrollbarWidth)
+    return terminalContentSize(width, height, padding, scrollbarWidth) !== undefined
   }
 
   // A page write; producer output is checked against each signal's watermark instead.

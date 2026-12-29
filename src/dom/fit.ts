@@ -1,17 +1,19 @@
 import {
   calculateTerminalFittedFont,
+  calculateTerminalFitGrid,
+  canonicalPadding,
   canonicalPixelRatio,
-  fittedFontEquals,
+  canonicalScrollbarWidth,
+  fittedFontsEqual,
   fontEquals,
   gridEquals,
   normalizeFont,
   paddingEquals,
-  positiveFinite,
+  terminalContentSize,
   type TerminalFitFont,
   type TerminalFitGrid,
   type TerminalFontMeasurement,
 } from '../term/fit-math.js'
-import { fontMetricsEqual } from '../term/font-metrics.js'
 import type { TerminalFittedFont, TerminalFontSettings } from '../term/types.js'
 import {
   normalizeTerminalElementPadding,
@@ -20,7 +22,7 @@ import {
   type TerminalElements,
 } from './elements.js'
 
-export { calculateTerminalFittedFont, fittedFontEquals, gridEquals }
+export { calculateTerminalFittedFont, fittedFontsEqual, gridEquals }
 export type { TerminalFitFont, TerminalFitGrid, TerminalFontMeasurement }
 
 export interface TerminalFitResult {
@@ -181,34 +183,6 @@ export function terminalPixelRatio(
   return canonicalPixelRatio(value ?? Number.NaN)
 }
 
-function canonicalCssLength(name: string, value: number, pixelRatio: number): number {
-  const devicePixels = Math.round(value * pixelRatio)
-  if (Number.isSafeInteger(devicePixels) && devicePixels >= 0) {
-    return devicePixels / pixelRatio
-  }
-  throw new RangeError(`${name} must map to a non-negative safe device-pixel value`)
-}
-
-function canonicalPadding(
-  padding: TerminalElementPadding,
-  pixelRatio: number,
-): TerminalElementPadding {
-  return Object.freeze({
-    bottom: canonicalCssLength('padding.bottom', padding.bottom, pixelRatio),
-    left: canonicalCssLength('padding.left', padding.left, pixelRatio),
-    right: canonicalCssLength('padding.right', padding.right, pixelRatio),
-    top: canonicalCssLength('padding.top', padding.top, pixelRatio),
-  })
-}
-
-function canonicalScrollbarWidth(value: number, pixelRatio: number): number {
-  if (value === 0) return 0
-  const positive = positiveFinite('scrollbar width', value)
-  const canonical = canonicalCssLength('scrollbar width', positive, pixelRatio)
-  if (canonical > 0) return canonical
-  return 1 / pixelRatio
-}
-
 function calculateFitResult(
   view: Window,
   container: HTMLElement,
@@ -223,9 +197,8 @@ function calculateFitResult(
   if (!size) return undefined
   const padding = canonicalPadding(desiredPadding, pixelRatio)
   const scrollbarWidth = canonicalScrollbarWidth(requestedScrollbarWidth, pixelRatio)
-  const availableWidth = size.width - padding.left - padding.right - scrollbarWidth
-  const availableHeight = size.height - padding.bottom - padding.top
-  if (availableWidth <= 0 || availableHeight <= 0) return undefined
+  const content = terminalContentSize(size.width, size.height, padding, scrollbarWidth)
+  if (!content) return undefined
   const font = measureContext
     ? fittedFontWithContext(measureContext, fontSettings, pixelRatio, fontResourcesChanged)
     : calculateTerminalFittedFont(
@@ -233,13 +206,7 @@ function calculateFitResult(
         measureDomFont(container.ownerDocument, fontSettings),
         pixelRatio,
       )
-  const grid: TerminalFitGrid = Object.freeze({
-    cellHeight: font.cssCellHeight,
-    cellWidth: font.cssCellWidth,
-    columns: Math.max(2, Math.floor(availableWidth / font.cssCellWidth)),
-    pixelRatio,
-    rows: Math.max(1, Math.floor(availableHeight / font.cssCellHeight)),
-  })
+  const grid = calculateTerminalFitGrid(font, content)
   return Object.freeze({ font, grid, padding, scrollbarWidth })
 }
 
@@ -269,7 +236,7 @@ function measureTerminalFit(
 }
 
 export function fitResultEquals(left: TerminalFitResult, right: TerminalFitResult): boolean {
-  if (!fittedFontEquals(left.font, right.font)) return false
+  if (!fittedFontsEqual(left.font, right.font)) return false
   if (!gridEquals(left.grid, right.grid)) return false
   if (!paddingEquals(left.padding, right.padding)) return false
   return left.scrollbarWidth === right.scrollbarWidth
@@ -520,23 +487,6 @@ export function createTerminalFitController(
   options: TerminalFitControllerOptions,
 ): TerminalFitController {
   return TerminalFitController.create(options)
-}
-
-export function fittedFontSettingsEqual(
-  fitted: TerminalFittedFont | undefined,
-  settings: TerminalFontSettings,
-): boolean {
-  if (!fitted) return false
-  const current = fitted.settings
-  return (
-    fontMetricsEqual(current.metrics, settings.metrics) &&
-    current.boldWeight === settings.boldWeight &&
-    current.family === settings.family &&
-    current.letterSpacing === settings.letterSpacing &&
-    current.lineHeight === settings.lineHeight &&
-    current.size === settings.size &&
-    current.weight === settings.weight
-  )
 }
 
 export function measurePresentation(

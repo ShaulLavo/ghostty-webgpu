@@ -33,12 +33,12 @@ import type { SharedAtlasSync, SharedGlyphAtlas } from './shared-atlas.js'
 import { acquireSharedAtlas, releaseSharedAtlas } from './atlas-registry.js'
 import type { AtlasGpuTextures } from './gpu-textures.js'
 import { renderCursorState, type InactiveCursorStyle, ligatureCursor } from '../shared/cursor.js'
+import { fittedFontsEqual } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
   copyFittedFont,
   fittedFontGeometryEquals,
-  fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
 } from '../shared/config.js'
