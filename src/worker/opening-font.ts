@@ -9,7 +9,8 @@ function isFittedFont(value: unknown): value is TerminalFittedFont {
     !settings ||
     typeof settings !== 'object' ||
     Array.isArray(settings) ||
-    typeof settings.family !== 'string'
+    typeof settings.family !== 'string' ||
+    settings.family.trim().length === 0
   )
     return false
   const positiveNumbers = [font.cssCellWidth, font.cssCellHeight, font.pixelRatio, settings.size]
@@ -22,7 +23,6 @@ function isFittedFont(value: unknown): value is TerminalFittedFont {
   ]
   const weights = [settings.weight, settings.boldWeight]
   return (
-    settings.family.trim().length > 0 &&
     positiveNumbers.every(
       (metric) => typeof metric === 'number' && Number.isFinite(metric) && metric > 0,
     ) &&

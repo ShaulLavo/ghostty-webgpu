@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@shaulavo/standards/config/standards.schema.json",
-  "minVersion": "0.2.18",
+  "minVersion": "0.2.24",
   "exclude": [
     // A private package outside CI with its own lint and format configs.
     "packages/config-resolver/**",

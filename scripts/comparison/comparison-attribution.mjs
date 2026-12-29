@@ -169,7 +169,9 @@ export function sampledProfile(events, clock, records) {
   const covered = Object.values(milliseconds).reduce((sum, value) => sum + value, 0)
   const unsampled = Math.max(0, unionMilliseconds(tasks) - covered)
   if (unsampled) milliseconds['(unsampled)'] = (milliseconds['(unsampled)'] ?? 0) + unsampled
-  return Object.fromEntries(Object.entries(milliseconds).toSorted((a, b) => b[1] - a[1]))
+  const entries = Object.entries(milliseconds)
+  entries.sort((a, b) => b[1] - a[1])
+  return Object.fromEntries(entries)
 }
 
 export function frameCadence(records, clock) {

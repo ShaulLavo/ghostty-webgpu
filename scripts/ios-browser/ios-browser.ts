@@ -275,12 +275,9 @@ export class AttachedGhosttyProvider extends WebdriverBrowserProvider {
     const file = context.testPath
     const session = this.frameworkSession
     const check = () => {
+      if (this.closed || !browser || !file || !session || !this.nativeCheck)
+        throw new Error('Ghostty screenshot context changed')
       if (
-        this.closed ||
-        !browser ||
-        !file ||
-        !session ||
-        !this.nativeCheck ||
         context.project !== this.ownerProject ||
         this.ownerProject.browser !== this.ownerBrowser ||
         this.ownerBrowser.provider !== this ||

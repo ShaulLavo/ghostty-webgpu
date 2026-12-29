@@ -558,11 +558,8 @@ it.each(['webgl', 'webgpu'] as const)(
     if (typeof snapshot !== 'object' || snapshot === null)
       throw new Error('Missing worker text frame')
     expect(Object.getOwnPropertySymbols(snapshot)).toEqual([])
-    expect(Object.keys(snapshot).toSorted()).toEqual([
-      'cursor',
-      'paintedCursor',
-      'renderHeld',
-      'rows',
-    ])
+    const keys = Object.keys(snapshot)
+    keys.sort()
+    expect(keys).toEqual(['cursor', 'paintedCursor', 'renderHeld', 'rows'])
   },
 )

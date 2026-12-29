@@ -217,17 +217,18 @@ export class ReportingFixtureController {
 function record(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
+function strings(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
 export function parseReportingState(text: string): ReportingState {
   const value: unknown = JSON.parse(text)
   if (
     !record(value) ||
     !Array.isArray(value.bodies) ||
-    !Array.isArray(value.messages) ||
-    !value.messages.every((item) => typeof item === 'string') ||
+    !strings(value.messages) ||
     !Array.isArray(value.clocks) ||
     !value.clocks.every(record) ||
-    !Array.isArray(value.hooks) ||
-    !value.hooks.every((item) => typeof item === 'string') ||
+    !strings(value.hooks) ||
     (value.errorTrace !== null &&
       (!Array.isArray(value.errorTrace) || !value.errorTrace.every(record)))
   )

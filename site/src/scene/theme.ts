@@ -86,9 +86,9 @@ export function sceneTheme(
   // Vivid, bright enough to carry a button, and a colour the picture is made of, not one stray lamp.
   const presence = (index: number) =>
     chroma(colors[index]!) * Math.min(1, luminance(colors[index]!) * 4) * Math.sqrt(ink[index] ?? 0)
-  const ranked = Array.from(colors.keys())
-    .toSorted((a, b) => presence(b) - presence(a))
-    .map((index) => colors[index]!)
+  const indices = Array.from(colors.keys())
+  indices.sort((a, b) => presence(b) - presence(a))
+  const ranked = indices.map((index) => colors[index]!)
   const accent = readable(ranked[0]!, ground, 6.2)
   const second = readable(
     ranked.find((color) => hueDistance(color, accent) > 50) ?? ranked[1] ?? accent,
