@@ -1,5 +1,11 @@
 # @ghostty-webgpu/line-editor
 
+## 0.0.6
+
+### Patch Changes
+
+- 05d821d: Use the published npm package name in the installation example.
+
 ## 0.0.5
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@ghostty-webgpu/shaders",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "description": "Optional compiled shader effects for ghostty-webgpu terminals",
   "license": "MIT",
   "repository": {
