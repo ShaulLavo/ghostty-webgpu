@@ -44,10 +44,8 @@ function actualGeometry(value: unknown): boolean {
 }
 
 function finalDocument(value: unknown): value is Record<string, unknown> {
+  if (!record(value) || typeof value.doc !== 'string' || value.doc.length === 0) return false
   return (
-    record(value) &&
-    typeof value.doc === 'string' &&
-    value.doc.length > 0 &&
     (value.kind === FrameworkTraceKind.orchestrator || value.kind === FrameworkTraceKind.tester) &&
     typeof value.ackedThrough === 'number' &&
     Number.isSafeInteger(value.ackedThrough) &&

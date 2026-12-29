@@ -66,7 +66,9 @@ test('native helper pins match all reached test-owned files', { timeout: 180_000
     return nativeStage(stage).file
   })
   const reached = await nativePinnedImports(entries)
-  assert.deepEqual(reached, Object.keys(nativeHelperHashes).toSorted())
+  const helpers = Object.keys(nativeHelperHashes)
+  helpers.sort()
+  assert.deepEqual(reached, helpers)
   for (const helper of reached) verifyNativeHelperBytes(helper, await readFile(join(root, helper)))
 })
 

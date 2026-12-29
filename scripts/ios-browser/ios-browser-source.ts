@@ -209,9 +209,9 @@ export async function nativePinnedImports(
       for (const file of files) reached.add(file)
     }
     // Setup files run before every stage wherever they live, so they are pinned by path.
-    return Array.from(reached)
-      .filter((file) => setup.includes(file) || isTestOwned(file))
-      .toSorted()
+    const pinned = Array.from(reached).filter((file) => setup.includes(file) || isTestOwned(file))
+    pinned.sort()
+    return pinned
   } finally {
     try {
       await server?.close()

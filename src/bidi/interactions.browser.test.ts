@@ -308,14 +308,14 @@ describe.each(['main', 'main-webgl', 'webgl', 'webgpu'])('BiDi %s interactions',
       }
       const overlay = root.querySelector<HTMLElement>('[role="link"]')!
       expect(overlay.getAttribute('aria-label')).toBe('שלום')
-      expect(
-        Array.from(
-          overlay.children,
-          (child) =>
-            Number.parseFloat(overlay.style.left) +
-            Number.parseFloat((child as HTMLElement).style.left),
-        ).toSorted((a, b) => a - b),
-      ).toEqual(
+      const positions = Array.from(
+        overlay.children,
+        (child) =>
+          Number.parseFloat(overlay.style.left) +
+          Number.parseFloat((child as HTMLElement).style.left),
+      )
+      positions.sort((a, b) => a - b)
+      expect(positions).toEqual(
         [3, 4, 5, 6].map((x) => expect.closeTo(x * terminal.submittedFrame!.grid.cellWidth, 5)),
       )
       overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))

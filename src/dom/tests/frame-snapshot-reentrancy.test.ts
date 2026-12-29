@@ -402,7 +402,9 @@ it('clones only the literal public worker text-frame schema', async () => {
   f.capture().notify('drawn')
   const clone = structuredClone(f.execution.textFrame()!)
   expect(Object.getOwnPropertySymbols(clone)).toEqual([])
-  expect(Object.keys(clone).toSorted()).toEqual(['cursor', 'paintedCursor', 'renderHeld', 'rows'])
+  const keys = Object.keys(clone)
+  keys.sort()
+  expect(keys).toEqual(['cursor', 'paintedCursor', 'renderHeld', 'rows'])
 })
 
 it('keeps the effective grid-bump layout through resubmission', async () => {

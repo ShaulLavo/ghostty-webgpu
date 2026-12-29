@@ -37,7 +37,9 @@ function step(job: Record<string, unknown>, name: string): Record<string, unknow
 }
 
 test('CI runs every required check in one verify job with no error suppression', () => {
-  expect(Object.keys(jobs).toSorted()).toEqual(['release', 'verify'])
+  const jobNames = Object.keys(jobs)
+  jobNames.sort()
+  expect(jobNames).toEqual(['release', 'verify'])
   expect(verify['continue-on-error']).toBeUndefined()
   const run = step(verify, 'Browser tests')
   expect(run.if).toBe(codeChanged)

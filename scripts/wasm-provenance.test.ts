@@ -22,11 +22,15 @@ it('binds the checked-in WASMs to the official pin and reproducible build inputs
   expect(receipt.source.officialArchive.bytes).toBeGreaterThan(0)
   expect(receipt.compiler.version).toMatch(/^\d+\.\d+\.\d+(?:-[\w.+-]+)?$/)
   expect(receipt.compiler.executableSha256).toMatch(/^[a-f0-9]{64}$/)
-  expect(Object.keys(receipt.recipe.inputs).toSorted()).toEqual(WASM_BUILD_INPUTS.toSorted())
+  const inputs = Object.keys(receipt.recipe.inputs)
+  inputs.sort()
+  expect(inputs).toEqual(WASM_BUILD_INPUTS.toSorted())
   for (const path of WASM_BUILD_INPUTS) {
     expect(receipt.recipe.inputs[path], path).toBe(sha256(await readFile(join(root, path))))
   }
-  expect(Object.keys(receipt.artifacts).toSorted()).toEqual(['bridge.wasm', 'ghostty-vt.wasm'])
+  const artifacts = Object.keys(receipt.artifacts)
+  artifacts.sort()
+  expect(artifacts).toEqual(['bridge.wasm', 'ghostty-vt.wasm'])
   for (const [path, artifact] of Object.entries(receipt.artifacts) as [
     string,
     { bytes: number; sha256: string; nameSectionSha256: string[] },

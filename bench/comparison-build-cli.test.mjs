@@ -131,7 +131,9 @@ async function assertDriverRequests(output) {
           value,
         ]),
       )
-      assert.deepEqual(Object.keys(options).toSorted(), ['bridge', 'wasm'])
+      const optionKeys = Object.keys(options)
+      optionKeys.sort()
+      assert.deepEqual(optionKeys, ['bridge', 'wasm'])
       const runtime = await GhosttyRuntime.create(options)
       runtime.dispose()
     }
@@ -156,13 +158,13 @@ test('runtime-ref CLI bundles source, WASM and package version from one commit',
     assert.equal(manifest.runtime.commit, baseline)
     assert.equal(manifest.runtime.mode, 'git-ref')
     assert.equal(manifest.runtime.dirty, '')
-    const inventory = Object.keys(manifest.runtime.files)
-      .toSorted()
-      .map((path) => {
-        const bytes = blob(path)
-        assert.equal(manifest.runtime.files[path], sha256(bytes))
-        return Buffer.concat([Buffer.from(`${path}\0`), bytes, Buffer.from('\0')])
-      })
+    const paths = Object.keys(manifest.runtime.files)
+    paths.sort()
+    const inventory = paths.map((path) => {
+      const bytes = blob(path)
+      assert.equal(manifest.runtime.files[path], sha256(bytes))
+      return Buffer.concat([Buffer.from(`${path}\0`), bytes, Buffer.from('\0')])
+    })
     assert.equal(manifest.runtime.sourceSha256, sha256(Buffer.concat(inventory)))
     assert.doesNotMatch(await readFile(join(output, 'browser.js'), 'utf8'), /0\.1\.2/)
   })

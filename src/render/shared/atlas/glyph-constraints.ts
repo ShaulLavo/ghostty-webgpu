@@ -65,15 +65,21 @@ export function isEmojiPresentationText(text: string): boolean {
 }
 
 export function isSymbol(cp: number): boolean {
-  return (
+  const privateUse =
     (cp >= 0xe000 && cp <= 0xf8ff) ||
     (cp >= 0xf0000 && cp <= 0xffffd) ||
-    (cp >= 0x100000 && cp <= 0x10fffd) ||
-    (cp >= 0x2190 && cp <= 0x21ff) ||
+    (cp >= 0x100000 && cp <= 0x10fffd)
+  if (privateUse) return true
+  // Arrows are the lowest symbol block, so ordinary text can stop here.
+  if (cp < 0x2190) return false
+  const symbolOrEmoticon =
+    cp <= 0x21ff ||
     (cp >= 0x2700 && cp <= 0x27bf) ||
     (cp >= 0x1f600 && cp <= 0x1f64f) ||
     (cp >= 0x2600 && cp <= 0x26ff) ||
-    (cp >= 0x2460 && cp <= 0x24ff) ||
+    (cp >= 0x2460 && cp <= 0x24ff)
+  if (symbolOrEmoticon) return true
+  return (
     (cp >= 0x1f100 && cp <= 0x1f1ff) ||
     (cp >= 0x1f300 && cp <= 0x1f5ff) ||
     (cp >= 0x1f680 && cp <= 0x1f6ff)

@@ -669,11 +669,14 @@ export class TerminalWorkerRuntime {
   }
 
   private validRequest(request: WorkerRequest): boolean {
+    if (
+      !request ||
+      request.type !== 'request' ||
+      request.terminal !== this.initialize.terminal ||
+      request.generation !== this.initialize.generation
+    )
+      return false
     return (
-      Boolean(request) &&
-      request.type === 'request' &&
-      request.terminal === this.initialize.terminal &&
-      request.generation === this.initialize.generation &&
       Number.isSafeInteger(request.id) &&
       request.id > 0 &&
       Number.isSafeInteger(request.control) &&

@@ -268,8 +268,11 @@ function loadTable(data: Data) {
 }
 
 const isOurs = (app: string) => app.startsWith('ghostty-webgpu')
-const smallest = (rows: readonly SizeRow[]) =>
-  rows.filter((row) => isOurs(row.app)).toSorted((a, b) => a.brotliWithFont - b.brotliWithFont)[0]!
+function smallest(rows: readonly SizeRow[]) {
+  const ours = rows.filter((row) => isOurs(row.app))
+  ours.sort((a, b) => a.brotliWithFont - b.brotliWithFont)
+  return ours[0]!
+}
 
 function sizeSummary(rows: readonly SizeRow[]) {
   const ours = smallest(rows)

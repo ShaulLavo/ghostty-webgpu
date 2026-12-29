@@ -30,7 +30,10 @@ it('keeps exactly the libghostty-vt exports the bindings and bridge call', async
   }
   expected.add('memory')
   expected.add('__indirect_function_table')
-  expect(GHOSTTY_VT_EXPORTS.toSorted()).toEqual(Array.from(expected).toSorted())
+  const exportedNames = GHOSTTY_VT_EXPORTS.toSorted()
+  const expectedNames = Array.from(expected)
+  expectedNames.sort()
+  expect(exportedNames).toEqual(expectedNames)
 })
 
 it('ships a libghostty-vt module with exactly the kept exports', async () => {

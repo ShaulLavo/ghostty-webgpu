@@ -43,7 +43,8 @@ function parseResize(message: string): DemoClientMessage {
 }
 
 function hasExactResizeKeys(value: Record<string, unknown>): boolean {
-  const keys = Object.keys(value).toSorted()
+  const keys = Object.keys(value)
+  keys.sort()
   return keys.length === 3 && keys[0] === 'cols' && keys[1] === 'rows' && keys[2] === 'type'
 }
 

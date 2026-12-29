@@ -137,7 +137,9 @@ export async function discoverBrowserTestFiles(root: string): Promise<string[]> 
     if (!match) throw new Error(`Unsupported browser test include pattern: ${pattern}`)
     await walkMatchingSuffix(root, match[1]!, match[2]!, found)
   }
-  return Array.from(found).toSorted()
+  const files = Array.from(found)
+  files.sort()
+  return files
 }
 
 export function selectShardFiles(

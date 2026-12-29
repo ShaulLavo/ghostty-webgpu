@@ -10,6 +10,17 @@ import type { GhosttyWebGpuTerminalAccessibilityOptions } from './types.js'
 // Batch fast output while keeping foreground readable text responsive.
 const accessibilityRefreshDelayMs = 100
 
+function sameScrollbar(
+  previous: Readonly<TerminalScrollbar>,
+  next: Readonly<TerminalScrollbar>,
+): boolean {
+  return (
+    previous.offset === next.offset &&
+    previous.total === next.total &&
+    previous.length === next.length
+  )
+}
+
 function viewportMoved(
   previous: Readonly<TerminalScrollbar>,
   next: Readonly<TerminalScrollbar>,
@@ -126,9 +137,7 @@ export class TerminalHostAccessibility {
       previous.cursor.viewport?.x === summary.cursor.viewport?.x &&
       previous.cursor.viewport?.y === summary.cursor.viewport?.y &&
       previous.cursor.viewport?.wideTail === summary.cursor.viewport?.wideTail &&
-      previous.scrollbar.offset === summary.scrollbar.offset &&
-      previous.scrollbar.total === summary.scrollbar.total &&
-      previous.scrollbar.length === summary.scrollbar.length
+      sameScrollbar(previous.scrollbar, summary.scrollbar)
     )
       return
     const movedViewport = previous && viewportMoved(previous.scrollbar, summary.scrollbar)

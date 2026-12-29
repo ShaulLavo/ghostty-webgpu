@@ -840,12 +840,13 @@ it('measures every DOM overlay before any terminal paints in a shared display fr
   await nextFrame()
   // Reading a peer's geometry after another terminal wrote rows would force one layout per terminal.
   const firstPaint = events.findIndex((event) => event.startsWith('paint-'))
-  expect(events.slice(0, firstPaint).toSorted()).toEqual(['read-a', 'read-b'])
+  const reads = events.slice(0, firstPaint)
+  reads.sort()
+  expect(reads).toEqual(['read-a', 'read-b'])
   expect(events.slice(firstPaint).filter((event) => event.startsWith('read-'))).toEqual([])
-  expect(events.filter((event) => event.startsWith('paint-')).toSorted()).toEqual([
-    'paint-a',
-    'paint-b',
-  ])
+  const paints = events.filter((event) => event.startsWith('paint-'))
+  paints.sort()
+  expect(paints).toEqual(['paint-a', 'paint-b'])
   for (const terminal of [a, b])
     expect(terminal.canvas.nextElementSibling!.getAttribute('style')).toContain(
       `left: ${overlayLeft(terminal.canvas)}`,
