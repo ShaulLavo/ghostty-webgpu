@@ -83,7 +83,7 @@ export function createBrowserTestConfig() {
     cacheDir,
     // Keep lazy dependency optimization from reloading an active browser test.
     optimizeDeps: {
-      include: ['@discoveryjs/json-ext', '@shaulavo/hotkeys'],
+      include: ['@discoveryjs/json-ext', '@shaulavo/hotkeys', '@xterm/xterm', '@xterm/addon-webgl'],
     },
     plugins: [
       counterpartWasmServing(),

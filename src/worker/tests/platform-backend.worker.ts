@@ -12,6 +12,8 @@ const channelName = parameters.get('capabilityChannel')
 const channel = channelName ? new BroadcastChannel(channelName) : undefined
 
 if (navigator.gpu) {
+  // Keep the instrumented wrapper alive until a late WebGL fallback asks for an adapter.
+  Object.defineProperty(navigator, 'gpu', { value: navigator.gpu })
   const requestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu)
   navigator.gpu.requestAdapter = async (options) => {
     const adapter = await requestAdapter(options)
