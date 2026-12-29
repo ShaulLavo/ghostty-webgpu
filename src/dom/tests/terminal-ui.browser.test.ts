@@ -1093,7 +1093,8 @@ describe('terminal scrollbar in Chromium', () => {
       expect(actions.calls.pop()).toBe('row:0')
       dispatchPointer(controller.element, 'pointermove', x, track.bottom + thumb.height)
       expect(actions.calls.pop()).toBe('row:990')
-      dispatchPointer(controller.element, 'pointerup', x, y)
+      dispatchPointer(controller.element, 'pointerup', x, y, { pointerType: 'mouse' })
+      expect(actions.calls.pop()).toBe('row:240')
       expect(captured.size).toBe(0)
       for (const [deltaMode, deltaY, rows] of [
         [WheelEvent.DOM_DELTA_LINE, 3, 3],
@@ -1240,6 +1241,7 @@ describe('terminal scrollbar in Chromium', () => {
     const absoluteCall = actions.calls.find((call) => call.startsWith('row:'))
     expect(Number(absoluteCall?.slice(4))).toBeGreaterThan(big)
     dispatchPointer(controller.element, 'pointerup', bounds.left + 2, bounds.bottom - 30)
+    expect(actions.calls.filter((call) => call.startsWith('row:'))).toEqual([absoluteCall])
     expect(captured.size).toBe(0)
 
     const wheel = new WheelEvent('wheel', {
@@ -1268,6 +1270,23 @@ describe('terminal scrollbar in Chromium', () => {
     controller.dispose()
     expect(clock.timers.size).toBe(0)
     expect(controller.element.isConnected).toBe(false)
+  })
+
+  it.each(['pointercancel', 'lostpointercapture'])('ignores thumb travel on %s', (type) => {
+    const actions = scrollbarActions()
+    const controller = createTerminalScrollbar({
+      actions: actions.controller,
+      root: appendRoot(48, 200),
+      snapshot: scrollbar(20, 100, 20),
+    })
+    cleanups.push(() => controller.dispose())
+    installPointerCapture(controller.element)
+    const thumb = controller.thumb.getBoundingClientRect()
+    dispatchPointer(controller.element, 'pointerdown', thumb.left, thumb.top + thumb.height / 2)
+    expect(controller.dragging).toBe(true)
+    dispatchPointer(controller.element, type, thumb.left, 0)
+    expect(controller.dragging).toBe(false)
+    expect(actions.calls).toEqual([])
   })
 
   it('routes action failures and cancels a lost-capture drag without throwing', () => {
