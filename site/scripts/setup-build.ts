@@ -28,6 +28,11 @@ export async function buildExamples(root: string) {
   await build(root, ['bun', 'scripts/setup-server.ts'])
   const vite = join(site, '../node_modules/vite/bin/vite.js')
   await build(root, ['node', vite, 'build', '--base', base, '--outDir', 'vite'])
+  const guide = await Bun.file(join(site, '../docs/use-in-your-app.md')).text()
+  const config = guide.match(/^```ts title="vite\.config\.ts"\n([\s\S]*?)^```/m)?.[1]
+  assert(config, 'Missing Vite preload example')
+  await Bun.write(join(root, 'vite.config.ts'), config)
+  await build(root, ['node', vite, 'build', '--base', base, '--outDir', 'preload'])
   await build(root, [
     'bun',
     'build',
