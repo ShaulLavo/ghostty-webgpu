@@ -1,4 +1,4 @@
-import type { CanvasImagePublisher } from '../render/shared/displayed-frame.js'
+import type { CanvasImagePublisher } from '../../render/shared/displayed-frame.js'
 
 const observeCanvasImage = Symbol.for('ghostty-webgpu.observeCanvasImage')
 const observeStartupBackend = Symbol.for('ghostty-webgpu.resolveStartupBackend')

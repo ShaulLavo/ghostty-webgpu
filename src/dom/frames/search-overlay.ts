@@ -1,7 +1,7 @@
-import type { RowBidiMapper } from '../bidi/row.js'
-import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
-import type { TerminalSearchEvent } from '../term/search-types.js'
-import type { TerminalSubmittedFrame } from './submitted-frame.js'
+import type { RowBidiMapper } from '../../bidi/row.js'
+import type { RendererTextFrameSnapshot } from '../../render/shared/types.js'
+import type { TerminalSearchEvent } from '../../term/search-types.js'
+import type { TerminalSubmittedFrame } from '../submitted-frame.js'
 
 const matchColor = 'rgba(255, 205, 58, 0.38)'
 const currentColor = 'rgba(255, 120, 45, 0.72)'
