@@ -1,5 +1,104 @@
+import { Control, flowError, headerBytes, windowBytes } from './flow.js'
+
 interface ShellConnection {
   process?: ReturnType<typeof Bun.spawn>
+  output?: ShellOutput
+}
+
+type Socket = Bun.ServerWebSocket<ShellConnection>
+const invalidControl = 1003
+const dropped = 0
+
+class ShellOutput {
+  private readonly frame = new Uint8Array(headerBytes + windowBytes)
+  private queued = 0
+  private end = 0
+  private waiting = false
+  private eof = false
+
+  constructor(private readonly socket: Socket) {}
+
+  push(bytes: Uint8Array) {
+    if (this.queued + bytes.length > windowBytes)
+      return this.socket.close(flowError, 'PTY output overflow')
+    this.frame.set(bytes, headerBytes + this.queued)
+    this.queued += bytes.length
+    this.flush()
+  }
+
+  parsed(end: unknown) {
+    if (!this.waiting || end !== this.end)
+      return this.socket.close(flowError, 'Unexpected PTY acknowledgement')
+    this.waiting = false
+    this.flush()
+  }
+
+  finish() {
+    this.eof = true
+    this.flush()
+  }
+
+  private flush() {
+    if (this.waiting || this.socket.readyState !== WebSocket.OPEN) return
+    if (this.queued === 0) {
+      if (this.eof) this.socket.close()
+      return
+    }
+    new DataView(this.frame.buffer).setBigUint64(0, BigInt(this.end))
+    const frame = this.frame.subarray(0, headerBytes + this.queued)
+    this.end += this.queued
+    this.queued = 0
+    this.waiting = true
+    if (this.socket.send(frame) === dropped) this.socket.close(flowError, 'Dropped PTY output')
+  }
+}
+
+function resize(socket: Socket, columns: number, rows: number) {
+  if (
+    !Number.isInteger(columns) ||
+    columns < 1 ||
+    columns > 500 ||
+    !Number.isInteger(rows) ||
+    rows < 1 ||
+    rows > 200
+  )
+    return socket.close(invalidControl, 'Invalid PTY size')
+  const terminal = socket.data.process?.terminal
+  if (terminal) return terminal.resize(columns, rows)
+
+  const output = new ShellOutput(socket)
+  socket.data.output = output
+  socket.data.process = Bun.spawn(['bash', '--noprofile', '--norc'], {
+    env: { ...process.env, TERM: 'xterm-256color' },
+    terminal: {
+      cols: columns,
+      rows,
+      data: (_terminal, bytes) => output.push(bytes),
+      exit: () => output.finish(),
+    },
+  })
+}
+
+function control(socket: Socket, message: string) {
+  let value: unknown
+  try {
+    value = JSON.parse(message)
+  } catch {
+    return socket.close(invalidControl, 'Expected JSON')
+  }
+  if (!value || typeof value !== 'object' || !('type' in value))
+    return socket.close(invalidControl, 'Missing control type')
+  if (value.type === Control.parsed && 'end' in value && socket.data.output)
+    return socket.data.output.parsed(value.end)
+  if (
+    value.type !== Control.resize ||
+    !('columns' in value) ||
+    !('rows' in value) ||
+    typeof value.columns !== 'number' ||
+    typeof value.rows !== 'number'
+  )
+    return socket.close(invalidControl, 'Expected PTY size')
+  resize(socket, value.columns, value.rows)
 }
 
 export function serveShell(port = 8080) {
@@ -16,42 +115,11 @@ export function serveShell(port = 8080) {
       return new Response('WebSocket required', { status: 400 })
     },
     websocket: {
-      open(socket) {
-        socket.data.process = Bun.spawn(['bash', '--noprofile', '--norc'], {
-          env: { ...process.env, TERM: 'xterm-256color' },
-          terminal: {
-            cols: 80,
-            rows: 24,
-            data(_terminal, bytes) {
-              socket.send(bytes)
-            },
-          },
-          onExit() {
-            socket.close()
-          },
-        })
-      },
       message(socket, message) {
+        if (typeof message === 'string') return control(socket, message)
         const terminal = socket.data.process?.terminal
-        if (!terminal) return
-        if (typeof message !== 'string') {
-          terminal.write(message)
-          return
-        }
-        let size: unknown
-        try {
-          size = JSON.parse(message)
-        } catch {
-          socket.close(1003, 'Resize message must be JSON')
-          return
-        }
-        if (!size || typeof size !== 'object' || !('type' in size) || size.type !== 'resize') return
-        if (!('columns' in size) || !('rows' in size)) return
-        const { columns, rows } = size
-        if (typeof columns !== 'number' || typeof rows !== 'number') return
-        if (!Number.isInteger(columns) || !Number.isInteger(rows)) return
-        if (columns < 1 || columns > 500 || rows < 1 || rows > 200) return
-        terminal.resize(columns, rows)
+        if (!terminal) return socket.close(invalidControl, 'Send the initial PTY size first')
+        terminal.write(message)
       },
       close(socket) {
         socket.data.process?.kill()
