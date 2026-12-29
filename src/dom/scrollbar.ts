@@ -170,6 +170,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
   }
 
   private dragOffset = 0
+  private lastDragY = 0
   private dragPointer?: number
   private fadeTimer?: number
   private listenerCleanup?: () => void
@@ -242,6 +243,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
       this.runAction('pointer.page', () => this.actions.scrollBy(delta))
       return true
     }
+    this.lastDragY = event.clientY
     this.dragPointer = event.pointerId
     this.dragOffset = clamp(localY - geometry.top, 0, geometry.height)
     if (this.capturePointer(event.pointerId)) {
@@ -257,10 +259,8 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     if (this.disposed || this.dragPointer !== event.pointerId) return false
     consumeEvent(event)
     this.notifyActivity()
-    const bounds = this.element.getBoundingClientRect()
-    const geometry = this.readThumbGeometry()
-    const top = clamp(event.clientY - bounds.top - this.dragOffset, 0, geometry.travel)
-    const row = this.rowFromThumbTop(top, geometry.travel)
+    this.lastDragY = event.clientY
+    const row = this.dragRow(event.clientY)
     if (!this.runAction('pointer.drag', () => this.actions.scrollToRow(row))) {
       this.finishDrag(event.pointerId)
       this.notifyActivity()
@@ -271,7 +271,11 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
   consumePointerUp(event: PointerEvent): boolean {
     if (this.disposed || this.dragPointer !== event.pointerId) return false
     consumeEvent(event)
+    // A release may carry travel that never arrived in a pointermove.
+    const moved = event.type === 'pointerup' && event.clientY !== this.lastDragY
+    const row = moved ? this.dragRow(event.clientY) : undefined
     this.finishDrag(event.pointerId)
+    if (row !== undefined) this.runAction('pointer.drag', () => this.actions.scrollToRow(row))
     this.notifyActivity()
     return true
   }
@@ -436,7 +440,10 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     return { height, top, trackHeight, travel }
   }
 
-  private rowFromThumbTop(top: number, travel: number): number {
+  private dragRow(clientY: number): number {
+    const bounds = this.element.getBoundingClientRect()
+    const { travel } = this.readThumbGeometry()
+    const top = clamp(clientY - bounds.top - this.dragOffset, 0, travel)
     const maximum = maximumOffset(this.snapshotValue)
     if (travel === 0 || maximum === 0) return 0
     return clamp(Math.round((top / travel) * maximum), 0, maximum)
