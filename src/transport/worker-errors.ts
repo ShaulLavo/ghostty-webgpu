@@ -94,6 +94,7 @@ export function serializeWorkerFailure(cause: unknown, operation: string): Worke
     const { operation: causeOperation, file, httpStatus } = cause
     const failure = workerFailure('execution', operation, {
       causeOperation,
+      causeType: cause.cause instanceof Error ? cause.cause.name : undefined,
       asset: file,
       httpStatus,
     })

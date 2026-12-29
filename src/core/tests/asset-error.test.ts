@@ -14,7 +14,8 @@ it('names a mis-served bridge and preserves the final compile error after stream
   const failure = GhosttyRuntime.create({ bridge })
   await expect(failure).rejects.toMatchObject({
     operation: 'wasm.compile',
-    message: 'Unable to compile WebAssembly from bridge.wasm (custom.wasm)',
+    message:
+      'Unable to compile WebAssembly from bridge.wasm (https://assets.test/private/custom.wasm)',
     cause: expect.any(WebAssembly.CompileError),
   })
   expect(fetch).toHaveBeenCalledTimes(1)
@@ -27,7 +28,7 @@ it('keeps network exceptions local and sends only the package name to the worker
   const failure = GhosttyRuntime.create({ bridge })
   await expect(failure).rejects.toMatchObject({
     operation: 'wasm.fetch',
-    message: 'Unable to fetch wasm artifact bridge.wasm (custom.wasm)',
+    message: 'Unable to fetch wasm artifact bridge.wasm (https://assets.test/private/custom.wasm)',
     cause,
   })
   const wire = await failure.catch((error: unknown) => serializeWorkerFailure(error, 'worker'))
@@ -36,7 +37,7 @@ it('keeps network exceptions local and sends only the package name to the worker
   )
   expect(wire).toMatchObject({
     why: 'Unable to fetch wasm artifact bridge.wasm',
-    internal: { asset: 'bridge.wasm', causeOperation: 'wasm.fetch' },
+    internal: { asset: 'bridge.wasm', causeOperation: 'wasm.fetch', causeType: 'TypeError' },
   })
 })
 

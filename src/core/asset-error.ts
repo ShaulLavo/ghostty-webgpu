@@ -27,11 +27,13 @@ const descriptions = {
   [WasmOperation.canvas]: 'Canvas pixel composition is unavailable with',
 }
 
-// Use only a local filename. Opaque URLs can contain the entire response body.
+// Strip credentials, queries and fragments. Opaque URLs can contain the entire response body.
 export function assetName(file: string, source: unknown): string {
   if (typeof source !== 'string' && !(source instanceof URL)) return file
   if (!URL.canParse(source, import.meta.url)) return file
   const url = new URL(source, import.meta.url)
+  if (URL.canParse(source) && (url.protocol === 'https:' || url.protocol === 'http:'))
+    return `${file} (${url.origin}${url.pathname})`
   if (!['http:', 'https:', 'file:'].includes(url.protocol)) return file
   const name = url.pathname.split('/').at(-1)
   return name && name !== file ? `${file} (${name})` : file

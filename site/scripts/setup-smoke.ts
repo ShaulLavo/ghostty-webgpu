@@ -26,7 +26,8 @@ const browser = await chromium.launch(
     : {},
 )
 try {
-  for (const bundler of ['vite', 'bun']) await verify(join(root, bundler))
+  await verify(join(root, 'vite'), csp + "; connect-src 'self' data:")
+  await verify(join(root, 'bun'), csp)
 } finally {
   await browser.close()
 }
@@ -38,8 +39,7 @@ function assetPath(directory: string, name: string) {
   return join(pkg, path.startsWith('worker/') ? 'dist' : '', path)
 }
 
-async function verify(directory: string) {
-  const policy = directory.endsWith('/vite') ? csp + "; connect-src 'self' data:" : csp
+async function verify(directory: string, policy: string) {
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -67,11 +67,13 @@ async function verify(directory: string) {
     await checkEcho(page, url + '?worker', 'Hello from the worker.')
     await page.evaluate(() => window.hosted())
     await checkReact(page, url + '?react')
-    await page.addInitScript(() =>
-      Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }),
-    )
+    await page.addInitScript(() => {
+      if (location.search === '?worker')
+        Object.defineProperty(window, 'OffscreenCanvas', { value: undefined })
+    })
     await checkEcho(page, url + '?worker', 'Hello from Ghostty.')
     assert.deepEqual(errors, [])
+    await checkBadResponses(page, url)
     console.log('Verified main, worker and React hydration at', url, directory)
   } catch (cause) {
     throw new Error(errors.join('\n') || directory, { cause })
@@ -113,4 +115,26 @@ async function checkReact(page: Page, url: string) {
   assert.equal(await page.locator('main textarea').count(), 1)
   await page.evaluate(() => window.unmount())
   assert.equal(await page.locator('main textarea').count(), 0)
+}
+
+async function checkBadResponses(page: Page, url: string) {
+  await checkEcho(page, url, 'Hello from Ghostty.')
+  for (const file of ['bridge.wasm', 'worker/entry.js']) {
+    const path = url + 'ghostty/' + file
+    await page.route(path, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<html></html>' }),
+    )
+    const failure = await page.evaluate(async () => {
+      try {
+        await window.hosted()
+      } catch (error) {
+        if (error instanceof Error) return { message: error.message, cause: !!error.cause }
+        throw error
+      }
+      throw new Error('The browser accepted HTML as a terminal asset')
+    })
+    assert(failure.message.includes(path), failure.message)
+    assert(failure.cause, failure.message)
+    await page.unroute(path)
+  }
 }

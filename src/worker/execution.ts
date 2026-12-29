@@ -155,7 +155,14 @@ export class WorkerTerminalExecution {
     const listeners: WorkerLeaseListeners = {
       error: (event) => {
         const location = { line: event.lineno, column: event.colno }
-        this.fail(workerScriptError(workerUrl, 'worker.error', location, event.error ?? event))
+        this.fail(
+          workerScriptError(
+            event.filename || workerUrl,
+            'worker.error',
+            location,
+            event.error ?? event,
+          ),
+        )
       },
       messageError: () =>
         this.fail(workerError('protocol', 'worker.messageerror', { control: this.control })),

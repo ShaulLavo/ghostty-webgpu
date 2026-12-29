@@ -59,7 +59,8 @@ it('identifies the local worker script without copying URL secrets or event text
   await expect(failure).rejects.toMatchObject({
     code: 'startup',
     operation: 'worker.error',
-    message: 'The terminal worker could not start from entry.js (custom.js).',
+    message:
+      'The terminal worker could not start from entry.js (https://assets.test/private/custom.js).',
     internal: { line: 1, column: 2 },
     cause,
   })
