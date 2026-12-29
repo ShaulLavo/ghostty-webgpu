@@ -7,7 +7,8 @@ import type { TerminalSessionSubscription } from './types.js'
 const maxQueryBytes = 4096
 const maxHits = 100_000
 const maxGrowth = 32 * 1024 * 1024
-const sliceMs = 4
+const sliceMs = 1
+const continuationDelayMs = 4
 const maxSteps = 1_000_000
 const emptySpans: readonly TerminalSearchSpan[] = Object.freeze([])
 
@@ -61,7 +62,7 @@ export class SessionSearch {
 
   private schedule(): void {
     if (this.disposed || this.timer !== undefined || this.owner.terminal.renderHeld) return
-    this.timer = setTimeout(this.run, 0)
+    this.timer = setTimeout(this.run, this.dirty || this.moves ? 0 : continuationDelayMs)
   }
 
   private readonly run = (): void => {
@@ -109,7 +110,11 @@ export class SessionSearch {
     const moved = this.select(results, changed, complete)
     if (this.disposed || this.dirty) return
     if (changed || moved) this.spans = search.spans(this.selected)
-    if (!complete) this.schedule()
+    if (!complete) {
+      this.schedule()
+      // Keep intermediate history ticks local until the viewport or the selected hit changes.
+      if (!changed && !moved) return
+    }
     this.publish(complete ? SearchPhase.complete : SearchPhase.searching, results.count)
   }
 

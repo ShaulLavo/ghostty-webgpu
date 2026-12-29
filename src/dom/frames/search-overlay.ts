@@ -3,8 +3,8 @@ import type { RendererTextFrameSnapshot } from '../../render/shared/types.js'
 import type { TerminalSearchEvent } from '../../term/search-types.js'
 import type { TerminalSubmittedFrame } from '../submitted-frame.js'
 
-const matchColor = 'rgba(255, 205, 58, 0.38)'
-const currentColor = 'rgba(255, 120, 45, 0.72)'
+const matchColor = 'rgba(255, 205, 58, 0.26)'
+const currentColor = 'rgba(255, 120, 45, 0.45)'
 
 function visualColumns(mapper: RowBidiMapper, snapshot: RendererTextFrameSnapshot, row: number) {
   const line = snapshot.rows.find((candidate) => candidate.y === row)

@@ -167,6 +167,7 @@ it.each(['canvas2d-fill-text', 'worker-gl'] as const)(
     terminal.onData(input)
     const slot = container()
     slot.style.height = 'auto'
+    slot.style.maxWidth = '100%'
     terminal.element!.parentElement!.before(slot)
     const { createFindBar } = await import('../../../dist/extensions/find/index.js')
     const bar = createFindBar(terminal, slot)
