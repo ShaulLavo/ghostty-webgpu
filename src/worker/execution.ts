@@ -652,6 +652,18 @@ export class WorkerTerminalExecution {
   getWorkingDirectory() {
     return this.request(WorkerCommand.getWorkingDirectory, [])
   }
+  search(query: string) {
+    return this.request(WorkerCommand.search, [query])
+  }
+  searchNext() {
+    return this.request(WorkerCommand.searchNext, [])
+  }
+  searchPrevious() {
+    return this.request(WorkerCommand.searchPrevious, [])
+  }
+  clearSearch() {
+    return this.request(WorkerCommand.clearSearch, [])
+  }
   scrollToTop() {
     return this.request(WorkerCommand.scrollToTop, [])
   }

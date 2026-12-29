@@ -950,6 +950,26 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(undefined)
   }
 
+  search(query: string): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.search(query))
+  }
+
+  searchNext(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.searchNext())
+  }
+
+  searchPrevious(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.searchPrevious())
+  }
+
+  clearSearch(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.clearSearch())
+  }
+
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     return this.result(this.commands.scrollToTop())

@@ -103,6 +103,10 @@ type NativeCommands = Pick<
   | 'writeln'
   | 'clear'
   | 'reset'
+  | 'search'
+  | 'searchNext'
+  | 'searchPrevious'
+  | 'clearSearch'
   | 'scrollToTop'
   | 'scrollToBottom'
   | 'scrollBy'
@@ -258,6 +262,10 @@ export const WorkerCommand = {
   readLines: 'readLines',
   readLogicalLine: 'readLogicalLine',
   getWorkingDirectory: 'getWorkingDirectory',
+  search: 'search',
+  searchNext: 'searchNext',
+  searchPrevious: 'searchPrevious',
+  clearSearch: 'clearSearch',
   scrollToTop: 'scrollToTop',
   scrollToBottom: 'scrollToBottom',
   scrollBy: 'scrollBy',

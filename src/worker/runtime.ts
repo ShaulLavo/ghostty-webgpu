@@ -644,6 +644,7 @@ export class TerminalWorkerRuntime {
       'renderRequest',
       'resize',
       'scroll',
+      'search',
       'selection',
       'title',
     ]
@@ -777,6 +778,14 @@ export class TerminalWorkerRuntime {
         return native.commands.readLogicalLine(...request.args)
       case WorkerCommand.getWorkingDirectory:
         return native.commands.getWorkingDirectory()
+      case WorkerCommand.search:
+        return native.commands.search(...request.args)
+      case WorkerCommand.searchNext:
+        return native.commands.searchNext()
+      case WorkerCommand.searchPrevious:
+        return native.commands.searchPrevious()
+      case WorkerCommand.clearSearch:
+        return native.commands.clearSearch()
       case WorkerCommand.scrollToTop:
         return native.commands.scrollToTop()
       case WorkerCommand.scrollToBottom:

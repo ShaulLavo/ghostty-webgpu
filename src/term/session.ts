@@ -259,6 +259,7 @@ function createEmitters(): SessionEmitters {
     renderRequest: new EventEmitter(createEventSink(error, 'event.renderRequest')),
     resize: new EventEmitter(createEventSink(error, 'event.resize')),
     scroll: new EventEmitter(createEventSink(error, 'event.scroll')),
+    search: new EventEmitter(createEventSink(error, 'event.search')),
     selection: new EventEmitter(createEventSink(error, 'event.selection')),
     title: new EventEmitter(createEventSink(error, 'event.title')),
   }
@@ -272,6 +273,7 @@ function disposeEmitters(emitters: SessionEmitters): void {
   emitters.renderRequest.dispose()
   emitters.resize.dispose()
   emitters.scroll.dispose()
+  emitters.search.dispose()
   emitters.selection.dispose()
   emitters.title.dispose()
   emitters.error.dispose()

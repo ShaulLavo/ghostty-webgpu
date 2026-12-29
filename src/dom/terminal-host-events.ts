@@ -30,6 +30,7 @@ function createHostEmitters(): HostEmitters {
     outputTiming: new EventEmitter(sink('event.outputTiming')),
     resize: new EventEmitter(sink('event.resize')),
     scroll: new EventEmitter(sink('event.scroll')),
+    search: new EventEmitter(sink('event.search')),
     selection: new EventEmitter(sink('event.selection')),
     title: new EventEmitter(sink('event.title')),
   }
@@ -44,6 +45,7 @@ function disposeHostEmitters(emitters: HostEmitters): void {
   emitters.outputTiming.dispose()
   emitters.resize.dispose()
   emitters.scroll.dispose()
+  emitters.search.dispose()
   emitters.selection.dispose()
   emitters.title.dispose()
   emitters.error.dispose()
