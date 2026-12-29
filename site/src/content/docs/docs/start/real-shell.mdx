@@ -1,104 +1,48 @@
 ---
 title: Connect a real shell
-description: Spawn Bash inside a Bun PTY and stream raw bytes to ghostty-webgpu over a binary WebSocket.
+description: Run Bash in a local Bun PTY and send its output to the browser one batch at a time.
 ---
 
 import { Aside, Code } from '@astrojs/starlight/components'
-import serverSample from '../../../../examples/pty-server.ts?raw'
-import clientSample from '../../../../examples/websocket.ts?raw'
+import flow from '../../../../examples/flow.ts?raw'
+import server from '../../../../examples/pty-server.ts?raw'
+import client from '../../../../examples/websocket.ts?raw'
 
-A browser terminal becomes a real shell the moment you pair `ghostty-webgpu` with a server-side pseudoterminal (PTY). This tutorial builds a complete local setup using Bun's built-in PTY support on Linux or macOS and connects it to the browser over a single WebSocket.
+Start with the sized host and npm install from [Quick start](https://ghostty.shaulavo.dev/docs/start/quick-start/). Replace the local echo example with this client. Bash and the PTY handle echo and line editing. You can [add hotkeys](https://ghostty.shaulavo.dev/docs/guides/hotkeys/) separately.
 
-<div class='learn-card'>
-  <p class='learn-card__title'>You will learn</p>
-  <ul>
-    <li>How to spawn a Bash PTY per WebSocket connection in Bun</li>
-    <li>Why PTY traffic uses binary frames while resize messages use JSON text frames</li>
-    <li>How to connect the browser client and verify end-to-end resize sync</li>
-    <li>What security boundaries to add before exposing a PTY over a network</li>
-  </ul>
-</div>
+<Aside type='caution' title='Run this example only on a trusted local machine'>
+  Each connection can start Bash with your account's permissions. The server listens on
+  <code>127.0.0.1</code> and accepts HTTP origins on localhost or 127.0.0.1, on any port. Any page
+  served there can open a shell. The example has no authentication or isolation. Keep it off public
+  networks and stop it when you finish.
+</Aside>
 
 ## Start the local PTY server
 
-You need Bun 1.4.2 or newer on Linux or macOS with `bash` on your `PATH`. Save the server below as `pty-server.ts`. Each incoming WebSocket spawns an isolated `bash --noprofile --norc` child attached to a PTY.
+Use Bun 1.4.2 or newer on Linux or macOS with `bash` on your `PATH`. Save these files next to each other. Both sides import `flow.ts` so they agree on the output limit and the byte offset at the start of each output message.
 
-<Code code={serverSample} lang='ts' title='pty-server.ts' />
+<Code code={flow} lang='ts' title='flow.ts' />
 
-Run it from your terminal:
+<Code code={server} lang='ts' title='pty-server.ts' />
 
 ```sh
 bun pty-server.ts
 ```
 
-It logs `Shell WebSocket listening at ws://127.0.0.1:8080/pty`.
+Leave the server running. It listens at `ws://127.0.0.1:8080/pty` and starts Bash when the browser sends the initial terminal size.
 
 ## Connect the browser client
 
-In your app, mount the terminal and wire the socket to `ws://127.0.0.1:8080/pty`:
+Save `websocket.ts` beside `flow.ts` in your app. Serve your page on `http://localhost` or `http://127.0.0.1` with your usual development port.
 
-<Code code={clientSample} lang='ts' title='websocket.ts' />
+<Code code={client} lang='ts' title='websocket.ts' />
 
-Notice how the protocol splits data and control across WebSocket frame types:
-
-- **Binary frames** carry raw terminal bytes in both directions: PTY output goes directly into `terminal.write(new Uint8Array(data))`, and browser keystrokes from `terminal.onData(({ bytes }) => ...)` go straight back to the PTY.
-- **Text frames** carry JSON resize messages (`{ type: 'resize', columns, rows }`). Because `await terminal.open(host)` fits the grid before resolving, `terminal.geometry()` already holds the true dimensions the instant the socket opens.
-
-<Aside type='caution' title='Pitfall: mixed content with ws://'>
-  Pages served over `https://` cannot open insecure `ws://` sockets. Run this tutorial from a local
-  `http://localhost` or `http://127.0.0.1` dev server, and terminate TLS (`wss://`) in front of any
-  deployed PTY endpoint.
-</Aside>
+Call `const disconnect = await connectShell(host, 'ws://127.0.0.1:8080/pty')` with your host element. Call `disconnect()` when you remove it. Closing the socket ends the shell and disposes the terminal.
 
 ## Verify bytes and resize sync
 
-1. Click the terminal, type `printf 'Hello from Bash\n'`, and press Enter to confirm round-trip byte delivery.
-2. Resize the browser window and run `stty size`. The printed rows and columns should match `terminal.geometry()`.
+1. At the Bash prompt, run `printf 'Hello from Bash\n'`. You should see the command once, followed by its output.
+2. Run `stty size`. Bash prints rows first, then columns. Resize the host by several cells and run the command again to see the new dimensions.
+3. Run `exit`. The server waits for the browser to parse the last batch before closing the socket. Connect again for a fresh shell.
 
-<details class='deep-dive'>
-  <summary>Why bytes never pass through TextDecoder</summary>
-  <div class='deep-dive__body'>
-    <p>
-      A PTY can split a multi-byte UTF-8 character or an escape sequence across two separate OS
-      reads and two separate WebSocket frames. Decoding each chunk independently to a JavaScript
-      string corrupts split sequences with replacement characters (<code>U+FFFD</code>) and burns
-      extra UTF-16 allocation overhead.
-    </p>
-    <p>
-      Feeding raw <code>Uint8Array</code> chunks directly to <code>terminal.write()</code> lets{' '}
-      <code>libghostty-vt</code>'s stateful UTF-8 and VT parser stitch split sequences natively.
-    </p>
-  </div>
-</details>
-
-## Security checklist before deploying
-
-The example server above is scoped for localhost development: it binds only to `127.0.0.1`, rejects non-loopback `Origin` headers, validates integer grid bounds (`1..500` columns and `1..200` rows), and closes sockets on malformed JSON.
-
-Because a PTY spawns a shell with the host user's permissions, put these controls in place before exposing any PTY endpoint on a network:
-
-- Require authentication on the WebSocket upgrade request and enforce an explicit `Origin` allowlist.
-- Isolate each user's shell inside a container, sandbox, or dedicated OS account.
-- Cap concurrent connections per user and bound outbound buffers when a client stops reading (see [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/) for backpressure patterns).
-
-<div class='recap-card'>
-  <p class='recap-card__title'>Recap</p>
-  <ul>
-    <li>
-      Use binary WebSocket frames (`socket.binaryType = 'arraybuffer'`) for raw PTY bytes and text
-      frames for JSON resize control messages.
-    </li>
-    <li>
-      Read `terminal.geometry()` immediately after `await terminal.open(host)` to send the initial
-      PTY size.
-    </li>
-    <li>
-      Keep `terminal.onResize` wired to the socket so interactive TUIs reflow cleanly when the
-      viewport changes.
-    </li>
-    <li>
-      Never expose a shell WebSocket beyond `127.0.0.1` without authentication, origin checks, and
-      OS/container isolation.
-    </li>
-  </ul>
-</div>
+The client acknowledges each batch only after `writeBatched` resolves. If Bash fills the server's waiting buffer, the connection closes. [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/) explains the limits and shows how to pace a pull stream on the main thread or in a worker.

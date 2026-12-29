@@ -5,8 +5,7 @@ ghostty-webgpu is pre-1.0 and experimental. Feature status describes the source 
 ## Stability
 
 - Breaking changes ship in patch releases. The [changelog](../CHANGELOG.md) marks them "Breaking".
-- npm's latest release is 0.1.2 (published 2026-09-28). It predates the current API. Check with `npm view ghostty-webgpu version`.
-- The docs and the site describe the source checkout. Run it from this standalone repository, as the [development guide](development.md) shows.
+- [Install from npm](use-in-your-app.md). Check the current version with `npm view ghostty-webgpu version`. The checkout can include changes awaiting release.
 
 ## Entry points
 
@@ -18,9 +17,7 @@ ghostty-webgpu is pre-1.0 and experimental. Feature status describes the source 
 
 ## Browser support
 
-- Chromium, desktop: tested. The `workspace-libraries` workflow runs the browser suite in Chromium. Benchmarks use Chrome 154 on macOS. The correctness run uses headless Chromium 153 on Linux.
-- Firefox, WebKit: not tested in CI. `vitest.browser.config.ts` accepts `GHOSTTY_BROWSER_ENGINE=firefox` or `webkit`. No Ghostty workflow sets it.
-- iPhone Safari: not tested in CI. No automated test covers it.
+CI runs the browser suite in Chromium, Firefox and WebKit. The [packed setup examples](use-in-your-app.md) run in Chromium. These checks do not cover iPhone Safari.
 
 WebGPU needs a secure context and a hardware adapter. Without one, the terminal falls through to WebGL2, Canvas 2D, then the DOM. [Concepts](concepts.md#four-renderers-and-the-order-they-are-tried) shows the order.
 
@@ -45,4 +42,4 @@ WebGPU needs a secure context and a hardware adapter. Without one, the terminal 
 
 ## Platform notes for contributors
 
-Rebuilding `ghostty-vt.wasm` needs Zig 0.16.0 or newer and the pinned upstream revision. See [development](development.md).
+Rebuilding `ghostty-vt.wasm` needs the Zig version in the pinned Ghostty build.zig.zon. See [development](development.md).

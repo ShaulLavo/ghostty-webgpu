@@ -19,18 +19,7 @@
 
 `ghostty-webgpu` compiles Ghostty's unpatched `libghostty-vt` to WebAssembly and pairs it with a Zig frame builder and four browser renderers. GitHub Actions tracks upstream Ghostty weekly, rebuilds `ghostty-vt.wasm` and `bridge.wasm` with Zig 0.17.0, and checks the full test suite before opening a sync PR.
 
-```sh
-bun add ghostty-webgpu
-```
-
-```ts
-import { Terminal } from 'ghostty-webgpu'
-
-const terminal = await Terminal.create()
-await terminal.open(document.getElementById('terminal')!)
-terminal.onData(({ bytes }) => terminal.write(bytes))
-terminal.write('hello from ghostty\r\n')
-```
+[Install from npm and open your first terminal](use-in-your-app.md).
 
 - **One native terminal state.** Upstream `libghostty-vt` owns escape parsing, Unicode cell widths, line wrapping, reflow, selection text, and scrollback. Every renderer reads that same state.
 - **Four renderers with automatic fallback.** Canvas 2D paints the first frame immediately while WebGPU or WebGL2 warms up, then swaps in place without flashing. When neither GPU API is available, the terminal falls back to Canvas 2D or DOM.
@@ -97,7 +86,7 @@ Both `ghostty-webgpu` failures reproduce in the pinned upstream Ghostty core. Se
 
 Pre-1.0 and actively moving. Breaking changes ship in patch releases and are marked in the [changelog](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/CHANGELOG.md).
 
-- **Published on npm:** `ghostty-webgpu@0.3.36` ships built JS, TypeScript declarations, and checked-in `.wasm` files with npm provenance.
+- **Published on npm:** `ghostty-webgpu` ships built JS, TypeScript declarations, and checked-in `.wasm` files with npm provenance.
 - **Tested across browser engines:** CI runs the browser suite in Chromium, Firefox, and WebKit via Playwright.
 - **Shipped features:** DEC mode 2026 synchronized output, mode 2027 grapheme clustering, opt-in GSUB ligatures, lazy Unicode 13.0 BiDi, OSC 8 links, URL detection, and an opt-in screen-reader text mirror.
 - **Open gaps:** Sixel and Kitty graphics protocols and a formal screen-reader audit remain open work. `canvas2d-pixels` mode remains experimental. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md).

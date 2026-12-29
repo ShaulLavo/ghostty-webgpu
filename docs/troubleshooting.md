@@ -14,9 +14,9 @@ Find your symptom, check the cause, apply the fix. Each entry names the source t
 
 ## The browser fails to load a `.wasm` file
 
-**Cause.** The package resolves `ghostty-vt.wasm`, `bridge.wasm`, `canvas-compose.wasm`, and `canvas-compose-scalar.wasm` relative to its own module URL (`src/core/assets.ts`). A bundler that does not copy those files leaves 404s in the network panel. The server must also send `application/wasm`.
+Open the failing URL in the network panel. Check the response body as well as the status. A missing file may return the app's HTML with HTTP 200. Serve Wasm as `application/wasm` for streaming compilation. A valid binary can still load through the byte fallback with a different MIME type.
 
-**Fix.** Make your bundler emit the asset files next to the package output, and serve `.wasm` as `application/wasm`. The worker entry can also load hosted copies through its `assets` and `workerUrl` options. The main entry loads `canvas-compose.wasm` in `canvas2d-pixels` mode and for the first Canvas frames before the GPU starts. Without it those first frames are drawn with `fillText`, so only `canvas2d-pixels` mode fails. The [worker guide](https://ghostty.shaulavo.dev/docs/guides/workers/) lists the files, and [use in your own app](use-in-your-app.md#ship-the-wasm-files) shows the Vite and `bun build` results.
+Check the [build output and asset paths](use-in-your-app.md#ship-the-wasm-files). If the worker fails, check its module and imported chunks for 404s, HTML responses and incorrect JavaScript MIME types. Use files from the same package version. Check the browser console for Content Security Policy errors. The browser may only report an opaque worker startup event to the page.
 
 ## You do not know which renderer is running
 

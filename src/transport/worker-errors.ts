@@ -1,3 +1,4 @@
+import { assetName, WasmAssetError, wasmFailureMessage } from '../core/asset-error.js'
 import { GhosttyError } from '../core/error.js'
 
 const catalog = {
@@ -47,8 +48,8 @@ export class TerminalWorkerError extends GhosttyError {
   readonly why: string
   readonly fix: string
   readonly internal: WorkerFailure['internal']
-  constructor(failure: WorkerFailure) {
-    super(failure.why, { operation: failure.operation })
+  constructor(failure: WorkerFailure, cause?: unknown) {
+    super(failure.why, { operation: failure.operation, cause })
     this.name = 'TerminalWorkerError'
     this.code = failure.code
     this.status = failure.status
@@ -71,9 +72,38 @@ export function workerError(
 ): TerminalWorkerError {
   return new TerminalWorkerError(workerFailure(code, operation, internal))
 }
+export function workerScriptError(
+  url: string | URL | undefined,
+  operation: string,
+  internal: WorkerFailure['internal'],
+  cause: unknown,
+): TerminalWorkerError {
+  const file = assetName('entry.js', url)
+  const failure = workerFailure('startup', operation, internal)
+  return new TerminalWorkerError(
+    { ...failure, why: `The terminal worker could not start from ${file}.` },
+    cause,
+  )
+}
+
 export function serializeWorkerFailure(cause: unknown, operation: string): WorkerFailure {
   if (cause instanceof TerminalWorkerError)
     return workerFailure(cause.code, cause.operation, cause.internal)
+  // The local message may include an override. Only send the package filename and load facts.
+  if (cause instanceof WasmAssetError) {
+    const { operation: causeOperation, file, httpStatus } = cause
+    const failure = workerFailure('execution', operation, {
+      causeOperation,
+      causeType: cause.cause instanceof Error ? cause.cause.name : undefined,
+      asset: file,
+      httpStatus,
+    })
+    return {
+      ...failure,
+      why: wasmFailureMessage(causeOperation, file, httpStatus),
+      fix: `Check that the server returns ${file} as WebAssembly.`,
+    }
+  }
   if (cause instanceof GhosttyError)
     return workerFailure('execution', operation, {
       causeType: cause.name,

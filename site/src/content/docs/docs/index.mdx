@@ -5,7 +5,7 @@ description: Embed Ghostty's unpatched libghostty-vt WebAssembly core with WebGP
 
 import { docsHref } from '../../../site-links'
 
-`ghostty-webgpu` compiles Ghostty's unpatched `libghostty-vt` terminal emulator to WebAssembly, pairs it with a Zig frame builder, and renders through WebGPU, WebGL2, Canvas 2D, or DOM with automatic fallback. Install `ghostty-webgpu@0.3.36` from npm with `bun add ghostty-webgpu` or `npm install ghostty-webgpu`.
+`ghostty-webgpu` compiles Ghostty's unpatched `libghostty-vt` terminal emulator to WebAssembly, pairs it with a Zig frame builder, and renders through WebGPU, WebGL2, Canvas 2D, or DOM with automatic fallback. Install it with `npm install ghostty-webgpu`.
 
 In the November 2026 five-way suite against xterm.js 6.0, ghostty-web 0.4, Wraith 0.6.1, and Restty 0.3, `ghostty-webgpu` uses more than 10% less whole-browser CPU than the best competitor in 26 of 34 Linux PC workloads at 0.71x median and 24 of 34 M1 Mac workloads at 0.77x median, shipping 269.2 KiB Brotli for the main auto-backend bundle.
 
@@ -13,7 +13,7 @@ In the November 2026 five-way suite against xterm.js 6.0, ghostty-web 0.4, Wrait
   <a class='doc-card' href={docsHref('start/quick-start')}>
     <span class='doc-card__title'>Quick start</span>
     <span class='doc-card__desc'>
-      Install the package, mount a fitted terminal in five lines, and try a live prompt.
+      Install the package, mount a fitted terminal, and try a live prompt.
     </span>
   </a>
   <a class='doc-card' href={docsHref('start/real-shell')}>

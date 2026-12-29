@@ -1,3 +1,4 @@
+import { assetName, WasmFile } from '../core/asset-error.js'
 import { SurfacePreparation, type SurfaceRelease } from '../render/shared/surface.js'
 import type { LocalTerminalExecution } from '../dom/execution-local.js'
 import type { TerminalElements } from '../dom/elements.js'
@@ -28,7 +29,7 @@ import type {
   WorkerModules,
 } from './protocol.js'
 import { compileWorkerModules, type CompiledWorkerModules } from './page-modules.js'
-import { TerminalWorkerError, workerError } from '../transport/worker-errors.js'
+import { TerminalWorkerError, workerError, workerScriptError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
 import { freezeWorkerValue } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
@@ -150,22 +151,29 @@ export class WorkerTerminalExecution {
     })
     this.terminal = crypto.randomUUID()
     this.pooled = options.pool !== undefined
+    const { workerUrl } = options
     const listeners: WorkerLeaseListeners = {
-      error: (event) =>
+      error: (event) => {
+        const location = { line: event.lineno, column: event.colno }
         this.fail(
-          workerError('startup', 'worker.error', { line: event.lineno, column: event.colno }),
-        ),
+          workerScriptError(
+            event.filename || workerUrl,
+            'worker.error',
+            location,
+            event.error ?? event,
+          ),
+        )
+      },
       messageError: () =>
         this.fail(workerError('protocol', 'worker.messageerror', { control: this.control })),
     }
     try {
       this.worker = options.pool
-        ? leasePooledWorker(options.pool, options.workerUrl, options.faces, listeners)
-        : dedicatedWorkerLease(options.workerUrl, listeners)
+        ? leasePooledWorker(options.pool, workerUrl, options.faces, listeners)
+        : dedicatedWorkerLease(workerUrl, listeners)
     } catch (cause) {
-      throw workerError('startup', 'worker.create', {
-        causeType: cause instanceof Error ? cause.name : typeof cause,
-      })
+      const causeType = cause instanceof Error ? cause.name : typeof cause
+      throw workerScriptError(workerUrl, 'worker.create', { causeType }, cause)
     }
     const channel = new MessageChannel()
     this.port = channel.port1
@@ -232,7 +240,14 @@ export class WorkerTerminalExecution {
       return execution
     } catch (cause) {
       execution.stop()
-      throw cause
+      if (!(cause instanceof TerminalWorkerError)) throw cause
+      const file = cause.internal.asset
+      if (file !== WasmFile.native && file !== WasmFile.bridge) throw cause
+      const source = file === WasmFile.native ? options.assets.wasm : options.assets.bridge
+      const name = assetName(file, source)
+      if (name === file) throw cause
+      const why = cause.why.replace(file, () => name)
+      throw new TerminalWorkerError({ ...cause, why }, cause)
     }
   }
 

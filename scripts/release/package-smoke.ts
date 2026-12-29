@@ -16,6 +16,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { installedBytes, transferBytes } from './package-measurements'
 
 const projectRoot = join(import.meta.dirname, '../..')
+// CI repeats the install with production dependencies only. Build the examples once.
+const checkExamples = process.env.NODE_ENV !== 'production' && process.env.npm_config_omit !== 'dev'
 
 class PackageSmokeError extends Error {
   constructor(message: string) {
@@ -247,14 +249,14 @@ async function verifyBrowserFiles(packageRoot: string): Promise<void> {
   }
 }
 
-async function verifyTypes(root: string): Promise<void> {
-  const compilerRoot = join(dirname(root), 'legacy-compiler')
-  await mkdir(compilerRoot)
+// Keep the example framework and old compiler outside the measured node_modules tree.
+async function installTestTools(toolsRoot: string): Promise<void> {
+  const framework = checkExamples ? { react: '19.3.1', 'react-dom': '19.3.1' } : {}
   await writeFile(
-    join(compilerRoot, 'package.json'),
+    join(toolsRoot, 'package.json'),
     JSON.stringify({
       private: true,
-      devDependencies: { '@types/node': '26.6.3', typescript: '5.9.3' },
+      devDependencies: { '@types/node': '26.6.3', typescript: '5.9.3', ...framework },
     }),
   )
   await run(
@@ -268,8 +270,12 @@ async function verifyTypes(root: string): Promise<void> {
       '--no-fund',
       '--prefer-offline',
     ],
-    compilerRoot,
+    toolsRoot,
   )
+}
+
+async function verifyTypes(root: string): Promise<void> {
+  const compilerRoot = dirname(root)
   for (const [compiler, version, resolution] of [
     [projectRoot, '7', 'Bundler'],
     [compilerRoot, '5', 'Bundler'],
@@ -407,6 +413,10 @@ async function verifyInstalledPackage(root: string, tarball: TarballMeasurement)
   await rejectPath(join(packageRoot, 'dist/render/shaders/background.wgsl.js'))
   await rejectPath(join(root, 'node_modules/ghostty-web'))
   await recordBrowserMeasurements(root, packageRoot, tarball, javascript)
+  if (checkExamples) {
+    const output = await run(['bun', join(projectRoot, 'site/scripts/setup-smoke.ts'), root], root)
+    console.log(output)
+  }
   await run(
     [
       'bun',
@@ -568,6 +578,7 @@ async function main(): Promise<void> {
       ],
       consumerRoot,
     )
+    await installTestTools(workspace)
     await verifyInstalledPackage(consumerRoot, measurement)
     if (input && (await measureTarball(input)).sha256 !== measurement.sha256) {
       throw new PackageSmokeError('supplied tarball changed during verification')

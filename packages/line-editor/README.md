@@ -1,6 +1,10 @@
-# ghostty-webgpu-line-editor
+# @ghostty-webgpu/line-editor
 
-Readline-style editing for local shells hosted by ghostty-webgpu. Working package name and current version `0.0.3`.
+Readline-style editing for local prompts in ghostty-webgpu.
+
+```sh
+npm install ghostty-webgpu @ghostty-webgpu/line-editor
+```
 
 The package provides a browser-independent model, keymap, history, read lifecycle and a `readline()` terminal extension. The extension owns input while a read is active, renders the prompt through the terminal API, and exposes `print()` for output that arrives during editing.
 
@@ -48,4 +52,4 @@ Completion candidates are replacements for the whitespace-delimited token before
 
 ## Verification
 
-Build the terminal from the family root with `bun run build`, then run `bun run verify` from this directory. Tests run in Node through Vitest. From the repository root, the package is included in `build:workspaces`, workspace lint/typecheck/test commands and the Ghostty CI job.
+From the repository root, run `bun run build` and `bun run --cwd packages/line-editor verify`. CI checks this package with `bun run verify:extensions`.

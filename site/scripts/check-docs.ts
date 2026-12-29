@@ -2,11 +2,7 @@ import { strict as assert } from 'node:assert'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import {
-  migrationComparison,
-  migrationContext,
-  migrationRendererOption,
-} from '../src/examples/migration-comparison'
+import { migrationComparison, migrationRendererOption } from '../src/examples/migration-comparison'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const docs = join(root, 'src/content/docs')
@@ -31,14 +27,29 @@ try {
     const extension = ['tsx', 'jsx'].includes(match[1]!) ? 'tsx' : 'ts'
     await writeFile(join(snippets, `readme-${++fences}.${extension}`), match[2]! + '\nexport {}\n')
   }
-  const migrationSamples = migrationComparison
-    .map(({ to }): string => to)
-    .concat([
-      `const rendererOptions = ${migrationRendererOption} satisfies GhosttyWebGpuTerminalOptions`,
-    ])
+  const shared = `
+declare const term: Terminal
+declare const host: HTMLElement
+declare function send(data: Uint8Array): void
+declare const cols: number, rows: number, i: number
+`
   await writeFile(
-    join(snippets, 'migration.ts'),
-    migrationContext + migrationSamples.join('\n') + '\nexport {}\n',
+    join(snippets, 'xterm.ts'),
+    `import { Terminal, type ITerminalOptions } from '@xterm/xterm'
+declare const opts: ITerminalOptions
+declare const encoder: TextEncoder
+${shared}
+${migrationComparison.map(({ from }) => from).join('\n')}
+`,
+  )
+  await writeFile(
+    join(snippets, 'ghostty.ts'),
+    `import { Terminal, type GhosttyWebGpuTerminalOptions } from 'ghostty-webgpu'
+declare const opts: GhosttyWebGpuTerminalOptions
+${shared}
+${migrationComparison.map(({ to }) => to).join('\n')}
+const rendererOptions = ${migrationRendererOption} satisfies GhosttyWebGpuTerminalOptions
+`,
   )
   const compiler = fileURLToPath(new URL('../../node_modules/.bin/tsc', import.meta.url))
   const result = Bun.spawnSync([compiler, '--noEmit', '-p', join(root, 'tsconfig.examples.json')], {
@@ -48,7 +59,7 @@ try {
   })
   assert.equal(result.exitCode, 0, 'Docs and README example type-check failed')
   console.log(
-    `Docs samples checked. ${pages} authored pages; ${fences} README fences; ${migrationSamples.length} migration snippets; examples compile against built declarations.`,
+    `Docs samples checked. ${pages} authored pages; ${fences} README fences; ${migrationComparison.length} migration pairs; examples compile against built declarations.`,
   )
 } finally {
   await rm(snippets, { recursive: true, force: true })

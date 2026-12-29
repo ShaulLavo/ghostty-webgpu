@@ -1,6 +1,6 @@
 # Browser integration
 
-Install a built release tarball or link a checkout as [use ghostty-webgpu in your own app](use-in-your-app.md) shows. See [the API reference](api.md) for workers, frame ownership, geometry, and extensions. The [integration guarantee audit](integration-guarantees.md) covers disposal, shared resources, WASM assets, renderer replacement, and synchronous replies.
+Start with the [npm setup and production build](use-in-your-app.md). See [the API reference](api.md) for workers, frame ownership, geometry, and extensions. The [integration guarantee audit](integration-guarantees.md) covers disposal, shared resources, WASM assets, renderer replacement, and synchronous replies.
 
 The terminal mount needs a real size.
 
@@ -15,7 +15,7 @@ The terminal mount needs a real size.
 }
 ```
 
-## native api
+## Native API
 
 PTY traffic stays as bytes through the native API.
 
@@ -43,6 +43,8 @@ socket.addEventListener('message', ({ data }) => {
 
 terminal.focus()
 ```
+
+This minimal socket has no flow control. Returning a promise from a message handler cannot pause a WebSocket sender. For busy sessions, use the [client](../site/src/examples/websocket.ts) and [server](../site/src/examples/pty-server.ts) together so the producer waits for parse acknowledgments.
 
 The terminal fits its grid to the mount automatically. Call `terminal.dispose()` when removing
 the terminal. Close the WebSocket when your application no longer needs the PTY connection.

@@ -3,8 +3,9 @@ title: Run in a worker
 description: Move libghostty-vt, Zig frame building, and WebGPU or WebGL2 rendering off the main thread onto an OffscreenCanvas worker.
 ---
 
-import { Aside, Code } from '@astrojs/starlight/components'
+import { Code } from '@astrojs/starlight/components'
 import sample from '../../../../examples/worker.ts?raw'
+import start from '../../../../examples/start-worker.ts?raw'
 import poolSample from '../../../../examples/worker-pool.ts?raw'
 
 Importing `Terminal` from `ghostty-webgpu/worker` moves escape parsing, native screen state, Zig frame building, and WebGPU or WebGL2 rendering off the main thread onto an `OffscreenCanvas`. The page keeps only a lightweight DOM host for focus, keyboard/pointer events, layout, and accessibility.
@@ -33,27 +34,28 @@ Switch to `ghostty-webgpu/worker` when:
 
 ## Mount a worker terminal
 
+Start with the [quick start](https://ghostty.shaulavo.dev/docs/start/quick-start/). Keep `index.html` and `minimal.ts`. Save the file below as `worker.ts` and replace `main.ts`. Vite copies `public/mono.woff2` beside the built HTML. To try JetBrains Mono, run these commands.
+
+```sh
+npm install @fontsource/jetbrains-mono
+mkdir -p public
+cp node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2 public/mono.woff2
+npx vite build
+npx vite preview
+```
+
 <Code code={sample} lang='ts' title='worker.ts' />
+<Code code={start} lang='ts' title='main.ts' />
 
-Workers do not inherit fonts loaded into the page's `document.fonts`. Pass every font face the worker needs through `fonts` as an absolute URL or raw `Uint8Array` bytes so the worker can register them in its own `FontFaceSet`, measure exact cell geometry, and rasterize glyphs.
+Look for `Hello from the worker.` The example chooses the main thread if the browser lacks a worker capability. It surfaces startup failures so a broken deployment stays visible. Await `terminal.dispose()` before reusing a host.
 
-<Aside type='caution' title='Pitfall: relative URLs on nested routes'>
-  Relative paths for `workerUrl`, `assets`, or `fonts` resolve against the browser's current route
-  and break on nested URLs like `/projects/123`. Always pass absolute URLs or bundler-resolved `new
-  URL(..., import.meta.url)` values.
-</Aside>
+Workers cannot see `document.fonts`. Pass an absolute URL or font bytes for each face. Wait for `open()` before reading the fitted grid.
 
 ## Asset hosting and CSP
 
-By default, the worker resolves `ghostty-vt.wasm`, `bridge.wasm`, and the worker bundle relative to the package module. Pass `assets: { wasm, bridge }` and `workerUrl` when serving from a custom CDN or non-root base path.
+Use the [tested build instructions](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/use-in-your-app.md#ship-the-wasm-files). With custom hosting, keep `entry.js` and its JavaScript chunks together from the same package version. Supply the same-origin module URL as `workerUrl` and absolute strings in `assets: { wasm, bridge }`. Relative Wasm paths in the worker resolve against its module.
 
-Check three Content Security Policy requirements:
-
-- `worker-src` must allow `workerUrl`.
-- `script-src` must permit WebAssembly compilation (`'wasm-unsafe-eval'`).
-- Cross-origin font and WASM URLs need matching CORS headers.
-
-Worker mode communicates over `MessagePort` and transferable buffers, so `SharedArrayBuffer` and cross-origin isolation (`COOP` / `COEP`) are **not** required.
+Allow the script in `worker-src`, compilation with `'wasm-unsafe-eval'` in `script-src`, Wasm requests in `connect-src` and fonts in `font-src`. Cross-origin font and Wasm servers must also allow the requesting origin. The worker uses `MessagePort` and transferable buffers without requiring cross-origin isolation.
 
 ## Async methods and capability boundaries
 

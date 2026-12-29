@@ -7,7 +7,7 @@ Tutorials and task guides are on [ghostty.shaulavo.dev/docs](https://ghostty.sha
 - [concepts.md](concepts.md) (explanation): see how bytes become pixels and how a renderer is chosen.
 - [status.md](status.md) (reference): check stability, browser support, and known gaps.
 - [troubleshooting.md](troubleshooting.md) (how-to): fix a blank terminal, a missing `.wasm`, or a denied clipboard.
-- [use-in-your-app.md](use-in-your-app.md) (how-to): link the built package into your app and ship its `.wasm` files.
+- [use-in-your-app.md](use-in-your-app.md) (how-to): install from npm and serve the Wasm and worker files.
 - [integration.md](integration.md) (how-to): wire a terminal to a WebSocket PTY and learn the emoji width rule.
 - [api.md](api.md) (reference): look up exact behavior of frames, scrollback, geometry, and extensions.
 - [hotkeys.md](hotkeys.md) (reference): look up `attachTerminalHotkeys`.

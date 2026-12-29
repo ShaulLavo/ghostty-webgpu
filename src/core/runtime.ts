@@ -1,4 +1,5 @@
 import type { AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
+import { WasmAssetError, WasmFile, WasmOperation } from './asset-error.js'
 import { terminalWasmAssets } from './assets.js'
 import { CallbackBridge } from './bridge.js'
 import { createGhosttyError } from './error.js'
@@ -8,30 +9,27 @@ import { GhosttyRenderState } from './render-state.js'
 import { GhosttyTerminal, terminalResources, type TerminalResources } from './terminal.js'
 import type { DecodedPng, RuntimeOptions, TerminalOptions, WasmSource } from './types.js'
 
-async function readFileUrl(url: URL): Promise<ArrayBuffer> {
+async function readFileUrl(url: URL, file: WasmFile): Promise<ArrayBuffer> {
   try {
     return await readNodeFileUrl(url)
   } catch (cause) {
-    throw createGhosttyError('wasm.read', `Unable to read wasm artifact at ${url.href}`, cause)
+    throw new WasmAssetError(WasmOperation.read, file, url, cause)
   }
 }
 
-async function fetchResponse(url: URL): Promise<Response> {
+async function fetchResponse(url: URL, file: WasmFile): Promise<Response> {
   let response: Response
   try {
     response = await fetch(url)
   } catch (cause) {
-    throw createGhosttyError('wasm.fetch', `Unable to fetch wasm artifact at ${url.href}`, cause)
+    throw new WasmAssetError(WasmOperation.fetch, file, url, cause)
   }
   if (response.ok) return response
-  throw createGhosttyError(
-    'wasm.fetch',
-    `Unable to fetch wasm artifact at ${url.href}: ${response.status} ${response.statusText}`,
-  )
+  throw new WasmAssetError(WasmOperation.fetch, file, url, undefined, response.status)
 }
 
-async function compileRemote(url: URL): Promise<WebAssembly.Module> {
-  const response = await fetchResponse(url)
+async function compileRemote(url: URL, file: WasmFile): Promise<WebAssembly.Module> {
+  const response = await fetchResponse(url, file)
   if (typeof WebAssembly.compileStreaming !== 'function') {
     return WebAssembly.compile(await response.arrayBuffer())
   }
@@ -48,7 +46,7 @@ function resolveUrl(source: URL | string): URL {
   return new URL(source, import.meta.url)
 }
 
-async function compileSource(source: WasmSource): Promise<WebAssembly.Module> {
+async function compileSource(source: WasmSource, file: WasmFile): Promise<WebAssembly.Module> {
   if (source instanceof WebAssembly.Module) return source
   if (source instanceof ArrayBuffer) return WebAssembly.compile(source)
   if (ArrayBuffer.isView(source)) {
@@ -56,9 +54,14 @@ async function compileSource(source: WasmSource): Promise<WebAssembly.Module> {
     const view = new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
     return WebAssembly.compile(view.slice())
   }
-  const url = resolveUrl(source)
-  if (url.protocol === 'file:') return WebAssembly.compile(await readFileUrl(url))
-  return compileRemote(url)
+  try {
+    const url = resolveUrl(source)
+    if (url.protocol === 'file:') return await WebAssembly.compile(await readFileUrl(url, file))
+    return await compileRemote(url, file)
+  } catch (cause) {
+    if (cause instanceof WasmAssetError) throw cause
+    throw new WasmAssetError(WasmOperation.compile, file, source, cause)
+  }
 }
 
 function validateExports(exports: WebAssembly.Exports): GhosttyWasmExports {
@@ -76,7 +79,7 @@ function validateExports(exports: WebAssembly.Exports): GhosttyWasmExports {
   ]
   for (const name of required) {
     if (name in exports) continue
-    throw createGhosttyError('wasm.instantiate', `libghostty-vt export is missing: ${name}`)
+    throw createGhosttyError(WasmOperation.instantiate, `libghostty-vt export is missing: ${name}`)
   }
   // V8 gives raw exports instance-specific shapes; a plain record shares the callout shape.
   return Object.freeze({ ...exports }) as GhosttyWasmExports
@@ -120,24 +123,37 @@ export class GhosttyRuntime {
   }
 
   static async create(options: RuntimeOptions = {}): Promise<GhosttyRuntime> {
+    const wasm = options.wasm ?? terminalWasmAssets.native
+    const bridgeSource = options.bridge ?? terminalWasmAssets.bridge
     const [wasmModule, bridgeModule] = await Promise.all([
-      compileSource(options.wasm ?? terminalWasmAssets.native),
-      compileSource(options.bridge ?? terminalWasmAssets.bridge),
+      compileSource(wasm, WasmFile.native),
+      compileSource(bridgeSource, WasmFile.bridge),
     ])
     let wasmExports: GhosttyWasmExports | undefined
-    const wasmInstance = await WebAssembly.instantiate(wasmModule, {
-      env: {
-        log: (pointer: number, length: number) => {
-          if (!wasmExports || !options.log) return
-          const bytes = new Uint8Array(wasmExports.memory.buffer, pointer, length)
-          options.log(new TextDecoder().decode(bytes))
+    try {
+      const wasmInstance = await WebAssembly.instantiate(wasmModule, {
+        env: {
+          log: (pointer: number, length: number) => {
+            if (!wasmExports || !options.log) return
+            const bytes = new Uint8Array(wasmExports.memory.buffer, pointer, length)
+            options.log(new TextDecoder().decode(bytes))
+          },
         },
-      },
-    })
-    wasmExports = validateExports(wasmInstance.exports)
+      })
+      wasmExports = validateExports(wasmInstance.exports)
+    } catch (cause) {
+      if (ArrayBuffer.isView(wasm) || wasm instanceof ArrayBuffer) throw cause
+      throw new WasmAssetError(WasmOperation.instantiate, WasmFile.native, wasm, cause)
+    }
     const memory = new WasmMemory(wasmExports)
     const layouts = parseAbiLayouts(memory)
-    const bridge = await CallbackBridge.link(bridgeModule, memory, layouts)
+    let bridge: Awaited<ReturnType<typeof CallbackBridge.link>>
+    try {
+      bridge = await CallbackBridge.link(bridgeModule, memory, layouts)
+    } catch (cause) {
+      if (ArrayBuffer.isView(bridgeSource) || bridgeSource instanceof ArrayBuffer) throw cause
+      throw new WasmAssetError(WasmOperation.link, WasmFile.bridge, bridgeSource, cause)
+    }
     const runtime = new GhosttyRuntime(memory, bridge, layouts)
     try {
       if (options.decodePng) runtime.configurePngDecoder(options.decodePng)

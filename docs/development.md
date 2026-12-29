@@ -13,7 +13,7 @@ bun install --frozen-lockfile
 bun run build
 ```
 
-`build` compiles TypeScript to `dist/` and bundles the worker. `bun install` downloads the built `@shaulavo/hotkeys` package from its pinned release tarball. Consumers import `dist`, so rebuild after every source change.
+`build` compiles TypeScript to `dist/` and bundles the worker. `bun install` installs the optional `@shaulavo/hotkeys` peer for development. Consumers import `dist`, so rebuild after every source change.
 
 To see your build in a browser, run `bun run demo`. It serves a terminal lab with a real shell at `http://127.0.0.1:4173`.
 
@@ -65,7 +65,7 @@ The public docs live in three places.
 
 Two pieces are generated. `docs/benchmarks.md` and the `docs/overview.md` table between `## Performance` and `### Correctness` come from `docs/benchmarks/mac-m1-2026-10-10/scores.json`. Edit the data or `report.mjs`, then run `node docs/benchmarks/mac-m1-2026-10-10/report.mjs`. `report.mjs --check` fails when either generated file drifts.
 
-Run `bunx playwright install --with-deps chromium firefox webkit` before testing all three engines on Linux. `bun run verify` also checks docs examples, packs all three packages, and installs the terminal tarball in a temporary consumer. See [releases](releasing.md) to distribute those tested files.
+Run `bunx playwright install --with-deps chromium firefox webkit` before testing all three engines on Linux. `bun run verify` also checks docs examples, packs all four packages, and installs the terminal tarball in a temporary consumer. See [releases](releasing.md) to distribute those tested files.
 
 ## Benchmark tooling
 
