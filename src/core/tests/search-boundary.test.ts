@@ -1,4 +1,4 @@
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { TERMINAL_READ_LINES_MAX_ROWS } from '../grid-text.js'
 import { GhosttyRuntime } from '../runtime.js'
 import { SearchBoundary } from '../search-boundary.js'
@@ -82,6 +82,27 @@ async function fixture(query: string) {
 
   return { terminal, search, write, check }
 }
+
+it('frees the origin point when a search restart cannot allocate its handle slot', async () => {
+  const { terminal, search, write, check } = await fixture('X')
+  write('X')
+  terminal.resize({ columns: 81 })
+  const { memory } = terminal.runtime
+  const allocate = vi.spyOn(memory, 'allocate')
+  const free = vi.spyOn(memory, 'free')
+  vi.spyOn(memory, 'allocateOpaque').mockImplementationOnce(() => {
+    throw new RangeError('out of memory')
+  })
+  expect(() => search.refresh()).toThrow(/out of memory/)
+  const allocations = allocate.mock.calls.map(([size], i) => [
+    allocate.mock.results[i]!.value,
+    size,
+  ])
+  expect(free.mock.calls).toEqual(allocations)
+  vi.restoreAllMocks()
+  search.refresh()
+  expect(check()).toHaveLength(1)
+})
 
 it('keeps a match exactly once when output moves the active page before the next step', async () => {
   const { write, check } = await fixture('X')

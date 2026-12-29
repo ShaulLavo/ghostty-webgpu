@@ -112,20 +112,6 @@ function selectionLayouts(runtime: GhosttyRuntime): SelectionLayouts {
   }
 }
 
-function createHandle(
-  runtime: GhosttyRuntime,
-  operation: string,
-  create: (out: number) => number,
-): number {
-  const out = runtime.memory.allocateOpaque()
-  try {
-    assertGhosttyResult(operation, create(out))
-    return runtime.memory.takeOpaque(out, operation)
-  } finally {
-    runtime.memory.freeOpaque(out)
-  }
-}
-
 function validateUnsigned(
   operation: string,
   name: string,
@@ -401,8 +387,7 @@ export class GhosttySelectionGesture {
       this.historyBoundaryRow = row
       return
     }
-    this.historyBoundaryHandle = createHandle(
-      this.runtime,
+    this.historyBoundaryHandle = this.runtime.memory.createHandle(
       'ghostty_terminal_grid_ref_track',
       (out) =>
         this.runtime.exports.ghostty_terminal_grid_ref_track(
@@ -497,7 +482,7 @@ export class GhosttySelectionGesture {
   }
 
   private createHandles(): void {
-    this.gestureHandle = createHandle(this.runtime, 'ghostty_selection_gesture_new', (out) =>
+    this.gestureHandle = this.runtime.memory.createHandle('ghostty_selection_gesture_new', (out) =>
       this.runtime.exports.ghostty_selection_gesture_new(0, out),
     )
     this.pressEventHandle = this.createEvent(SelectionGestureEventType.Press, 'PRESS')
@@ -510,7 +495,7 @@ export class GhosttySelectionGesture {
   }
 
   private createEvent(type: SelectionGestureEventType, name: string): number {
-    return createHandle(this.runtime, `ghostty_selection_gesture_event_new(${name})`, (out) =>
+    return this.runtime.memory.createHandle(`ghostty_selection_gesture_event_new(${name})`, (out) =>
       this.runtime.exports.ghostty_selection_gesture_event_new(0, out, type),
     )
   }

@@ -1,6 +1,6 @@
 import { ABI_SCHEMA_VERSION } from './abi.js'
 import type { AbiLayout, AbiLayouts, AbiManifest, GhosttyWasmExports } from './abi.js'
-import { createGhosttyError } from './error.js'
+import { assertGhosttyResult, createGhosttyError } from './error.js'
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
@@ -100,6 +100,16 @@ export class WasmMemory {
       this.scratchBusy = false
     }
     if (length < 0) this.withAllocation(input, use)
+  }
+
+  createHandle(operation: string, create: (out: number) => number): number {
+    const out = this.allocateOpaque()
+    try {
+      assertGhosttyResult(operation, create(out))
+      return this.takeOpaque(out, operation)
+    } finally {
+      this.freeOpaque(out)
+    }
   }
 
   allocateOpaque(): number {
