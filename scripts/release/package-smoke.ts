@@ -407,6 +407,11 @@ async function verifyInstalledPackage(root: string, tarball: TarballMeasurement)
   await rejectPath(join(packageRoot, 'dist/render/shaders/background.wgsl.js'))
   await rejectPath(join(root, 'node_modules/ghostty-web'))
   await recordBrowserMeasurements(root, packageRoot, tarball, javascript)
+  // CI installs the same tarball again with npm_config_omit=dev.
+  if (process.env.npm_config_omit !== 'dev') {
+    const output = await run(['bun', join(projectRoot, 'site/scripts/setup-smoke.ts'), root], root)
+    console.log(output)
+  }
   await run(
     [
       'bun',

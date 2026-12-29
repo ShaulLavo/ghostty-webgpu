@@ -175,7 +175,7 @@ function wireInstall() {
     }, 1600)
   }
   copyButton.addEventListener('click', () => {
-    const text = command.textContent?.trim() || INSTALL_COMMANDS['bun']!
+    const text = command.textContent?.trim() || INSTALL_COMMANDS['npm']!
     navigator.clipboard.writeText(text).then(
       () => showCopied(true),
       () => showCopied(false),

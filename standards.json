@@ -205,7 +205,13 @@
         "project": ["src/**/*.{ts,tsx,js,mjs}", "tests/**/*.{ts,tsx,js,mjs}"]
       },
       "site": {
-        "entry": ["scripts/verify-docs.ts", "src/landing.ts", "src/examples/*.ts"],
+        "entry": [
+          "scripts/verify-docs.ts",
+          "scripts/setup-smoke.ts",
+          "scripts/setup-client.ts",
+          "src/landing.ts",
+          "src/examples/*.ts"
+        ],
         "project": ["src/**/*.{ts,tsx,js,astro,mdx}", "scripts/**/*.ts", "worker/**/*.ts"]
       }
     }

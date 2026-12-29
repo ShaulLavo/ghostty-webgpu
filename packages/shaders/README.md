@@ -1,9 +1,9 @@
-# ghostty-webgpu-shaders
+# @ghostty-webgpu/shaders
 
 Optional compiled shader effects for a `ghostty-webgpu` terminal.
 
 ```sh
-npm install ghostty-webgpu ghostty-webgpu-shaders
+npm install ghostty-webgpu @ghostty-webgpu/shaders
 ```
 
 ```ts
@@ -18,4 +18,4 @@ effect.dispose()
 
 Supply compiled WGSL, GLSL ES 3.00, or both. The package has no compiler dependency.
 
-[Usage and lifecycle](docs/usage.md) · [Shader bindings](docs/bindings.md)
+[Usage and lifecycle](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/packages/shaders/docs/usage.md) · [Shader bindings](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/packages/shaders/docs/bindings.md)

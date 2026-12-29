@@ -122,26 +122,29 @@ const bundlePercent = (kib: number) => `${Math.min(100, (kib / maxBundleKiB) * 1
         <div class="install-box">
           <div class="install-head">
             <div class="pm-toggle" role="group" aria-label="Package manager" id="pm-toggle">
-              <button type="button" data-pm="bun" aria-pressed="true">bun</button>
-              <button type="button" data-pm="npm" aria-pressed="false">npm</button>
+              <button type="button" data-pm="npm" aria-pressed="true">npm</button>
+              <button type="button" data-pm="bun" aria-pressed="false">bun</button>
             </div>
             <span class="install-meta">v{version} on npm · {novemberReceipts.bundle.oursKiB.toFixed(1)} KiB Brotli</span>
           </div>
           <div class="install">
             <span class="prompt" aria-hidden="true">&gt;</span>
-            <code id="install-command">bun add ghostty-webgpu</code>
+            <code id="install-command">npm install ghostty-webgpu</code>
             <button type="button" id="copy-install">[ copy ]</button>
           </div>
           <p class="install-note">
-            Synced weekly with upstream Ghostty. Give <code>#terminal</code> a CSS height, or import <code>ghostty-webgpu/worker</code> for OffscreenCanvas workers.
+            Give <code>#terminal</code> a CSS height. Follow the <a href={docsHref('start/quick-start')}>quick start</a> to build the page and try local echo.
           </p>
         </div>
-        <pre class="snippet" aria-label="Mount a terminal in five lines"><code><span class="tk-k">import</span> {'{'} <span class="tk-t">Terminal</span> {'}'} <span class="tk-k">from</span> <span class="tk-s">'ghostty-webgpu'</span>
+        <pre class="snippet" aria-label="Mount a terminal with local echo"><code><span class="tk-k">import</span> {'{'} <span class="tk-t">Terminal</span> {'}'} <span class="tk-k">from</span> <span class="tk-s">'ghostty-webgpu'</span>
 
 <span class="tk-k">const</span> terminal = <span class="tk-k">await</span> <span class="tk-t">Terminal</span>.<span class="tk-f">create</span>()
 <span class="tk-k">await</span> terminal.<span class="tk-f">open</span>(document.<span class="tk-f">getElementById</span>(<span class="tk-s">'terminal'</span>)!)
-terminal.<span class="tk-f">onData</span>(({'{'} bytes {'}'}) =&gt; terminal.<span class="tk-f">write</span>(bytes))
-terminal.<span class="tk-f">write</span>(<span class="tk-s">'hello from ghostty\r\n'</span>)</code></pre>
+terminal.<span class="tk-f">onData</span>(({'{'} bytes, origin {'}'}) =&gt; {'{'}
+  if (origin === <span class="tk-s">'input'</span>) terminal.<span class="tk-f">write</span>(bytes)
+{'}'})
+terminal.<span class="tk-f">writeln</span>(<span class="tk-s">'Hello from Ghostty.'</span>)
+terminal.<span class="tk-f">focus</span>()</code></pre>
       </section>
 
       <hr />

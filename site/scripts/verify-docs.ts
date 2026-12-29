@@ -15,6 +15,7 @@ const WIDTHS = [1440, 390, 320] as const
 const paths = [
   '',
   'guides/pty/',
+  'guides/workers/',
   'guides/scrollback/',
   'start/quick-start/',
   'start/xterm/',
@@ -115,6 +116,11 @@ async function checkLandingAndSearch(browserInstance: Browser): Promise<void> {
       }),
       'Paper Mono must load under the active hosting base',
     )
+    const readme = await Bun.file(new URL('../../README.md', import.meta.url)).text()
+    const example = readme.match(/^```ts\n([\s\S]*?)^```/m)?.[1]
+    assert(example, 'README needs a checked TypeScript example')
+    assert.equal((await page.locator('.snippet code').textContent())?.trim(), example.trim())
+    assert.equal(await page.locator('#install-command').textContent(), 'npm install ghostty-webgpu')
     await page.screenshot({ path: `${directory}/landing.png`, fullPage: true })
     // The scene is decoration: the first Tab reaches the project links.
     await page.locator('#scene canvas').first().waitFor()

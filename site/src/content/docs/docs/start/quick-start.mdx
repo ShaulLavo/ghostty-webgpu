@@ -1,95 +1,56 @@
 ---
 title: Quick start
-description: Install ghostty-webgpu, mount a fitted browser terminal in ten lines, and add local line editing with hotkeys.
+description: Install ghostty-webgpu from npm, build a Vite page and type into a terminal. Mount the same example after React hydration.
 ---
 
-import { Aside, Code } from '@astrojs/starlight/components'
+import { Code } from '@astrojs/starlight/components'
 import EchoTerminal from '../../../../components/EchoTerminal.astro'
 import minimal from '../../../../examples/minimal.ts?raw'
+import start from '../../../../examples/start.ts?raw'
+import react from '../../../../examples/react-terminal.ts?raw'
 import echoSample from '../../../../examples/quick-start.ts?raw'
 
-`ghostty-webgpu` runs Ghostty's unpatched `libghostty-vt` core in WebAssembly and renders it to WebGPU, WebGL2, Canvas 2D, or DOM. In a few minutes you will mount a working terminal, see how sizing and input work, and try a live interactive prompt.
+## Open a terminal with Vite
 
-<div class='learn-card'>
-  <p class='learn-card__title'>You will learn</p>
-  <ul>
-    <li>How to install the package and give the host container a real size</li>
-    <li>
-      How to create, open, write to, and dispose a <code>Terminal</code>
-    </li>
-    <li>
-      How input bytes flow out of <code>onData</code>
-    </li>
-    <li>How to add local line editing and Ghostty shortcuts when no shell is attached</li>
-  </ul>
-</div>
-
-## Install the package
-
-Install `ghostty-webgpu` with your package manager. Any bundler that serves `.wasm` assets (Vite, esbuild, Webpack, Bun) works out of the box.
+In an empty directory, install the terminal and Vite. You can skip Vite installation if your app already uses it.
 
 ```sh
+npm init -y
 npm install ghostty-webgpu
+npm install --save-dev vite@8.3.1
 ```
 
-<Aside type='note' title='WASM asset serving'>
-  Make sure your bundler emits `ghostty-vt.wasm`, `bridge.wasm`, `canvas-compose.wasm`, and
-  `canvas-compose-scalar.wasm` with `Content-Type: application/wasm`. For custom asset paths or
-  linking from a local checkout, pass explicit URLs via `runtime` and `compositorAsset` (see [Use
-  ghostty-webgpu in your own
-  app](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/use-in-your-app.md)).
-</Aside>
-
-## Give the host container a size
-
-Place a container element with a concrete height in your page:
+Save these three files together. The terminal measures the container when it opens and follows changes to its size.
 
 ```html title="index.html"
-<div id="terminal" style="height: 20rem; width: 100%"></div>
+<!doctype html>
+<div id="terminal" style="height: 20rem"></div>
+<script type="module" src="./main.ts"></script>
 ```
 
-<Aside type='caution' title='Pitfall: zero-height containers'>
-  `await terminal.open(host)` measures `host` synchronously and sizes the initial grid before
-  painting the first frame. If `host` has `0px` height when `open()` runs (common inside an
-  unconstrained flex item missing `min-height: 0`), the terminal keeps the default `80x24` grid
-  until `ResizeObserver` sees a nonzero size. Give the container an explicit height up front so
-  frame one lands at the true dimensions.
-</Aside>
+<Code code={minimal} lang='ts' title='minimal.ts' />
+<Code code={start} lang='ts' title='main.ts' />
 
-## Mount your first terminal
+Build the page and open the local URL that Vite prints.
 
-Creation and opening are both asynchronous because `Terminal.create()` loads and compiles the WebAssembly modules, and `open(host)` mounts the DOM host and initializes the renderer.
+```sh
+npx vite build
+npx vite preview
+```
 
-<Code code={minimal} lang='ts' title='terminal.ts' />
+You should see `Hello from Ghostty.` and the characters you type. The example echoes only user input. A terminal can also send replies while parsing output. When you [connect a shell](https://ghostty.shaulavo.dev/docs/start/real-shell/), forward both kinds of bytes to the shell and let it handle echo and editing.
 
-Here is what happens at each step:
+For a nested URL, Bun builds, asset overrides and server headers, see the [tested production setups](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/use-in-your-app.md). The [worker example](https://ghostty.shaulavo.dev/docs/guides/workers/) uses the same host.
 
-1. **`await Terminal.create()`** loads `ghostty-vt.wasm` and `bridge.wasm` and constructs an owned `libghostty-vt` session.
-2. **`await terminal.open(host)`** measures `host`, computes the integer device-pixel cell grid, mounts the canvas, and starts Canvas-first rendering while WebGPU or WebGL2 warms up in the background.
-3. **`terminal.writeln(...)`** feeds UTF-8 bytes directly into `libghostty-vt`. On the main entry, native writes update emulator state synchronously and schedule a paint on the next animation frame.
-4. **`terminal.onData(({ bytes }) => ...)`** fires whenever keyboard or paste input produces VT bytes. In a real app you forward `bytes` straight to a PTY socket; in this minimal example we loop them back into `terminal.write(bytes)`.
-5. **`terminal.dispose()`** tears down observers, event listeners, GPU resources, and WASM memory. Always call the disposer when your view or component unmounts.
+## Mount after React hydration
 
-<details class='deep-dive'>
-  <summary>Why open() paints at full size with no flash</summary>
-  <div class='deep-dive__body'>
-    <p>
-      Before constructing the renderer, <code>TerminalHost.open()</code> measures the container's
-      content box, font metrics, padding, and scrollbar reservation, then resizes the native{' '}
-      <code>libghostty-vt</code> grid and styles the canvas to those exact pixel dimensions.
-    </p>
-    <p>
-      In default <code>frame</code> presentation mode, <code>CanvasTerminalRenderer</code> paints
-      the first frame immediately while WebGPU or WebGL2 compiles its shaders on a separate
-      offscreen canvas. Once the GPU canvas paints a matching frame, the host swaps it in place with
-      zero layout shift.
-    </p>
-  </div>
-</details>
+In a React app, keep `minimal.ts` and render `<TerminalPane />` in place of the page entry above. The server renders an empty container. The effect imports the terminal on the client. Cleanup aborts a pending mount or disposes the open terminal, including when React runs the effect twice during development.
 
-## Add local line editing and Ghostty shortcuts
+<Code code={react} lang='ts' title='react-terminal.ts' />
 
-A bare terminal only displays bytes and emits encoded keystrokes; normally a shell like Bash or Zsh handles prompts, Backspace, arrow keys, and command history. When you are building a local prompt with no remote shell, add `@ghostty-webgpu/line-editor` and `@shaulavo/hotkeys`:
+## Try a prompt without a shell
+
+For Backspace, history and shortcuts in a local prompt, add the optional line editor and hotkeys. Call `mountEcho(host)` in place of `mountTerminal(host)` and call the returned cleanup function on unmount.
 
 ```sh
 npm install @ghostty-webgpu/line-editor @shaulavo/hotkeys
@@ -97,39 +58,6 @@ npm install @ghostty-webgpu/line-editor @shaulavo/hotkeys
 
 <Code code={echoSample} lang='ts' title='echo.ts' />
 
-- `attachTerminalHotkeys(terminal)` binds Ghostty's keyboard shortcuts (`Cmd+C`, `Cmd+K`, font zoom, page scroll) before `open()`.
-- `terminal.use(readline())` installs the line-editor extension so `editor.read({ prompt: '$ ' })` handles editing, history, and Ctrl+C locally.
-- `accessibility: {}` turns on the opt-in screen-reader text mirror.
-- Calling `terminal.dispose()` rejects the pending `editor.read()` promise cleanly, ending the loop.
-
-Click the live terminal below, type a line, and press Enter:
+Click the terminal, type a line and press Enter. Press Up to recall it.
 
 <EchoTerminal />
-
-<Aside type='tip' title='Moving to a real shell'>
-  When you connect a real PTY in [Connect a real
-  shell](https://ghostty.shaulavo.dev/docs/start/real-shell/), drop `@ghostty-webgpu/line-editor`.
-  The remote shell owns line editing, and your browser code simply forwards `onData` bytes to the
-  WebSocket.
-</Aside>
-
-<div class='recap-card'>
-  <p class='recap-card__title'>Recap</p>
-  <ul>
-    <li>
-      Give the host element a real height before calling <code>await terminal.open(host)</code>.
-    </li>
-    <li>
-      Always await both <code>Terminal.create()</code> and <code>terminal.open(host)</code>, and
-      call <code>terminal.dispose()</code> on teardown.
-    </li>
-    <li>
-      Keep input and output in raw <code>Uint8Array</code> bytes via <code>onData</code> and{' '}
-      <code>write</code>.
-    </li>
-    <li>
-      Use <code>@ghostty-webgpu/line-editor</code> for local prompts, or remove it when attaching a
-      remote PTY shell.
-    </li>
-  </ul>
-</div>
