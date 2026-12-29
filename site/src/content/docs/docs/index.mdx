@@ -55,10 +55,11 @@ Pick the package entry point that matches where your code runs:
 | `ghostty-webgpu`         | Browser         | Main-thread `Terminal` host with automatic fitting, selection, links, scrollback, and Canvas-first GPU startup.                              |
 | `ghostty-webgpu/worker`  | Browser         | Runs `libghostty-vt`, Zig frame building, and WebGPU or WebGL2 rendering in a dedicated worker or `TerminalWorkerPool` on `OffscreenCanvas`. |
 | `ghostty-webgpu/core`    | Browser or Node | Headless `GhosttyRuntime`, `GhosttyTerminal`, and `TerminalSession` with no DOM or renderer imports.                                         |
+| `ghostty-webgpu/find`    | Browser         | Optional Find bar for main-thread and worker terminals (`createFindBar`).                                                                    |
 | `ghostty-webgpu/hotkeys` | Browser         | Optional Ghostty keymap adapter (`attachTerminalHotkeys`) backed by `@shaulavo/hotkeys`.                                                     |
 
 ## Current scope and limits
 
 Shipped features include DEC mode 2026 synchronized output, mode 2027 grapheme clustering, opt-in GSUB ligatures (`ligatures`), lazy Unicode 13.0 BiDi (`bidi`), OSC 8 hyperlinks, URL detection, and an opt-in screen-reader text mirror (`accessibility: {}`).
 
-Retained-buffer search, Sixel and Kitty image protocols, and a formal screen-reader audit remain open work. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md) and the [changelog](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/CHANGELOG.md) for release notes.
+[Search retained output](https://ghostty.shaulavo.dev/docs/guides/find/) with the optional Find bar or your own controls. Sixel and Kitty image protocols and a formal screen-reader audit remain open work. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md) and the [changelog](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/CHANGELOG.md) for release notes.

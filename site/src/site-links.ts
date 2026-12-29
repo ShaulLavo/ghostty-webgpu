@@ -77,7 +77,7 @@ export const roadmap: readonly {
   },
   {
     state: 'progress',
-    text: 'Retained-buffer search, Sixel and Kitty image protocols, and a full screen-reader audit.',
+    text: 'Sixel and Kitty image protocols and a full screen-reader audit.',
     plan: repo('docs/status.md'),
   },
 ]

@@ -85,6 +85,7 @@ Both `ghostty-webgpu` failures reproduce in the pinned upstream Ghostty core. Se
 - **Main terminal:** `ghostty-webgpu` exports `Terminal`, `TerminalSession`, `GhosttyTerminal`, and `GhosttyRuntime`. Start with [Quick start](https://ghostty.shaulavo.dev/docs/start/quick-start/) or [Connect a real shell](https://ghostty.shaulavo.dev/docs/start/real-shell/).
 - **Worker execution:** `ghostty-webgpu/worker` exports worker `Terminal` and `TerminalWorkerPool`. Read [Run in a worker](https://ghostty.shaulavo.dev/docs/guides/workers/).
 - **Headless core:** `ghostty-webgpu/core` runs `libghostty-vt` in Node, Bun, or browsers with zero DOM imports.
+- [Find in terminal output](https://ghostty.shaulavo.dev/docs/guides/find/) with `ghostty-webgpu/find` or build your own controls with `terminal.search()`.
 - **Extensions:** `ghostty-webgpu/hotkeys` attaches Ghostty keybindings via `@shaulavo/hotkeys`.
 - **Migrations and tuning:** [From xterm.js](https://ghostty.shaulavo.dev/docs/start/xterm/), [From ghostty-web](https://ghostty.shaulavo.dev/docs/start/ghostty-web/), [Renderers and fallbacks](https://ghostty.shaulavo.dev/docs/guides/renderers/), [Fonts](https://ghostty.shaulavo.dev/docs/guides/fonts/), [Themes](https://ghostty.shaulavo.dev/docs/guides/themes/), [Scrollback](https://ghostty.shaulavo.dev/docs/guides/scrollback/), [Options](https://ghostty.shaulavo.dev/docs/reference/options/), and [Troubleshooting](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/troubleshooting.md).
 
@@ -99,7 +100,7 @@ Pre-1.0 and actively moving. Breaking changes ship in patch releases and are mar
 - **Published on npm:** `ghostty-webgpu@0.3.36` ships built JS, TypeScript declarations, and checked-in `.wasm` files with npm provenance.
 - **Tested across browser engines:** CI runs the browser suite in Chromium, Firefox, and WebKit via Playwright.
 - **Shipped features:** DEC mode 2026 synchronized output, mode 2027 grapheme clustering, opt-in GSUB ligatures, lazy Unicode 13.0 BiDi, OSC 8 links, URL detection, and an opt-in screen-reader text mirror.
-- **Open gaps:** Retained-buffer search, Sixel and Kitty graphics protocols, and a formal screen-reader audit are not built yet. `canvas2d-pixels` mode remains experimental. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md).
+- **Open gaps:** Sixel and Kitty graphics protocols and a formal screen-reader audit remain open work. `canvas2d-pixels` mode remains experimental. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md).
 
 ## Credits, contributing, license
 

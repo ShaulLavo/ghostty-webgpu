@@ -1,0 +1,27 @@
+---
+title: Find in terminal output
+description: Add a Find bar to a main-thread or worker terminal, or use search events to build your own controls.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import sample from '../../../../examples/find.ts?raw'
+
+To find a command in scrollback, give your app a Find button and an empty container beside the terminal. Keep the container outside the grid so the bar leaves the top row visible. After `await terminal.open(host)`, call `attachFind(terminal, slot, button)`. The first click loads `ghostty-webgpu/find`.
+
+<Code code={sample} lang='ts' title='find.ts' />
+
+The bar starts hidden. `open()` focuses the field and selects any existing query. Your app can call it from a shortcut too. The bar listens for keys only inside its own controls.
+
+- **Enter** moves to the next match. **Shift+Enter** moves to the previous match.
+- **Escape** and the close button clear the search and return focus to the terminal.
+- `close()` clears the query and hides the bar without moving focus to the terminal. Call the cleanup function from the example before disposing the terminal. It removes the click listener and calls `bar.dispose()` to remove the controls.
+
+Style `bar.element` with the `.ghostty-find` selector. For example, set `color-scheme: dark` on the container for dark system colors. Target `.ghostty-find input`, `.ghostty-find output`, and `.ghostty-find button` to style the field, status, and controls.
+
+## Build your own controls
+
+One search runs per terminal. Use `terminal.search(query)` to start or replace it, `searchNext()` and `searchPrevious()` to navigate, and `clearSearch()` to remove the highlights. Worker commands return promises. Subscribe with `terminal.on('search', listener)` before starting a search and call `dispose()` on the subscription when you finish.
+
+Search covers the active screen and its retained history. When an app such as Vim uses the alternate screen, `alternateScreen` is true and the count refers to that screen. Search uses plain text and ignores case for ASCII letters. You can search only the lines the terminal still retains.
+
+Use the event's `query` to match results to the field. The `index` is zero-based in Ghostty's navigation order, or `null` when no match is selected. While `phase` is `searching`, `count` reports matches found so far. Show a total only for `complete`. If the phase is `limited`, the search stopped early. Ask the user to refine the query. An `error` means the search failed, and `idle` means no search is active.

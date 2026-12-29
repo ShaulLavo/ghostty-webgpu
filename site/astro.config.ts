@@ -85,6 +85,7 @@ export default defineConfig({
             { label: 'Fonts & grid sizing', slug: 'docs/guides/fonts' },
             { label: 'Themes', slug: 'docs/guides/themes' },
             { label: 'Keyboard & hotkeys', slug: 'docs/guides/hotkeys' },
+            { label: 'Find in terminal output', slug: 'docs/guides/find' },
             { label: 'Scrollback & history', slug: 'docs/guides/scrollback' },
           ],
         },

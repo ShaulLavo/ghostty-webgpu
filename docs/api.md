@@ -437,7 +437,8 @@ await terminal.setAppearance({ scrollbackByteLimit: 0 })
 
 `lineCount()` reports the actual retained history plus active rows. `readLines(start, end)` reads
 that same native range oldest-first and caps each call at `TERMINAL_READ_LINES_MAX_ROWS`.
-Callers that search history page through these actual rows. Selection, scrolling, rendered text,
+To find text in retained output, use `terminal.search(query)` or mount the optional
+[Find bar](../site/src/content/docs/docs/guides/find.mdx). Selection, scrolling, rendered text,
 and accessibility use the same retained native data. Eviction clips native selection pins to the
 remaining rows. `visibleLines()` and accessibility describe
 the last submitted viewport while a new frame is pending. `setAppearance()` preserves omitted

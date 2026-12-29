@@ -55,6 +55,9 @@
       "worker": [
         "dist/worker/index.d.ts"
       ],
+      "find": [
+        "dist/extensions/find/index.d.ts"
+      ],
       "hotkeys": [
         "dist/extensions/hotkeys/index.d.ts"
       ]
@@ -68,6 +71,9 @@
       ],
       "worker": [
         "types/legacy/worker.d.ts"
+      ],
+      "find": [
+        "types/legacy/find.d.ts"
       ],
       "hotkeys": [
         "types/legacy/hotkeys.d.ts"
@@ -96,6 +102,12 @@
       "types": "./types/legacy/worker.d.ts",
       "import": "./dist/worker/index.js",
       "default": "./dist/worker/index.js"
+    },
+    "./find": {
+      "types@>=7.0": "./dist/extensions/find/index.d.ts",
+      "types": "./types/legacy/find.d.ts",
+      "import": "./dist/extensions/find/index.js",
+      "default": "./dist/extensions/find/index.js"
     },
     "./hotkeys": {
       "types@>=7.0": "./dist/extensions/hotkeys/index.d.ts",

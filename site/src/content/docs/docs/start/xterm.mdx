@@ -98,7 +98,7 @@ For programmatic input, use `sendInput()` for raw bytes or text, `paste()` for b
 | `@xterm/addon-attach`               | Binary WebSocket recipe in [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/)           | Guide        |
 | `@xterm/addon-ligatures`            | `ligatures` option reading the font's `GSUB` table                                               | Opt in       |
 | `@xterm/addon-serialize`            | `readLines()`, `getSelection()` (`plain`, `vt`, `html`), and `captureViewport()`                 | Partial      |
-| `@xterm/addon-search`               | Retained-buffer search                                                                           | Planned      |
+| `@xterm/addon-search`               | `search()` and optional `ghostty-webgpu/find` controls                                           | Built in     |
 | `@xterm/addon-image`                | Sixel and Kitty graphics protocols                                                               | Planned      |
 
 `registerMarker`, `registerDecoration`, and custom xterm parser hooks do not have public equivalents; custom OSC observation is available on `TerminalSession`. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md) for current scope.

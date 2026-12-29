@@ -21,6 +21,7 @@ Unpatched libghostty-vt compiled to WebAssembly, synced weekly with upstream Gho
 - [Fonts & grid sizing](https://ghostty.shaulavo.dev/docs/guides/fonts/)
 - [Themes](https://ghostty.shaulavo.dev/docs/guides/themes/)
 - [Keyboard & hotkeys](https://ghostty.shaulavo.dev/docs/guides/hotkeys/)
+- [Find in terminal output](https://ghostty.shaulavo.dev/docs/guides/find/)
 - [Scrollback & history](https://ghostty.shaulavo.dev/docs/guides/scrollback/)
 
 ## Migration

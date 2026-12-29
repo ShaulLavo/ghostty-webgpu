@@ -143,6 +143,7 @@
           "src/index.ts",
           "src/core-entry.ts",
           "src/worker/index.ts",
+          "src/extensions/find/index.ts",
           "src/extensions/hotkeys/index.ts",
           "vitest.browser.config.ts",
           "src/tests/browser-setup.ts",
