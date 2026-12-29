@@ -89,6 +89,10 @@ async function checkEcho(page: Page, url: string, greeting: string) {
     (text) => window.echoTerminal?.visibleLines().join('').includes(text),
     greeting,
   )
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  })
   await page.keyboard.type('hello42')
   await page.waitForFunction(() => window.echoTerminal?.visibleLines().join('').includes('hello42'))
   await page.evaluate(() => window.echoTerminal!.dispose())
@@ -124,17 +128,19 @@ async function checkBadResponses(page: Page, url: string) {
     await page.route(path, (route) =>
       route.fulfill({ contentType: 'text/html', body: '<html></html>' }),
     )
-    const failure = await page.evaluate(async () => {
-      try {
-        await window.hosted()
-      } catch (error) {
-        if (error instanceof Error) return { message: error.message, cause: !!error.cause }
-        throw error
-      }
-      throw new Error('The browser accepted HTML as a terminal asset')
-    })
+    const failure = await page.evaluate(hostedFailure)
     assert(failure.message.includes(path), failure.message)
     assert(failure.cause, failure.message)
     await page.unroute(path)
   }
+}
+
+async function hostedFailure() {
+  try {
+    await window.hosted()
+  } catch (error) {
+    if (error instanceof Error) return { message: error.message, cause: Boolean(error.cause) }
+    throw error
+  }
+  throw new Error('The browser accepted HTML as a terminal asset')
 }

@@ -123,6 +123,13 @@ test('pulling waits for parsing and cancels the source on failure', async () => 
   await expect(result).rejects.toBe(failure)
   expect(reads).toBe(2)
   expect(cancelled).toBe(failure)
+  expect(source.locked).toBe(false)
+})
+
+test('a completed pipe releases its stream', async () => {
+  const source = new ReadableStream<Uint8Array>({ start: (controller) => controller.close() })
+  await pipeOutput({ writeBatched: () => Promise.reject(new Error('unexpected write')) }, source)
+  expect(source.locked).toBe(false)
 })
 
 const timeout = 30_000
