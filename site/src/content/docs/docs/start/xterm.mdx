@@ -1,9 +1,11 @@
 ---
 title: Migrating from xterm.js
-description: Mental-model differences, checked API equivalents, and addon replacements for moving from xterm.js to ghostty-webgpu.
+description: Move an xterm.js 6 terminal to ghostty-webgpu, wire byte input, search output and check which addons and hooks you can replace.
 ---
 
-import { Aside } from '@astrojs/starlight/components'
+import { Code as Sample } from '@astrojs/starlight/components'
+import beforeSample from '../../../../examples/migration-before.ts?raw'
+import afterSample from '../../../../examples/migration-after.ts?raw'
 import { Code } from 'astro:components'
 import { docsCodeThemes } from '../../../../docs-theme.js'
 import {
@@ -12,18 +14,31 @@ import {
 } from '../../../../examples/migration-comparison.js'
 import { migration } from '../../../../examples/migration.js'
 
-`ghostty-webgpu` exposes its own native API rather than an xterm.js compatibility layer. Most of the migration is mechanical once you adjust to four core design differences.
+Keep your PTY connection and replace the terminal at the point where you mount it. Both examples below write the same build error and forward keystrokes to a `send` function that accepts a `Uint8Array`. Use a visible container with a width and height, as in the [quick start](https://ghostty.shaulavo.dev/docs/start/quick-start/).
 
-## Four mental-model shifts
+## Before with xterm.js 6
 
-1. **Creation and opening are async.** `await Terminal.create(opts)` loads WebAssembly and builds the native session; `await terminal.open(host)` measures the container, fits the initial grid, and starts the renderer.
-2. **I/O stays in raw bytes.** `onData` delivers `{ bytes: Uint8Array, origin }` instead of UTF-16 strings. Pass incoming PTY `Uint8Array` chunks straight to `terminal.write(bytes)`.
-3. **Fitting and GPU rendering are built in.** You no longer install separate fit, WebGL, Unicode, or web-links addons. `open()` fits synchronously and `ResizeObserver` tracks future container or DPR changes automatically.
-4. **Colors are RGB objects, not CSS strings.** `TerminalTheme` takes `{ r, g, b }` integers and a 256-entry `palette` array, with `minimumContrast` built right into the theme.
+Call `mountXterm(host, send)`. The text listener encodes UTF-8. The binary listener preserves each byte of a mouse report.
 
-## Side-by-side quick start
+<Sample code={beforeSample} lang='ts' title='migration-before.ts' />
 
-Every snippet on the right is type-checked against the built package declarations in CI (`opts` is `GhosttyWebGpuTerminalOptions`, `host` is a sized container, `send` forwards `Uint8Array` bytes to your PTY, and `grid` holds `{ columns, rows }`).
+## After with ghostty-webgpu
+
+Install `ghostty-webgpu` and remove the xterm stylesheet. Call `await mountGhostty(host, send, console.log)` to see search results in the console. Both examples return the terminal. Call `terminal.dispose()` when you remove the view.
+
+<Sample code={afterSample} lang='ts' title='migration-after.ts' />
+
+Pass incoming PTY bytes to `terminal.write(bytes)`. One `onData` listener now receives input and terminal replies. The main-thread terminal can answer a query before `write()` returns, so connect the listener before the first write. If another emulator already answers the PTY, forward only events with `origin === 'input'`. See [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/) for resize and flow control.
+
+### Replace the search addon
+
+Subscribe before calling `search(query)`. Read the final `count` when `phase` is `complete`. In a worker, the promise returned by `search()` can resolve while the scan is still running.
+
+Search starts at the newest match. `searchNext()` moves to an older match and `searchPrevious()` moves to a newer one. `clearSearch()` removes the highlights. Search leaves the selection intact. It matches plain text across soft wraps and ignores ASCII case. See [Find in terminal output](https://ghostty.shaulavo.dev/docs/guides/find/) for a find bar and handling incomplete results.
+
+## Common calls
+
+Each column uses its own package's options. In ghostty-webgpu, `open()` fits the grid and a `ResizeObserver` tracks the container. To keep control of the grid, create the terminal with `autoFit: false` and apply sizes with `setAppearance`.
 
 <table class='migration-comparison' aria-label='xterm.js to ghostty-webgpu'>
   <thead>
@@ -36,12 +51,7 @@ Every snippet on the right is type-checked against the built package declaration
     {migrationComparison.map(({ from, to }) => (
       <tr>
         <td data-label='xterm.js'>
-          <Code
-            code={from}
-            lang={from.startsWith('@') ? 'text' : 'ts'}
-            themes={docsCodeThemes}
-            defaultColor={false}
-          />
+          <Code code={from} lang='ts' themes={docsCodeThemes} defaultColor={false} />
         </td>
         <td data-label='ghostty-webgpu'>
           <Code code={to} lang='ts' themes={docsCodeThemes} defaultColor={false} />
@@ -51,15 +61,11 @@ Every snippet on the right is type-checked against the built package declaration
   </tbody>
 </table>
 
-<Aside type='note' title='Renderer selection'>
-  Default `'auto'` mode paints frame one on Canvas 2D and swaps in WebGPU or WebGL2 once ready,
-  falling back to Canvas 2D or DOM. To lock the pixel-composited Canvas backend explicitly, pass{' '}
-  <code>{migrationRendererOption}</code>.
-</Aside>
+For a web font, [load it before opening](https://ghostty.shaulavo.dev/docs/guides/fonts/) so the first fit measures the right face. To replace `@xterm/headless`, import `TerminalSession` from `ghostty-webgpu/core` and call `await TerminalSession.create()`.
 
 ## Instance API mapping
 
-Generated from a type-checked registry: every method in the middle column is verified against `Terminal`.
+The docs build checks the member names in both columns against the TypeScript declarations for each package.
 
 <table>
   <thead>
@@ -84,34 +90,28 @@ Generated from a type-checked registry: every method in the middle column is ver
   </tbody>
 </table>
 
-For programmatic input, use `sendInput()` for raw bytes or text, `paste()` for bracketed paste, and `key()` for synthesized keystrokes. Subscribe to `title`, `bell`, `selection`, `scroll`, `appearance`, `error`, and `outputTiming` via `terminal.on(type, listener)`.
+Ghostty prunes whole pages of scrollback. Use `appearance.scrollbackLimit` for a row budget and `appearance.scrollbackByteLimit` for a byte budget. Set the byte budget to zero to disable history. Use `lineCount()` for the actual retained row count and read up to `TERMINAL_READ_LINES_MAX_ROWS` rows per call.
 
 ## Addon replacements
 
-| xterm.js addon                      | ghostty-webgpu equivalent                                                                        | Status       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------ | ------------ |
-| `@xterm/addon-fit`                  | Built-in `ResizeObserver` fitter; `await term.open(host)` fits synchronously                     | Built in     |
-| `@xterm/addon-webgl`                | `rendererMode: 'auto'` selects WebGPU or WebGL2 with Canvas-first startup and automatic fallback | Built in     |
-| `@xterm/addon-unicode11` / grapheme | Native `libghostty-vt` widths and DEC mode 2027 grapheme clustering                              | Built in     |
-| `@xterm/addon-web-links`            | Built-in URL detection, OSC 8 hyperlinks, and `registerLinkProvider` (main and worker)           | Built in     |
-| `@xterm/addon-clipboard`            | Host `clipboardWrite` policy for OSC 52 writes (denied by default); OSC 52 reads get no reply    | Write policy |
-| `@xterm/addon-attach`               | Binary WebSocket recipe in [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/)           | Guide        |
-| `@xterm/addon-ligatures`            | `ligatures` option reading the font's `GSUB` table                                               | Opt in       |
-| `@xterm/addon-serialize`            | `readLines()`, `getSelection()` (`plain`, `vt`, `html`), and `captureViewport()`                 | Partial      |
-| `@xterm/addon-search`               | `search()`, `searchNext()`, `searchPrevious()` and `clearSearch()`                               | Built in     |
-| `@xterm/addon-image`                | Sixel and Kitty graphics protocols                                                               | Planned      |
+| xterm.js addon                                                | What to use in ghostty-webgpu                                                                                                                    |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@xterm/addon-fit`                                            | Automatic fitting during `open()` and on container resize.                                                                                       |
+| `@xterm/addon-webgl`                                          | Automatic renderer selection with Canvas and DOM fallbacks. To request pixel-composited Canvas, pass <code>{migrationRendererOption}</code>.     |
+| `@xterm/addon-unicode11` and `@xterm/addon-unicode-graphemes` | Ghostty handles character widths and DEC mode 2027 grapheme clustering.                                                                          |
+| `@xterm/addon-web-links`                                      | URL detection and OSC 8 links are built in. Use `registerLinkProvider` for custom links.                                                         |
+| `@xterm/addon-clipboard`                                      | Set a `clipboardWrite` policy to allow OSC 52 writes. The default denies writes. Reads get no reply.                                             |
+| `@xterm/addon-attach`                                         | Connect your transport to `onData`, `onResize` and `write`.                                                                                      |
+| `@xterm/addon-ligatures`                                      | Enable `ligatures` with a font that has a GSUB table.                                                                                            |
+| `@xterm/addon-search`                                         | Use the [search commands and events](https://ghostty.shaulavo.dev/docs/guides/find/).                                                            |
+| `@xterm/addon-serialize`                                      | Save an open main-thread terminal with `serializeState()` and restore with `await Terminal.create({ state })`. Worker snapshots are unsupported. |
+| `@xterm/addon-image`                                          | Sixel and Kitty images are unsupported.                                                                                                          |
 
-`registerMarker`, `registerDecoration`, and custom xterm parser hooks do not have public equivalents; custom OSC observation is available on `TerminalSession`. See [status and limits](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/status.md) for current scope.
+A [native snapshot](https://github.com/ShaulLavo/ghostty-webgpu/blob/main/docs/api.md#terminal-state-snapshots) contains binary terminal state. To export text, read rows with `readLines()` or use `getSelection()` for plain text, VT or HTML.
 
-<Aside type="caution" title="Pitfall: scrollback and font timing">
+## Unsupported hooks
 
-Two subtle differences catch xterm.js users during migration:
-
-- **Scrollback is page-granular.** Ghostty prunes whole memory pages rather than individual lines. Configure `appearance.scrollbackLimit` and `appearance.scrollbackByteLimit`, and always check `lineCount()` for the exact retained row count.
-- **Preload web fonts before `open()`.** Await `document.fonts.load(...)` first so the synchronous initial fit measures your real font instead of a fallback monospace face.
-
-</Aside>
-
-## Performance and bundle tradeoffs
-
-Compare matching renderer classes in [Benchmarks](https://ghostty.shaulavo.dev/docs/concepts/benchmarks/). `ghostty-webgpu` uses significantly less CPU under heavy streaming and multi-terminal workloads (median `0.71x` on Linux PC, `0.77x` on M1 Mac across the November 2026 five-way suite), while xterm.js ships a smaller initial download (`84.1 KiB` brotli vs. `269.2 KiB` brotli).
+- `use()` accepts native extensions. It cannot run xterm addons or provide xterm's private buffer objects.
+- There is no general `registerMarker` or `registerDecoration` API.
+- You cannot install CSI, DCS, ESC or OSC parser handlers. A headless `TerminalSession` can observe custom OSC numbers with `subscribeCustomOsc(number)` and the `customOSC` event after parsing.
+- `attachCustomKeyEventHandler` has no direct equivalent. On the main thread, `connectInput` accepts one input owner. Return `'claim'` to consume the input and `'pass'` to let processing continue. In xterm's key handler, `false` stops processing. The worker entry rejects `connectInput`.
