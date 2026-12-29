@@ -309,6 +309,7 @@ export interface TerminalSessionEventMap {
   readonly renderRequest: TerminalRenderRequestEvent
   readonly resize: TerminalResizeEvent
   readonly scroll: TerminalScrollEvent
+  readonly search: import('./search-types.js').TerminalSearchEvent
   readonly selection: TerminalSelectionEvent
   readonly title: TerminalTitleEvent
 }

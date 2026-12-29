@@ -10,7 +10,7 @@ import type { GhosttyTerminal } from '../core/terminal.js'
 import type { GhosttyRenderState } from '../core/render-state.js'
 import type { RenderRow, TerminalSelectionFormatOptions } from '../core/types.js'
 import { RowBidiMapper } from './row.js'
-import { CellPin } from './pin.js'
+import { CellPin } from '../core/cell-pin.js'
 import { TerminalSelectionFormat } from '../core/types.js'
 
 function order(a: SelectionPoint, b: SelectionPoint): number {

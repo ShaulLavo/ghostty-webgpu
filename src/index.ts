@@ -1,3 +1,8 @@
+export {
+  SearchPhase,
+  type TerminalSearchEvent,
+  type TerminalSearchSpan,
+} from './term/search-types.js'
 export * from './core-entry.js'
 export { calculateTerminalFittedFont, fitTerminalFont } from './dom/fit.js'
 export { terminalKeyCode } from './dom/numpad-codes.js'

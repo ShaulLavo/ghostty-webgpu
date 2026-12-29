@@ -1,11 +1,11 @@
-import { EventEmitter } from '../term/events.js'
-import type { GhosttyWebGpuTerminalResizeEvent, TerminalFitProposal } from './types.js'
-import { hasTerminalContent } from '../term/fit-math.js'
-import type { LocalTerminalExecution } from './execution-local.js'
-import type { WorkerTerminalExecution } from '../worker/execution.js'
-import type { TerminalElements, TerminalElementPaddingInput } from './elements.js'
-import { liveDocument } from './move.js'
-import { observeFontResources } from './font-resources.js'
+import { EventEmitter } from '../../term/events.js'
+import type { GhosttyWebGpuTerminalResizeEvent, TerminalFitProposal } from '../types.js'
+import { hasTerminalContent } from '../../term/fit-math.js'
+import type { LocalTerminalExecution } from '../execution-local.js'
+import type { WorkerTerminalExecution } from '../../worker/execution.js'
+import type { TerminalElements, TerminalElementPaddingInput } from '../elements.js'
+import { liveDocument } from '../move.js'
+import { observeFontResources } from '../font-resources.js'
 import {
   createTerminalFitController,
   gridEquals,
@@ -14,10 +14,10 @@ import {
   terminalPixelRatio,
   type TerminalFitController,
   type TerminalFitEnvironment,
-} from './fit.js'
-import { observeWorkerLayout, workerLayout } from './worker-layout.js'
-import { observeTerminalVisibility } from './terminal-visibility.js'
-import type { SurfacePreparation } from '../render/shared/surface.js'
+} from '../fit.js'
+import { observeWorkerLayout, workerLayout } from '../worker-layout.js'
+import { observeTerminalVisibility } from '../terminal-visibility.js'
+import type { SurfacePreparation } from '../../render/shared/surface.js'
 
 interface SurfaceHost {
   readonly autoFit: boolean

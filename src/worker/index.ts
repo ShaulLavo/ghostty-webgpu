@@ -1,3 +1,8 @@
+export {
+  SearchPhase,
+  type TerminalSearchEvent,
+  type TerminalSearchSpan,
+} from '../term/search-types.js'
 import { terminalWasmAssets } from '../core/assets.js'
 import { TerminalHost } from '../dom/terminal-host.js'
 import type { GhosttyWebGpuTerminalFromSessionOptions } from '../dom/types.js'

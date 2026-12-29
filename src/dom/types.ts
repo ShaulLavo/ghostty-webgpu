@@ -101,6 +101,7 @@ export interface GhosttyWebGpuTerminalEventMap {
   readonly outputTiming: TerminalOutputTiming
   readonly resize: GhosttyWebGpuTerminalResizeEvent
   readonly scroll: TerminalScrollEvent
+  readonly search: import('../term/search-types.js').TerminalSearchEvent
   readonly selection: TerminalSelectionEvent
   readonly title: string
 }

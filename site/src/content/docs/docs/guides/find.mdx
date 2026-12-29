@@ -1,0 +1,41 @@
+---
+title: Find in terminal output
+description: Search retained text, follow the result count and navigate between highlighted matches.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import commands from '../../../../examples/find-commands.ts?raw'
+import bar from '../../../../examples/find.ts?raw'
+import controls from '../../../../examples/find-utils.ts?raw'
+
+Call `terminal.search(query)` to highlight matches and reveal the newest one. Use `searchNext()` to move to an older match and `searchPrevious()` to go back. Both wrap at the ends. Call `clearSearch()` to remove the highlights. Your text selection and clipboard stay intact.
+
+Subscribe to the `search` event before starting a search. A new query replaces the current one. Worker commands return promises that acknowledge the command. The event tells you when the scan finishes.
+
+<Code code={commands} lang='ts' title='find-commands.ts' />
+
+The same commands and event work on a headless `TerminalSession`. Search covers the active screen and its retained history. If a program such as Vim switches to the alternate screen, `alternateScreen` becomes true and the count refers to that screen. Search matches plain text across soft wraps and ignores case for ASCII letters.
+
+## Read the results
+
+Use `query` to match events to the search field. The `index` is zero-based, newest first, or `null` when no match is selected.
+
+- During `searching`, `count` is the number of matches found so far. Show a total only for `complete`.
+- If the phase is `limited`, try a shorter or more specific query. An `error` means the scan failed.
+- When the phase becomes `idle`, clear the field and count.
+
+Each event includes the terminal `revision` and the visible highlights in `spans`. Each span describes one zero-based viewport `row`, a logical `start` column and an exclusive `end` column. The current match has `current` set to true. A wrapped match can cover several rows, and adjacent matches can share a span.
+
+Queries can contain up to 4,096 UTF-8 bytes. A scan stops if it observes more than 100,000 matches or the shared Wasm memory grows by more than 32 MiB during the search. Checks run between native calls, so a call can exceed either limit.
+
+## Copy a find bar into your app
+
+Copy both files below into the same folder. After `await terminal.open(host)`, call `const bar = createFindBar(terminal, slot)`. Use a separate element above or below the terminal for `slot` so the bar leaves every row visible.
+
+Press **F3** in the terminal to open the bar. Change the shortcut in `find.ts` or call `bar.open()` from a button. **Enter** and **Shift+Enter** move between matches. **Escape** clears the search and returns focus to the terminal.
+
+Call `bar.dispose()` before disposing the terminal. This removes the controls, keyboard listener and subscription.
+
+<Code code={bar} lang='ts' title='find.ts' />
+
+<Code code={controls} lang='ts' title='find-utils.ts' />

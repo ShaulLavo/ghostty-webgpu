@@ -1,3 +1,4 @@
+import { HostFrame } from './frames/host-frame.js'
 import { loadBidiMapper } from '../bidi/loader.js'
 import type { SelectionCoordinates, SelectionPoint } from '../core/selection.js'
 import { createExtensionDispatch, ExtensionManager } from '../extensions/manager.js'
@@ -33,7 +34,7 @@ import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
-import { TerminalHostSurface } from './terminal-host-surface.js'
+import { TerminalHostSurface } from './frames/host-surface.js'
 import {
   browserOutputTimingClock,
   outputTimingLimits,
@@ -44,11 +45,7 @@ import type { LinkProvider, LinkProviderRegistration } from '../term/links.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import { TerminalWriteQueue } from './write-queue.js'
 import type { TerminalBatchedWriteOptions } from './write-queue.js'
-import type {
-  TerminalSubmittedFrame,
-  TerminalSubmittedSnapshot,
-  TerminalSubmittedText,
-} from './submitted-frame.js'
+import type { TerminalSubmittedFrame, TerminalSubmittedText } from './submitted-frame.js'
 import type { SurfaceRelease } from '../render/shared/surface.js'
 import type { SurfaceResult, TerminalApi, TerminalResult } from './terminal-api.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -135,11 +132,10 @@ function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup
 }
 
 export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements TerminalApi<Mode> {
+  private readonly frame = new HostFrame()
   private readonly commands: LocalTerminalExecution['commands'] | WorkerTerminalExecution
   private readonly accessibility: TerminalHostAccessibility
   private readonly surface: TerminalHostSurface
-  private publicFrameSource?: TerminalSubmittedSnapshot
-  private publicFrame?: TerminalSubmittedFrame
   private readonly autoFit: boolean
   private readonly cleanup = new CleanupStack()
   private binding = new CleanupStack()
@@ -148,11 +144,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly compositorAsset?: string | URL
   private elementsValue?: TerminalElements
   private fittedFont?: TerminalFittedFont
-  private workerCanvasSize?: {
-    readonly canvas: HTMLCanvasElement
-    readonly width: number
-    readonly height: number
-  }
   private readonly canvasImages = new CanvasImageRelay((cause) =>
     this.reportError(cause, 'renderer.canvasImage'),
   )
@@ -175,7 +166,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     reportError: (cause, operation) => this.reportError(cause, operation),
   })
   private inactiveCursorStyle?: InactiveCursorStyle
-  private lastFrame?: RendererTextFrameSnapshot
   private layoutCommitted = false
   private readonly padding
   private readonly pointer: TerminalHostPointer
@@ -238,7 +228,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         isPresent: () =>
           this.stateValue === TerminalLifecycle.open ||
           this.stateValue === TerminalLifecycle.opening,
-        lastFrame: () => this.lastFrame,
+        lastFrame: () => this.frame.snapshot,
         noteInput: () => this.writeQueue.noteInput(),
         onError: (cause, operation) => this.reportError(cause, operation),
         setDocumentVisible: (visible) => {
@@ -624,7 +614,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.scrollbar = undefined
     this.elementsValue = undefined
     this.fittedFont = undefined
-    this.lastFrame = undefined
+    this.frame.detach()
     this.layoutCommitted = false
     this.execution.detachRenderer()?.dispose()
   }
@@ -654,6 +644,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         this.surface.installFit(elements, initialFitResult, initialFit?.desiredPadding),
       )
     this.binding.add(() => this.pointer.dispose())
+    this.frame.mapper = bidiMapper
     this.pointer.attach(elements, bidiMapper)
     this.replayLastFrame()
   }
@@ -701,25 +692,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   get submittedFrame(): TerminalSubmittedFrame | undefined {
     this.ensureActive()
-    const frame = this.execution.submittedFrame
-    if (!frame) return undefined
-    if (frame === this.publicFrameSource) return this.publicFrame
-    this.publicFrameSource = frame
-    this.publicFrame = Object.freeze({
-      frame: frame.frame,
-      nativeRevision: frame.nativeRevision,
-      snapshotVersion: frame.snapshotVersion,
-      layout: frame.layout,
-      grid: frame.grid,
-      font: frame.font,
-      padding: frame.padding,
-      theme: frame.theme,
-      cursor: frame.cursor,
-      paintedCursor: frame.paintedCursor,
-      selection: frame.selection,
-      scrollbar: frame.scrollbar,
-    })
-    return this.publicFrame
+    return this.frame.publicView(this.execution.submittedFrame)
   }
 
   geometry(): TerminalResult<Mode, TerminalGeometry> {
@@ -950,6 +923,28 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(undefined)
   }
 
+  search(query: string): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    this.frame.clearSearch()
+    return this.result(this.commands.search(query))
+  }
+
+  searchNext(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.searchNext())
+  }
+
+  searchPrevious(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    return this.result(this.commands.searchPrevious())
+  }
+
+  clearSearch(): TerminalResult<Mode, void> {
+    this.ensureOpen()
+    this.frame.clearSearch()
+    return this.result(this.commands.clearSearch())
+  }
+
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
     return this.result(this.commands.scrollToTop())
@@ -1080,6 +1075,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       return this.result(this.execution.kind === 'async' ? this.execution.dispose() : undefined)
     this.stateValue = TerminalLifecycle.disposing
     this.moving?.abort()
+    this.frame.clearSearch()
     this.canvasImages.dispose()
     this.writeQueue.dispose()
     this.nextGeneration()
@@ -1092,12 +1088,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.cleanup.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.fittedFont = undefined
-    this.lastFrame = undefined
+    this.frame.detach()
     this.layoutCommitted = false
     this.renderer = undefined
     this.scrollbar = undefined
     this.elementsValue = undefined
-    this.workerCanvasSize = undefined
     this.stateValue = TerminalLifecycle.disposed
     this.events.dispose()
     return this.result(this.execution.dispose())
@@ -1364,6 +1359,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     )
     this.trackSubscription(this.commands.on('renderRequest', () => this.handleRenderRequest()))
     this.trackSubscription(this.commands.on('resize', ({ grid }) => this.handleResize(grid)))
+    this.trackSubscription(
+      this.commands.on('search', (event) => {
+        this.frame.search(event, this.elementsValue, this.execution.submittedFrame)
+        this.events.emit('search', event)
+      }),
+    )
     this.trackSubscription(this.commands.on('scroll', (scroll) => this.handleScroll(scroll)))
     this.trackSubscription(
       this.commands.on('selection', (selection) => this.handleSelection(selection)),
@@ -1530,7 +1531,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private replayLastFrame(): void {
-    const snapshot = this.lastFrame
+    const snapshot = this.frame.snapshot
     if (!snapshot) return
     this.updateFrameUi(snapshot)
   }
@@ -1547,6 +1548,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private handleCleanUpdate(): void {
     if (this.execution.kind !== 'sync') return
     this.execution.confirmCleanUpdate()
+    this.frame.paintSearch(this.elementsValue, this.execution.submittedFrame)
     if (!this.pointer.needsFrame) return
     const snapshot = this.readFrame()
     if (snapshot) this.pointer.updateLinkFrame(snapshot)
@@ -1569,19 +1571,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private updateFrameUi(snapshot: RendererTextFrameSnapshot): void {
-    this.lastFrame = snapshot
     const summary = this.execution.submittedFrame
-    const canvas = this.elementsValue?.canvas
-    if (summary && canvas && this.execution.kind === 'async') {
-      const width = summary.grid.columns * summary.font.cssCellWidth
-      const height = summary.grid.rows * summary.font.cssCellHeight
-      const previous = this.workerCanvasSize
-      const widthChanged = previous?.canvas !== canvas || previous?.width !== width
-      const heightChanged = previous?.canvas !== canvas || previous?.height !== height
-      if (widthChanged) canvas.style.width = `${width}px`
-      if (heightChanged) canvas.style.height = `${height}px`
-      if (widthChanged || heightChanged) this.workerCanvasSize = { canvas, width, height }
-    }
+    this.frame.accept(snapshot, summary, this.elementsValue, this.execution.kind === 'async')
     const scrollbar = summary?.scrollbar ?? this.execution.scrollbar
     if (summary) this.input.updatePreeditAppearance(summary.font, summary.theme)
     this.runUiOperation('frame.caret', () => this.input.positionTextarea(snapshot))

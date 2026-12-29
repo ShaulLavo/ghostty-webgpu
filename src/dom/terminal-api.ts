@@ -126,6 +126,10 @@ export interface TerminalApi<Mode extends 'sync' | 'async' = 'sync' | 'async'> {
   reset(): TerminalResult<Mode, TerminalMutationResult>
   refresh(startRow: number, endRow: number): TerminalResult<Mode, void>
   clearTextureAtlas(): TerminalResult<Mode, void>
+  search(query: string): TerminalResult<Mode, void>
+  searchNext(): TerminalResult<Mode, void>
+  searchPrevious(): TerminalResult<Mode, void>
+  clearSearch(): TerminalResult<Mode, void>
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult>
   scrollToBottom(): TerminalResult<Mode, TerminalMutationResult>
   scrollBy(delta: number): TerminalResult<Mode, TerminalMutationResult>

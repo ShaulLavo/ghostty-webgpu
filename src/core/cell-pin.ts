@@ -1,8 +1,8 @@
-import { GhosttyResult, PointTag } from '../core/abi.js'
-import { assertGhosttyResult } from '../core/error.js'
-import { requireLayout } from '../core/memory.js'
-import type { SelectionPoint } from '../core/selection.js'
-import type { GhosttyTerminal } from '../core/terminal.js'
+import { GhosttyResult, PointTag } from './abi.js'
+import { assertGhosttyResult } from './error.js'
+import { requireLayout } from './memory.js'
+import type { SelectionPoint } from './selection.js'
+import type { GhosttyTerminal } from './terminal.js'
 
 export class CellPin {
   private readonly handle: number
@@ -10,6 +10,7 @@ export class CellPin {
   constructor(
     private readonly vt: GhosttyTerminal,
     cell: SelectionPoint,
+    tag: PointTag = PointTag.Viewport,
   ) {
     const runtime = vt.runtime
     const point = requireLayout(runtime.layouts, 'GhosttyPoint')
@@ -19,15 +20,15 @@ export class CellPin {
     const out = runtime.memory.allocateOpaque()
     try {
       const view = runtime.memory.view
-      view.setInt32(pointer + point.fields.tag!.offset, PointTag.Viewport, true)
+      view.setInt32(pointer + point.fields.tag!.offset, tag, true)
       const position = pointer + point.fields.value!.offset + value.fields.coordinate!.offset
       view.setUint16(position + coordinate.fields.x!.offset, cell.x, true)
       view.setUint32(position + coordinate.fields.y!.offset, cell.y, true)
       assertGhosttyResult(
-        'bidi.pin',
+        'cell.pin',
         runtime.exports.ghostty_terminal_grid_ref_track(vt.handle, pointer, out),
       )
-      this.handle = runtime.memory.takeOpaque(out, 'bidi.pin')
+      this.handle = runtime.memory.takeOpaque(out, 'cell.pin')
     } finally {
       runtime.memory.free(pointer, point.size)
       runtime.memory.freeOpaque(out)
@@ -45,7 +46,7 @@ export class CellPin {
         pointer,
       )
       if (result === GhosttyResult.NoValue) return undefined
-      assertGhosttyResult('bidi.pin.read', result)
+      assertGhosttyResult('cell.pin.read', result)
       const view = runtime.memory.view
       return {
         x: view.getUint16(pointer + layout.fields.x!.offset, true),

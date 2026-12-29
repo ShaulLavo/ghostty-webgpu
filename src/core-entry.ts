@@ -1,3 +1,8 @@
+export {
+  SearchPhase,
+  type TerminalSearchEvent,
+  type TerminalSearchSpan,
+} from './term/search-types.js'
 export { GhosttyError, SerializeStateDeferredError } from './core/error.js'
 export type { SerializeStateDeferral } from './core/error.js'
 export { TERMINAL_READ_LINES_MAX_ROWS } from './core/grid-text.js'

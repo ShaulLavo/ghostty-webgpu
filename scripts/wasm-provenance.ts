@@ -29,6 +29,7 @@ export const GHOSTTY_VT_FEATURES = [
   '+render_state',
   '+input_encode',
   '+selection',
+  '+search',
   '+formatter',
   '+grid_introspection',
   '+snapshot',

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { captureSubmission, displayedRows } from '../../core/frame-observers.js'
-import { CellPin } from '../../bidi/pin.js'
+import { CellPin } from '../../core/cell-pin.js'
 import { CanvasImageRelay } from '../canvas-image.js'
 import { attachCanvasImage, observeDisplayedFrame } from '../../render/shared/displayed-frame.js'
 import type { RenderCell } from '../../core/types.js'

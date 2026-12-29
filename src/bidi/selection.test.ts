@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GhosttySelectionGesture } from '../core/selection.js'
 import { capturedRowsReader, selectedRowsFrom } from './selection.js'
-import { CellPin } from './pin.js'
+import { CellPin } from '../core/cell-pin.js'
 import { TerminalSession } from '../term/session.js'
 
 let session: TerminalSession
