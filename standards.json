@@ -205,6 +205,8 @@
         "project": ["src/**/*.{ts,tsx,js,mjs}", "tests/**/*.{ts,tsx,js,mjs}"]
       },
       "site": {
+        // Only the packed npm consumer installs React to render and hydrate the tutorial.
+        "ignoreDependencies": ["react", "react-dom"],
         "entry": [
           "scripts/verify-docs.ts",
           "scripts/setup-smoke.ts",
