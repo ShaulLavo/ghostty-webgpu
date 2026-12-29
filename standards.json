@@ -209,6 +209,7 @@
           "scripts/verify-docs.ts",
           "scripts/setup-smoke.ts",
           "scripts/setup-client.ts",
+          "scripts/setup-server.ts",
           "src/landing.ts",
           "src/examples/*.ts"
         ],

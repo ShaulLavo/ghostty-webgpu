@@ -16,6 +16,8 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { installedBytes, transferBytes } from './package-measurements'
 
 const projectRoot = join(import.meta.dirname, '../..')
+// CI repeats the install with production dependencies only. Build the examples once.
+const checkExamples = process.env.NODE_ENV !== 'production' && process.env.npm_config_omit !== 'dev'
 
 class PackageSmokeError extends Error {
   constructor(message: string) {
@@ -114,7 +116,7 @@ async function writeConsumerFiles(root: string): Promise<void> {
   const hotkeys = manifestRecord(manifest.devDependencies)['@shaulavo/hotkeys']
   await writeFile(
     join(root, 'package.json'),
-    `${JSON.stringify({ name: 'ghostty-webgpu-package-smoke', private: true, type: 'module', dependencies: { '@shaulavo/hotkeys': hotkeys } }, null, 2)}\n`,
+    `${JSON.stringify({ name: 'ghostty-webgpu-package-smoke', private: true, type: 'module', dependencies: { '@shaulavo/hotkeys': hotkeys }, devDependencies: checkExamples ? { react: '19.3.1', 'react-dom': '19.3.1' } : {} }, null, 2)}\n`,
   )
   await writeFile(
     join(root, 'tsconfig.json'),
@@ -407,8 +409,7 @@ async function verifyInstalledPackage(root: string, tarball: TarballMeasurement)
   await rejectPath(join(packageRoot, 'dist/render/shaders/background.wgsl.js'))
   await rejectPath(join(root, 'node_modules/ghostty-web'))
   await recordBrowserMeasurements(root, packageRoot, tarball, javascript)
-  // CI installs the same tarball again with npm_config_omit=dev.
-  if (process.env.npm_config_omit !== 'dev') {
+  if (checkExamples) {
     const output = await run(['bun', join(projectRoot, 'site/scripts/setup-smoke.ts'), root], root)
     console.log(output)
   }
