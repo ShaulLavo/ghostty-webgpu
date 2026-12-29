@@ -234,6 +234,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     if (isTouch(event) && !event.isPrimary) return false
     if (this.disposed || !this.hitTest(event)) return false
     consumeEvent(event)
+    if (maximumOffset(this.snapshotValue) === 0) return true
     this.element.focus({ preventScroll: true })
     this.notifyActivity()
     const geometry = this.readThumbGeometry()
@@ -350,6 +351,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     const next = validateSnapshot(snapshot)
     if (snapshotsEqual(this.snapshotValue, next)) return false
     this.snapshotValue = next
+    if (maximumOffset(next) === 0) this.dismiss()
     this.renderSnapshot()
     return true
   }
@@ -362,7 +364,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     cleanup()
   }
 
-  readonly cancelDragForWindowBlur = (): void => {
+  readonly dismiss = (): void => {
     if (this.disposed) return
     const pointerId = this.dragPointer
     if (pointerId !== undefined) this.finishDrag(pointerId)
@@ -511,7 +513,7 @@ function installScrollbarListeners(controller: OwnedTerminalScrollbar): () => vo
   element.addEventListener('lostpointercapture', pointerup)
   element.addEventListener('wheel', wheel, { passive: false })
   element.addEventListener('focus', focus)
-  view?.addEventListener('blur', controller.cancelDragForWindowBlur)
+  view?.addEventListener('blur', controller.dismiss)
   return () => {
     element.removeEventListener('keydown', keydown)
     element.removeEventListener('pointerdown', pointerdown)
@@ -521,7 +523,7 @@ function installScrollbarListeners(controller: OwnedTerminalScrollbar): () => vo
     element.removeEventListener('lostpointercapture', pointerup)
     element.removeEventListener('wheel', wheel)
     element.removeEventListener('focus', focus)
-    view?.removeEventListener('blur', controller.cancelDragForWindowBlur)
+    view?.removeEventListener('blur', controller.dismiss)
   }
 }
 
