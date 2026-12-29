@@ -40,6 +40,52 @@ cp public/mono.woff2 dist/
 
 Serve the contents of `dist/` at that URL. If your app uses a different directory layout, set the URLs explicitly.
 
+## Preload Wasm for an always-open terminal
+
+Only preload on pages that open a main-thread terminal on every visit and serve assets over HTTP/2 or newer. The browser can then fetch the core and bridge while it downloads your JavaScript.
+
+In all 30 cold Chromium comparisons on simulated 4G over HTTP/2, the Vite quick start showed text and accepted typing sooner with preloads (median paired savings of 184 ms and 191 ms respectively, with median first text dropping from 1,040 to 851 ms), but on HTTP/1.1 first text took 74 ms longer.
+
+For the single-page Vite app above, put this in `vite.config.ts`. Vite supplies the deployment base (including `--base /projects/terminal/`) and the hashed filenames on each build.
+
+```ts title="vite.config.ts"
+import type { UserConfig } from 'vite'
+
+const attrs = { rel: 'preload', as: 'fetch', type: 'application/wasm', crossorigin: true }
+let base: string
+const wasm = new Set(['ghostty-vt.wasm', 'bridge.wasm'])
+
+export default {
+  plugins: [
+    {
+      name: 'preload-terminal',
+      apply: 'build',
+      configResolved(config) {
+        base = config.base
+      },
+      transformIndexHtml(_, { bundle }) {
+        return Object.values(bundle ?? {})
+          .filter((file) => file.type === 'asset' && file.names.some((name) => wasm.has(name)))
+          .map(({ fileName }) => ({ tag: 'link', attrs: { ...attrs, href: base + fileName } }))
+      },
+    },
+  ],
+} satisfies UserConfig
+```
+
+For other builds, put these links in `<head>` and match the URLs to the files your terminal fetches. Keep `crossorigin` even on the same origin so the browser can reuse each request.
+
+```html
+<link
+  rel="preload"
+  as="fetch"
+  type="application/wasm"
+  crossorigin
+  href="/ghostty/ghostty-vt.wasm"
+/>
+<link rel="preload" as="fetch" type="application/wasm" crossorigin href="/ghostty/bridge.wasm" />
+```
+
 ## Host assets yourself
 
 To choose the URLs, copy the four Wasm files to `ghostty/` beside your page. For workers, put the matching `dist/worker/entry.js` and `dist/worker/chunk-*.js` in `ghostty/worker/`. Update them together. Keep the worker script on the page's origin.

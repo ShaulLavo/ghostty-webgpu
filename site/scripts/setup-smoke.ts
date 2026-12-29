@@ -26,7 +26,9 @@ const browser = await chromium.launch(
     : {},
 )
 try {
-  await verify(join(root, 'vite'), csp + "; connect-src 'self' data:")
+  const vitePolicy = csp + "; connect-src 'self' data:"
+  await verify(join(root, 'vite'), vitePolicy)
+  await verify(join(root, 'preload'), vitePolicy, true)
   await verify(join(root, 'bun'), csp)
 } finally {
   await browser.close()
@@ -39,7 +41,7 @@ function assetPath(directory: string, name: string) {
   return join(pkg, path.startsWith('worker/') ? 'dist' : '', path)
 }
 
-async function verify(directory: string, policy: string) {
+async function verify(directory: string, policy: string, preload = false) {
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -64,6 +66,17 @@ async function verify(directory: string, policy: string) {
   })
   try {
     await checkEcho(page, url, 'Hello from Ghostty.')
+    if (preload) {
+      const requests = await page.evaluate(() =>
+        performance
+          .getEntriesByType('resource')
+          .filter((entry) => entry.name.endsWith('.wasm'))
+          .map((entry) => (entry as PerformanceResourceTiming).initiatorType),
+      )
+      assert.deepEqual(requests, ['link', 'link'])
+      assert.deepEqual(errors, [])
+      return
+    }
     await checkEcho(page, url + '?worker', 'Hello from the worker.')
     await page.evaluate(() => window.hosted())
     await checkReact(page, url + '?react')
