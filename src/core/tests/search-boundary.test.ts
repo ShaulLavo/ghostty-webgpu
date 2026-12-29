@@ -55,6 +55,7 @@ function advance(search: SearchBoundary, steps: number): void {
 async function fixture(query: string) {
   const runtime = await GhosttyRuntime.create()
   const terminal = runtime.createTerminal({ columns: 80, rows: 10 })
+  terminal.setScrollbackByteLimit(20_000_000)
   const search = new SearchBoundary(terminal, query)
   onTestFinished(() => {
     search.dispose()

@@ -6,11 +6,11 @@ description: Add a Find bar to a main-thread or worker terminal, or use search e
 import { Code } from '@astrojs/starlight/components'
 import sample from '../../../../examples/find.ts?raw'
 
-To find a command in scrollback, give your app a Find button and an empty container beside the terminal. Keep the container outside the grid so the bar leaves the top row visible. After `await terminal.open(host)`, call `attachFind(terminal, slot, button)`. The first click loads `ghostty-webgpu/find`.
+To find a command in scrollback, give your app a Find button and an empty container beside the terminal. Keep the container outside the grid so the bar leaves the top row visible. After `await terminal.open(host)`, call `attachFind(terminal, slot, button)`. The first click or F3 keypress loads `ghostty-webgpu/find`.
 
 <Code code={sample} lang='ts' title='find.ts' />
 
-The bar starts hidden. `open()` focuses the field and selects any existing query. Your app can call it from a shortcut too. The bar listens for keys only inside its own controls.
+The bar starts hidden. `open()` focuses the field and selects any existing query. Change F3 to your preferred shortcut. The bar listens for keys only inside its own controls.
 
 - **Enter** moves to the next match. **Shift+Enter** moves to the previous match.
 - **Escape** and the close button clear the search and return focus to the terminal.
@@ -24,4 +24,9 @@ One search runs per terminal. Use `terminal.search(query)` to start or replace i
 
 Search covers the active screen and its retained history. When an app such as Vim uses the alternate screen, `alternateScreen` is true and the count refers to that screen. Search uses plain text and ignores case for ASCII letters. You can search only the lines the terminal still retains.
 
-Use the event's `query` to match results to the field. The `index` is zero-based in Ghostty's navigation order, or `null` when no match is selected. While `phase` is `searching`, `count` reports matches found so far. Show a total only for `complete`. If the phase is `limited`, the search stopped early. Ask the user to refine the query. An `error` means the search failed, and `idle` means no search is active.
+Use the event's `query` to match results to the field. The `index` is zero-based in newest-first order, or `null` when no match is selected. While `phase` is `searching`, `count` reports matches found so far. Show a total only for `complete`. If the phase is `limited`, the search stopped early. Ask the user to refine the query. An `error` means the search failed, and `idle` means no search is active.
+
+
+Each event includes `revision` and the visible matches in `spans`. Each span gives a zero-based viewport `row`, a logical `start` column and an exclusive `end` column. The current match has `current` set to true. A wrapped match can cover several spans. The terminal draws the marks separately from your selection.
+
+Queries can contain up to 4,096 UTF-8 bytes. A scan stops if it observes more than 100,000 matches or the shared Wasm memory grows by more than 32 MiB during the search. These checks run between native calls, so a call can exceed either limit. Shorten an oversized query or use more specific text for a common match.

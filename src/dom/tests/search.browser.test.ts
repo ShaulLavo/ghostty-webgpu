@@ -126,3 +126,41 @@ it('isolates two terminals on one worker during output, reflow and screen switch
   expect(alpha(b.terminal,0,0)).toBeGreaterThan(0)
   expect(a.errors.concat(b.errors)).toEqual([])
 })
+
+it.each(['canvas2d-fill-text','worker-gl'] as const)('uses the app shortcut, navigates and restores focus on %s',async mode=>{
+  const {terminal,errors}=await open(mode)
+  await terminal.write('first build\r\n'+'output\r\n'.repeat(1000)+'last build')
+  const input=vi.fn()
+  terminal.onData(input)
+  const slot=container()
+  slot.style.height='auto'
+  terminal.element!.parentElement!.before(slot)
+  const {createFindBar}=await import('../../../dist/extensions/find/index.js')
+  const {userEvent}=await import('vitest/browser')
+  const bar=createFindBar(terminal,slot)
+  terminal.element!.addEventListener('keydown', event=>{
+    if(event.key!=='F3')return
+    event.preventDefault()
+    event.stopPropagation()
+    bar.open()
+  },{capture:true})
+  try{
+    terminal.focus()
+    await userEvent.keyboard('{F3}build')
+    const label=bar.element.querySelector('output')!
+    await vi.waitFor(()=>expect(label.textContent).toBe('1 of 2'),wait)
+    await userEvent.keyboard('{Enter}')
+    await vi.waitFor(()=>{
+      expect(label.textContent).toBe('2 of 2')
+      expect(alpha(terminal,6,0)).toBeGreaterThan(0)
+    },wait)
+    expect(bar.element.getBoundingClientRect().bottom).toBeLessThanOrEqual(terminal.element!.getBoundingClientRect().top)
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}')
+    await vi.waitFor(()=>expect(label.textContent).toBe('1 of 2'),wait)
+    await userEvent.keyboard('{Escape}')
+    expect(marks(terminal)).toBeNull()
+    expect(document.activeElement).toBe(terminal.textarea)
+    expect(input).not.toHaveBeenCalled()
+    expect(errors).toEqual([])
+  }finally{bar.dispose()}
+})

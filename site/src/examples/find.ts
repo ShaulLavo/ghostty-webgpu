@@ -15,7 +15,14 @@ export function attachFind(terminal: TerminalApi, slot: HTMLElement, button: HTM
     bar.open()
   }
 
-  button.addEventListener('click', () => void open().catch(console.error), { signal })
+  const show = () => void open().catch(console.error)
+  button.addEventListener('click', show, { signal })
+  terminal.element?.addEventListener('keydown', (event) => {
+    if (event.key !== 'F3' || event.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    show()
+  }, { capture: true, signal })
   return () => {
     lifetime.abort()
     bar?.dispose()
