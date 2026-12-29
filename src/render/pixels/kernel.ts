@@ -1,7 +1,7 @@
 import { createGhosttyError } from '../../core/error.js'
 import type { StampStorage } from './stamp-cache.js'
 
-import { canvasWasmAssets, loadComposeKernelBytes } from './kernel-source.js'
+import { canvasWasmAssets, composeError, loadComposeAsset } from './kernel-source.js'
 
 export { canvasWasmAssets } from './kernel-source.js'
 
@@ -111,12 +111,12 @@ export class ComposeKernel implements StampStorage {
   static async create(
     source: string | URL = canvasWasmAssets.canvasCompose,
   ): Promise<ComposeKernel> {
+    const asset = await loadComposeAsset(source)
     try {
-      const bytes = await loadComposeKernelBytes(source)
-      const { instance } = await WebAssembly.instantiate(bytes)
+      const { instance } = await WebAssembly.instantiate(asset.bytes)
       return new ComposeKernel(instance.exports as unknown as ComposeExports)
     } catch (cause) {
-      throw createGhosttyError('canvas.load', 'Canvas pixel composition is unavailable', cause)
+      throw composeError(asset.source, cause)
     }
   }
 }
