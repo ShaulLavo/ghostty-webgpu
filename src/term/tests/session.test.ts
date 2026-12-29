@@ -2012,3 +2012,24 @@ it('binds supplied font metrics to the selected family and primary weight', asyn
   session.setFont({ weight: 500 })
   expect(session.appearance.font.metrics).toBeUndefined()
 })
+
+it('publishes metrics-only font changes once without resizing', async () => {
+  const session = await createSession()
+  const metrics = { unitsPerEm: 1000, underlineThickness: 50 }
+  const appearance = vi.fn()
+  const resize = vi.fn()
+  session.on('appearance', appearance)
+  session.on('resize', resize)
+  const revision = session.revision
+  expect(session.setFont({ metrics }).revision).toBe(revision + 1)
+  expect(appearance).toHaveBeenCalledWith({
+    appearance: expect.objectContaining({ font: expect.objectContaining({ metrics }) }),
+  })
+  expect(Object.isFrozen(session.appearance.font.metrics)).toBe(true)
+  expect(session.setFont({ metrics: { ...metrics } }).revision).toBe(revision + 1)
+  expect(appearance).toHaveBeenCalledTimes(1)
+  expect(session.setFont({ metrics: undefined }).revision).toBe(revision + 2)
+  expect(session.appearance.font.metrics).toBeUndefined()
+  expect(appearance).toHaveBeenCalledTimes(2)
+  expect(resize).not.toHaveBeenCalled()
+})

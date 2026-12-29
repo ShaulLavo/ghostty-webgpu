@@ -34,6 +34,7 @@ import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
+import { canonicalScrollbarWidth, fontEquals } from '../term/fit-math.js'
 import { TerminalHostSurface } from './frames/host-surface.js'
 import {
   browserOutputTimingClock,
@@ -77,7 +78,6 @@ import {
   fitTerminalFont,
   gridEquals,
   fittedFontEquals,
-  fittedFontSettingsEqual,
   terminalPixelRatio,
   type TerminalFitEnvironment,
   type TerminalFitMeasurementResult,
@@ -183,6 +183,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private scrollbar?: TerminalScrollbarController
   private readonly scrollbarOptions?: GhosttyWebGpuTerminalScrollbarOptions | false
   private readonly scrollbarWidthValue: number
+  private workerInsetRatio?: number
   private stateValue: GhosttyWebGpuTerminalLifecycle = TerminalLifecycle.created
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
 
@@ -1459,7 +1460,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private remeasureFixedFont(settings: TerminalFontSettings): void {
-    if (fittedFontSettingsEqual(this.fittedFont, settings)) return
+    if (this.fittedFont && fontEquals(this.fittedFont.settings, settings)) return
     this.measureFixedFont(settings)
   }
 
@@ -1572,7 +1573,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private updateFrameUi(snapshot: RendererTextFrameSnapshot): void {
     const summary = this.execution.submittedFrame
-    this.frame.accept(snapshot, summary, this.elementsValue, this.execution.kind === 'async')
+    const worker = this.execution.kind === 'async'
+    if (worker && this.autoFit && summary && this.workerInsetRatio !== summary.font.pixelRatio) {
+      const ratio = summary.font.pixelRatio
+      this.elementsValue?.setPadding(summary.padding)
+      this.scrollbar?.setWidth(canonicalScrollbarWidth(this.scrollbarWidthValue, ratio))
+      // A frame can arrive before attachPresentation installs the scrollbar and replays it.
+      if (this.scrollbar || this.scrollbarOptions === false) this.workerInsetRatio = ratio
+    }
+    this.frame.accept(snapshot, summary, this.elementsValue, worker)
     const scrollbar = summary?.scrollbar ?? this.execution.scrollbar
     if (summary) this.input.updatePreeditAppearance(summary.font, summary.theme)
     this.runUiOperation('frame.caret', () => this.input.positionTextarea(snapshot))

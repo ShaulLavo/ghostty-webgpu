@@ -9,6 +9,7 @@ import {
   type TerminalSize,
   normalizeCellGeometry,
 } from '../core/types.js'
+import { fontEquals } from './fit-math.js'
 import { normalizeFontMetrics } from './font-metrics.js'
 import { defaultRendererTheme } from './theme.js'
 import type {
@@ -345,17 +346,6 @@ export function gridsEqual(first: TerminalGrid, second: TerminalGrid): boolean {
   )
 }
 
-function fontsEqual(first: TerminalFontSettings, second: TerminalFontSettings): boolean {
-  return (
-    first.boldWeight === second.boldWeight &&
-    first.family === second.family &&
-    first.letterSpacing === second.letterSpacing &&
-    first.lineHeight === second.lineHeight &&
-    first.size === second.size &&
-    first.weight === second.weight
-  )
-}
-
 export function cursorsEqual(
   first: TerminalCursorSettings,
   second: TerminalCursorSettings,
@@ -370,7 +360,7 @@ export function appearancesEqual(first: TerminalAppearance, second: TerminalAppe
     first.scrollbackByteLimit === second.scrollbackByteLimit &&
     first.scrollbackLimit === second.scrollbackLimit &&
     gridsEqual(first.grid, second.grid) &&
-    fontsEqual(first.font, second.font) &&
+    fontEquals(first.font, second.font) &&
     cursorsEqual(first.cursor, second.cursor) &&
     themesEqual(first.theme, second.theme)
   )

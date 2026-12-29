@@ -1,4 +1,5 @@
-import type { TerminalElements } from './elements.js'
+import { canonicalPadding, canonicalScrollbarWidth } from '../term/fit-math.js'
+import type { TerminalElementPadding, TerminalElements } from './elements.js'
 import { terminalPixelRatio, type TerminalFitEnvironment } from './fit.js'
 import type { WorkerLayout } from '../worker/protocol.js'
 
@@ -6,18 +7,20 @@ import type { WorkerLayout } from '../worker/protocol.js'
 export function workerLayout(
   elements: TerminalElements,
   identity: number,
+  desiredPadding: TerminalElementPadding,
   scrollbarWidth: number,
   autoFit: boolean,
   environment?: Partial<TerminalFitEnvironment>,
 ): WorkerLayout {
   const root = elements.root
+  const pixelRatio = terminalPixelRatio(root, environment)
   return {
     identity,
     width: root.clientWidth,
     height: root.clientHeight,
-    pixelRatio: terminalPixelRatio(root, environment),
-    padding: elements.padding,
-    scrollbarWidth,
+    pixelRatio,
+    padding: autoFit ? canonicalPadding(desiredPadding, pixelRatio) : desiredPadding,
+    scrollbarWidth: autoFit ? canonicalScrollbarWidth(scrollbarWidth, pixelRatio) : scrollbarWidth,
     autoFit,
   }
 }

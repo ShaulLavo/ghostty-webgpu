@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { fittedFontEquals } from '../../../term/fit-math.js'
 import type { TerminalFittedFont } from '../../../term/types.js'
 import { spriteThickness } from './sprites.js'
 
@@ -63,8 +64,7 @@ it('reads and validates the real font tables', async () => {
 })
 
 it('copies font metadata and invalidates a metric-only renderer font change', async () => {
-  const { copyFittedFont, fittedFontsEqual, fittedFontGeometryEquals } =
-    await import('../config.js')
+  const { copyFittedFont, fittedFontGeometryEquals } = await import('../config.js')
   const settings = {
     family: 'JetBrains Mono',
     size: 14,
@@ -94,7 +94,7 @@ it('copies font metadata and invalidates a metric-only renderer font change', as
     ...font,
     settings: { ...settings, metrics: { unitsPerEm, underlineThickness: 75 } },
   })
-  expect(fittedFontsEqual(copy, next)).toBe(false)
+  expect(fittedFontEquals(copy, next)).toBe(false)
   expect(fittedFontGeometryEquals(copy, next)).toBe(true)
 })
 

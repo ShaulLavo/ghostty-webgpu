@@ -1,9 +1,13 @@
 import { EventEmitter } from '../../term/events.js'
 import type { GhosttyWebGpuTerminalResizeEvent, TerminalFitProposal } from '../types.js'
-import { hasTerminalContent } from '../../term/fit-math.js'
+import { terminalContentSize } from '../../term/fit-math.js'
 import type { LocalTerminalExecution } from '../execution-local.js'
 import type { WorkerTerminalExecution } from '../../worker/execution.js'
-import type { TerminalElements, TerminalElementPaddingInput } from '../elements.js'
+import type {
+  TerminalElements,
+  TerminalElementPadding,
+  TerminalElementPaddingInput,
+} from '../elements.js'
 import { liveDocument } from '../move.js'
 import { observeFontResources } from '../font-resources.js'
 import {
@@ -50,6 +54,7 @@ export class TerminalHostSurface {
   /** The browser reports the position a frame late. Until then `intersecting` is assumed. */
   private located = false
   private layoutIdentity = 0
+  private workerPadding?: TerminalElementPadding
   private reobserve?: () => void
 
   constructor(
@@ -269,9 +274,12 @@ export class TerminalHostSurface {
   }
 
   measure(elements: TerminalElements) {
+    // A new pixel ratio must round the requested padding, not the last submitted padding.
+    this.workerPadding ??= elements.padding
     return workerLayout(
       elements,
       ++this.layoutIdentity,
+      this.workerPadding,
       this.host.scrollbarWidth,
       this.host.autoFit,
       this.host.environment,
@@ -307,7 +315,7 @@ export class TerminalHostSurface {
     }
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
-    if (!hasTerminalContent(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
+    if (!terminalContentSize(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
       this.reobserve?.()
     return execution.prepareSurface(layout, this.foreground)
   }
@@ -344,7 +352,7 @@ export class TerminalHostSurface {
     if (this.fit) return this.fitNow()
     const { root, canvas } = elements
     if (
-      !hasTerminalContent(
+      !terminalContentSize(
         root.clientWidth,
         root.clientHeight,
         elements.padding,

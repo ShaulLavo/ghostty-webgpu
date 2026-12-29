@@ -24,18 +24,68 @@ export interface TerminalFitPadding {
   readonly top: number
 }
 
-export function hasTerminalContent(
+function canonicalCssLength(name: string, value: number, pixelRatio: number): number {
+  const devicePixels = Math.round(value * pixelRatio)
+  if (Number.isSafeInteger(devicePixels) && devicePixels >= 0) {
+    return devicePixels / pixelRatio
+  }
+  throw new RangeError(`${name} must map to a non-negative safe device-pixel value`)
+}
+
+export function canonicalPadding(
+  padding: TerminalFitPadding,
+  pixelRatio: number,
+): TerminalFitPadding {
+  return Object.freeze({
+    bottom: canonicalCssLength('padding.bottom', padding.bottom, pixelRatio),
+    left: canonicalCssLength('padding.left', padding.left, pixelRatio),
+    right: canonicalCssLength('padding.right', padding.right, pixelRatio),
+    top: canonicalCssLength('padding.top', padding.top, pixelRatio),
+  })
+}
+
+export function canonicalScrollbarWidth(value: number, pixelRatio: number): number {
+  if (value === 0) return 0
+  const positive = positiveFinite('scrollbar width', value)
+  const canonical = canonicalCssLength('scrollbar width', positive, pixelRatio)
+  if (canonical > 0) return canonical
+  return 1 / pixelRatio
+}
+
+interface TerminalContentSize {
+  readonly width: number
+  readonly height: number
+}
+
+export function terminalContentSize(
   width: number,
   height: number,
   padding: TerminalFitPadding,
   scrollbarWidth: number,
-): boolean {
-  return (
-    width > padding.left + padding.right + scrollbarWidth && height > padding.top + padding.bottom
-  )
+): TerminalContentSize | undefined {
+  const availableWidth = width - padding.left - padding.right - scrollbarWidth
+  const availableHeight = height - padding.bottom - padding.top
+  if (availableWidth <= 0 || availableHeight <= 0) return undefined
+  return { width: availableWidth, height: availableHeight }
 }
 
-export function positiveFinite(name: string, value: number): number {
+export function calculateTerminalFitGrid(
+  font: TerminalFittedFont,
+  size: TerminalContentSize | Pick<TerminalFitGrid, 'columns' | 'rows'>,
+): TerminalFitGrid {
+  const cellHeight = font.cssCellHeight
+  const cellWidth = font.cssCellWidth
+  const fixed = 'columns' in size
+  return Object.freeze({
+    cellHeight,
+    cellWidth,
+    columns: fixed ? size.columns : Math.max(2, Math.floor(size.width / cellWidth)),
+    pixelRatio: font.pixelRatio,
+    rows: fixed ? size.rows : Math.max(1, Math.floor(size.height / cellHeight)),
+  })
+}
+
+function positiveFinite(name: string, value: number): number {
   if (Number.isFinite(value) && value > 0) return value
   throw new RangeError(`${name} must be a finite positive number`)
 }

@@ -23,12 +23,12 @@ import {
   acquireGlyphRasterizer,
   releaseGlyphRasterizer,
 } from '../shared/atlas/shared-rasterizer.js'
+import { fittedFontEquals } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
   copyFittedFont,
   fittedFontGeometryEquals,
-  fittedFontsEqual,
   mergeRendererTheme,
   normalizeRendererGrid,
 } from '../shared/config.js'
@@ -338,7 +338,7 @@ export class WebGlTerminalRenderer {
 
   setFont(font: TerminalFittedFont): void {
     const next = copyFittedFont(font)
-    if (fittedFontsEqual(this.font, next)) return
+    if (fittedFontEquals(this.font, next)) return
     const geometryChanged = !fittedFontGeometryEquals(this.font, next)
     this.font = next
     if (geometryChanged) this.rebuildGeometry()
