@@ -196,7 +196,7 @@ export function fontEquals(left: TerminalFitFont, right: TerminalFitFont): boole
   )
 }
 
-export function fittedFontEquals(left: TerminalFittedFont, right: TerminalFittedFont): boolean {
+export function fittedFontsEqual(left: TerminalFittedFont, right: TerminalFittedFont): boolean {
   if (!fontEquals(left.settings, right.settings)) return false
   return (
     left.charLeft === right.charLeft &&

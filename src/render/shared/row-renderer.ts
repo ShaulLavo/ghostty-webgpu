@@ -6,7 +6,7 @@ import { FrameObserver } from './frame-observer.js'
 import { RenderStateDirty } from '../../core/abi.js'
 import type { ReadRowsOptions, RenderCursorSnapshot, RenderRow } from '../../core/types.js'
 import type { TerminalFittedFont } from '../../term/types.js'
-import { fittedFontEquals } from '../../term/fit-math.js'
+import { fittedFontsEqual } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
@@ -213,7 +213,7 @@ export class RowTerminalRenderer {
 
   setFont(font: TerminalFittedFont): void {
     const next = copyFittedFont(font)
-    if (fittedFontEquals(this.font, next)) return
+    if (fittedFontsEqual(this.font, next)) return
     if (this.backed) this.surface.resize(next, this.grid)
     this.font = next
     this.frames.resize(this.grid.rows)

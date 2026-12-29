@@ -33,7 +33,7 @@ import type { SharedAtlasSync, SharedGlyphAtlas } from './shared-atlas.js'
 import { acquireSharedAtlas, releaseSharedAtlas } from './atlas-registry.js'
 import type { AtlasGpuTextures } from './gpu-textures.js'
 import { renderCursorState, type InactiveCursorStyle, ligatureCursor } from '../shared/cursor.js'
-import { fittedFontEquals } from '../../term/fit-math.js'
+import { fittedFontsEqual } from '../../term/fit-math.js'
 import {
   browserRenderClock,
   canonicalRendererTheme,
@@ -443,7 +443,7 @@ export class WebGpuTerminalRenderer {
 
   setFont(font: TerminalFittedFont): void {
     const next = copyFittedFont(font)
-    if (fittedFontEquals(this.font, next)) return
+    if (fittedFontsEqual(this.font, next)) return
     const geometryChanged = !fittedFontGeometryEquals(this.font, next)
     this.coordinator?.flushOwner(this)
     if (this.disposed) return

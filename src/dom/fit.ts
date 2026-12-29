@@ -4,7 +4,7 @@ import {
   canonicalPadding,
   canonicalPixelRatio,
   canonicalScrollbarWidth,
-  fittedFontEquals,
+  fittedFontsEqual,
   fontEquals,
   gridEquals,
   normalizeFont,
@@ -22,7 +22,7 @@ import {
   type TerminalElements,
 } from './elements.js'
 
-export { calculateTerminalFittedFont, fittedFontEquals, gridEquals }
+export { calculateTerminalFittedFont, fittedFontsEqual, gridEquals }
 export type { TerminalFitFont, TerminalFitGrid, TerminalFontMeasurement }
 
 export interface TerminalFitResult {
@@ -236,7 +236,7 @@ function measureTerminalFit(
 }
 
 export function fitResultEquals(left: TerminalFitResult, right: TerminalFitResult): boolean {
-  if (!fittedFontEquals(left.font, right.font)) return false
+  if (!fittedFontsEqual(left.font, right.font)) return false
   if (!gridEquals(left.grid, right.grid)) return false
   if (!paddingEquals(left.padding, right.padding)) return false
   return left.scrollbarWidth === right.scrollbarWidth

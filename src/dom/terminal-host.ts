@@ -77,7 +77,7 @@ import {
 import {
   fitTerminalFont,
   gridEquals,
-  fittedFontEquals,
+  fittedFontsEqual,
   terminalPixelRatio,
   type TerminalFitEnvironment,
   type TerminalFitMeasurementResult,
@@ -1430,7 +1430,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       !insetsChanged &&
       this.layoutCommitted &&
       this.fittedFont &&
-      fittedFontEquals(this.fittedFont, result.font)
+      fittedFontsEqual(this.fittedFont, result.font)
     )
       return
     this.execution.commitLayout(result.font, result.padding)

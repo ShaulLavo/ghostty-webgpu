@@ -12,7 +12,7 @@ import { LocalTerminalExecution } from '../dom/execution-local.js'
 import {
   calculateTerminalFittedFont,
   calculateTerminalFitGrid,
-  fittedFontEquals,
+  fittedFontsEqual,
   gridEquals,
   paddingEquals,
   terminalContentSize,
@@ -426,7 +426,7 @@ export class TerminalWorkerRuntime {
       previous &&
       this.layoutFont &&
       layoutEquals(previous, layout) &&
-      fittedFontEquals(this.layoutFont, font) &&
+      fittedFontsEqual(this.layoutFont, font) &&
       gridEquals(execution.grid, grid)
     )
       return
