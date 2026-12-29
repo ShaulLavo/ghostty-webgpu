@@ -1,5 +1,13 @@
 # ghostty-webgpu
 
+## 0.3.51
+
+### Patch Changes
+
+- Hide the scrollbar and end any drag when scrollback disappears, including when an app enters the alternate screen.
+- Keep worker terminals running when an application resizes a fixed grid with `setAppearance`. WebGL and WebGPU now repaint at the new size in both dedicated and shared workers.
+- Dragging the scrollbar now scrolls to the release position even when the last pointer move stopped short.
+
 ## 0.3.50
 
 ### Patch Changes
