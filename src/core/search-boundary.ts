@@ -7,7 +7,21 @@ import type { GhosttyTerminal } from './terminal.js'
 
 // Ghostty 4344d66 feeds active pages backwards into a forward matcher. The viewport
 // traverses the same pages forwards. History owns every start before the first such page.
-function activePage(terminal: GhosttyTerminal) {
+function editableWrap(terminal: GhosttyTerminal, row: number, top: number, length: number): boolean {
+  if (row <= 0 || length < 2) return false
+  // An editable suffix may reach across several full rows of the same wrapped line.
+  let remaining = length - 1
+  for (let y = top - 1; y >= row - 1; y--) {
+    const line = terminal.readLines(y, y + 1, {trimRight:false})[0]
+    if (!line?.wrapped) return false
+    if (y === row - 1) return true
+    remaining -= line.text.length
+    if (remaining <= 0) return false
+  }
+  return false
+}
+
+function activePage(terminal: GhosttyTerminal, query:string) {
   const { memory, layouts, exports } = terminal.runtime
   const point = requireLayout(layouts, 'GhosttyPoint')
   const ref = requireLayout(layouts, 'GhosttyGridRef')
@@ -23,7 +37,7 @@ function activePage(terminal: GhosttyTerminal) {
     return {
       row, columns, rows, screen: terminal.activeScreen,
       node: memory.view.getUint32(output + ref.fields.node!.offset, true),
-      editableWrap: row > 0 && row === top && terminal.readLines(row - 1, row)[0]?.wrapped,
+      editableWrap: editableWrap(terminal, row, top, query.length),
     }
   } finally {
     memory.release(input, length)
@@ -63,13 +77,13 @@ export class SearchBoundary {
 
   private canResume(page: ActivePage): boolean {
     const last = this.page
-    return !!last && !last.editableWrap && !page.editableWrap &&
+    return last !== undefined && !last.editableWrap && !page.editableWrap &&
       last.columns === page.columns && last.rows === page.rows && last.screen === page.screen &&
       last.row === page.row && last.node === page.node && this.origin?.point()?.y === 0
   }
 
   refresh(): void {
-    const page = activePage(this.terminal)
+    const page = activePage(this.terminal, this.query)
     const restart = !this.canResume(page)
     if (restart) {
       this.dispose()
@@ -100,7 +114,9 @@ export class SearchBoundary {
     }
     const read = () => this.native.withMatches(true, (length,at) => at(length - 1 - index))
     if (this.terminal.viewportActive) return read()
-    return this.atBottom(read)
+    const hit = this.atBottom(read)
+    this.native.feed()
+    return hit
   }
 
   private atBottom<T>(read:()=>T): T {
