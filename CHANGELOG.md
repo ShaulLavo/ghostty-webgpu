@@ -1,5 +1,13 @@
 # ghostty-webgpu
 
+## 0.3.55
+
+### Patch Changes
+
+- Free the search origin point if restarting a search runs out of memory while creating its handle.
+- Pooled terminals can now share a worker when their fonts have the same bytes and descriptors. Reusing a buffer for a different font no longer changes which glyphs a new terminal draws.
+- Apply font metric changes even when the font family and size stay the same. Page and worker terminals now fit the same grid when padding or scrollbar widths fall between device pixels.
+
 ## 0.3.54
 
 ### Patch Changes
