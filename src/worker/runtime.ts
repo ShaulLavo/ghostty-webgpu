@@ -151,6 +151,7 @@ export class TerminalWorkerRuntime {
     readonly resolve: () => void
     readonly reject: (cause: unknown) => void
   }
+  private presentationBarrier?: OffscreenCanvas
   private canvasReplacement?: ReturnType<typeof Promise.withResolvers<OffscreenCanvas>>
   private readonly pageModules = Promise.withResolvers<Pick<WorkerModules, 'wasm' | 'bridge'>>()
   private modulesSettled = false
