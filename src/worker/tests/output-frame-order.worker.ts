@@ -24,8 +24,8 @@ scope.onmessage = ({ data }) => {
 
   function forward(request: WorkerRequest): void {
     const transfer: Transferable[] = []
-    if (request.command === 'open' || request.command === 'attachOutput')
-      transfer.push(request.args[0])
+    if (request.command === 'open') transfer.push(request.args[0], request.args[2])
+    if (request.command === 'attachOutput') transfer.push(request.args[0])
     transport.port1.postMessage(request, transfer)
   }
 

@@ -814,6 +814,7 @@ it.each(['release', 'deadline'] as const)(
       )
       await eventually(() => messages.some((value) => value.type === 'reply' && value.id === 0))
       const canvas = new OffscreenCanvas(480, 160)
+      const barrier = new OffscreenCanvas(1, 1)
       control.port1.postMessage(
         {
           type: 'request',
@@ -834,9 +835,10 @@ it.each(['release', 'deadline'] as const)(
               scrollbarWidth: 0,
               autoFit: true,
             },
+            barrier,
           ],
         },
-        [canvas],
+        [canvas, barrier],
       )
       await eventually(() => observations.some((value) => value.type === 'acquired'))
       control.port1.postMessage({
@@ -1520,6 +1522,7 @@ it('completes a dispose queued behind an open that fails', async () => {
     const [request] = requests.held[0]!.args as [{ args: unknown[] }]
     requests.held[0]!.args = [
       { ...request, args: [{}].concat(request.args.slice(1)) },
+      [request.args[2]],
     ] as unknown as HeldRequest['args']
     requests.release()
     await disposal

@@ -26,8 +26,9 @@ type PageMessage = {
 
 function transferables(message: PageMessage): Transferable[] {
   if (message?.type === 'canvas' && message.canvas) return [message.canvas]
-  if (message?.command === 'open' || message?.command === 'attachOutput')
-    return [message.args![0] as Transferable]
+  if (message?.command === 'open')
+    return [message.args![0] as Transferable, message.args![2] as Transferable]
+  if (message?.command === 'attachOutput') return [message.args![0] as Transferable]
   return []
 }
 
