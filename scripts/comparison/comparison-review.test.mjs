@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EventEmitter } from 'node:events'
-import { spawnSync } from 'node:child_process'
 import { tracePhase } from './comparison-trace.mjs'
 import { readFile, mkdtemp, writeFile, copyFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { measureCpu } from './comparison-guards.mjs'
 import { counterDelta, parseCounterSnapshot } from './comparison-counters.mjs'
+import { runPython } from './comparison-test-python.mjs'
 import { compactEvidence } from './comparison-compact.mjs'
 import { markdown, summaries } from './comparison-report.mjs'
 import { measurementCases } from './comparison-options.mjs'
@@ -346,7 +346,8 @@ test('review 5: successful Mac rusage with unsupported channels retains CPU and 
   assert.match(result.unavailable.energyJ, /Calibration/)
 })
 
-test('review 9: reader startup works without import.meta.dirname on the Node 20.0 module surface', async () => {
+test('review 9: reader startup works without import.meta.dirname on the Node 20.0 module surface', async (context) => {
+  if (!runPython(context, ['--version'])) return
   const directory = await mkdtemp(join(tmpdir(), 'comparison-node20-surface-'))
   try {
     const text = await readFile(new URL('./comparison-counters.mjs', import.meta.url), 'utf8')
@@ -404,10 +405,7 @@ test('multiplexed raw counters retain scheduling evidence and suppress full-CPU 
 test('native helper startup and attachment precede browser trace activation', async (context) => {
   if (!['linux', 'darwin'].includes(process.platform))
     return context.skip('Native counters require Linux or macOS')
-  const python = spawnSync(process.platform === 'darwin' ? '/usr/bin/python3' : 'python3', [
-    '--version',
-  ])
-  if (python.error?.code === 'ENOENT') return context.skip('Python 3 is unavailable')
+  if (!runPython(context, ['--version'])) return
   const root = await mkdtemp(join(tmpdir(), 'comparison-trace-startup-'))
   const calls = []
   let clock = 0

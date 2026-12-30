@@ -421,13 +421,32 @@ export function counterDelta(before, after, cpuBefore, cpuAfter) {
   }
 }
 
+export function pythonFor(platform) {
+  return platform === 'darwin' ? '/usr/bin/python3' : 'python3'
+}
+
+export function missingPython(platform) {
+  const install =
+    platform === 'darwin' ? 'Run xcode-select --install.' : 'Install python3 and put it on PATH.'
+  return `Python 3 is missing, and the native process counters need it. ${install}`
+}
+
+/** Bun leaves the pipes of a child that never started open, so a reply would never end. */
+async function started(child, platform) {
+  try {
+    await once(child, 'spawn')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    throw new Error(missingPython(platform), { cause: error })
+  }
+}
+
 export async function createCounterReader(
   session,
   { platform = process.platform, timeoutMilliseconds = 10000 } = {},
 ) {
   if (!['darwin', 'linux'].includes(platform))
     return { skipped: true, reason: `Native process counters are unavailable on ${platform}` }
-  const executable = platform === 'darwin' ? '/usr/bin/python3' : 'python3'
   const script = platform === 'darwin' ? 'comparison-rusage.py' : 'comparison-perf.py'
   let child
   let lines
@@ -471,7 +490,7 @@ export async function createCounterReader(
   }
   try {
     const requested = performance.now()
-    child = spawn(executable, [fileURLToPath(new URL(script, import.meta.url))], {
+    child = spawn(pythonFor(platform), [fileURLToPath(new URL(script, import.meta.url))], {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -484,6 +503,7 @@ export async function createCounterReader(
     child.stdin.on('error', (error) => {
       failure = error
     })
+    await started(child, platform)
     const metadata = await reply()
     assert(metadata.ready, metadata.reason ?? 'Native reader unavailable')
     const { processInfo } = await session.send('SystemInfo.getProcessInfo')
