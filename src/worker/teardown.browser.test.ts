@@ -1,6 +1,5 @@
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../tests/fonts.js'
-import { browserHangCaps } from '../tests/hang-caps.js'
 import { afterEach, expect, it, onTestFinished } from 'vitest'
 import { Terminal, TerminalWorkerPool } from '../../dist/worker/index.js'
 
@@ -71,7 +70,7 @@ it('keeps the page drawing after terminals close while output streams', async ()
       for (let line = 0; streaming; line++) await terminal.write(`line ${line}\r\n`)
     }
     const streamed = stream().catch(() => {})
-    await expect.poll(() => terminal.submittedFrame, { timeout: browserHangCaps.wait }).toBeDefined()
+    await expect.poll(() => terminal.submittedFrame).toBeDefined()
     await terminal.dispose()
     streaming = false
     await streamed
