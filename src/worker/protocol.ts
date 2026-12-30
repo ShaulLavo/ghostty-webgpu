@@ -17,9 +17,9 @@ export const workerOperationTimeout = 15_000
 export const workerSurfacePrepared = 'prepared'
 /**
  * The same hang guard for every request sent to a worker that still owes some terminal an `open`
- * reply. Opening creates the renderer's WebGL context, and Firefox blocks a worker's
- * `getContext('webgl2')` until its compositor finishes a stalled transaction: 10 s or 20 s on a
- * loaded machine. The worker thread can't reply to any terminal it serves until that call returns.
+ * reply. Opening creates the renderer's WebGL context, and in Firefox 124 to 161, 153 ESR included,
+ * `getContext('webgl2')` can block for 10 s after another worker canvas closed, and 40 s was
+ * measured. The worker thread can't reply to any terminal it serves until that call returns.
  */
 export const workerOpenTimeout = 60_000
 

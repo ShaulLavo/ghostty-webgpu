@@ -54,6 +54,12 @@ Check the [build output and asset paths](use-in-your-app.md#ship-the-wasm-files)
 
 **Fix.** Draw overlays on a separate canvas or DOM element placed over the terminal. See [canvas and link cursors](api.md#canvas-and-link-cursors).
 
+## Firefox stops drawing for ten seconds
+
+**Cause.** A fault in Firefox 124 to 161, which includes 153 ESR. When a worker terminal closes right after it drew a frame, Firefox can wait 10 seconds for a canvas that is already gone. It draws nothing in any window meanwhile, and a second late frame adds another 10 seconds. A worker terminal that opens in that time appears only afterwards.
+
+**Fix.** Update to Firefox 162 or later, which repaired it in bugs [2093088](https://bugzilla.mozilla.org/show_bug.cgi?id=2093088) and [2093090](https://bugzilla.mozilla.org/show_bug.cgi?id=2093090). Firefox 153 ESR has no repair yet.
+
 ## Still stuck
 
 Search the [issues](https://github.com/ShaulLavo/fregat/issues). When you file one, include the version from `package.json`, the browser, `terminal.diagnostics.rendererBackend`, and a minimal reproduction.
