@@ -5,6 +5,7 @@ import type {
   TerminalSessionEventType,
   TerminalSessionSubscription,
 } from '../term/types.js'
+import type { FontTableReader } from '../render/shared/ligatures/font-tables.js'
 import type { RuntimeOptions } from '../core/types.js'
 import { GpuBackend, automaticGpuBackends } from '../render/shared/backend-order.js'
 import type { DeviceLease, DeviceOwner } from '../render/webgpu/device-owner.js'
@@ -52,6 +53,8 @@ import {
   type WorkerFailure,
 } from '../transport/worker-errors.js'
 
+type LigatureSource = string | FontTableReader | undefined
+
 interface WorkerScope {
   readonly fonts: FontFaceSet
   setTimeout(callback: () => void, delay: number): number
@@ -59,6 +62,21 @@ interface WorkerScope {
   close(): void
 }
 const scope = globalThis as unknown as WorkerScope
+
+async function prepareLigatures(sources: WorkerInitialize['faces']): Promise<LigatureSource[]> {
+  const reader = sources.some(({ source }) => 'bytes' in source)
+    ? await import('../render/shared/ligatures/font-tables.js').catch(() => undefined)
+    : undefined
+  // Appearance may change before open. Keep the sources in declaration order.
+  return sources.map(({ source }) => {
+    if ('url' in source) return source.url
+    try {
+      return reader?.prepareFontTables(source.bytes)
+    } catch {
+      return undefined
+    }
+  })
+}
 
 function isSoftwareAdapterRejection(cause: unknown): boolean {
   return cause instanceof TerminalWorkerError && cause.internal?.softwareAdapter === true
@@ -97,6 +115,7 @@ export class TerminalWorkerRuntime {
   private inactiveCursorStyle?: InactiveCursorStyle
   private readonly initialize: Omit<WorkerInitialize, 'faces'>
   private faceSources: WorkerInitialize['faces']
+  private ligatureSources?: Promise<readonly LigatureSource[]>
   private faces: FontFace[] = []
   private sharedFaces: SharedFontFace[] = []
   private readonly settleTarget = {
@@ -266,6 +285,10 @@ export class TerminalWorkerRuntime {
     port.start()
     try {
       const faces = this.prepareFonts()
+      // Only open needs the reader. Its download can overlap the rest of startup.
+      if (this.initialize.ligatures === true)
+        this.ligatureSources = prepareLigatures(this.faceSources)
+      this.faceSources = []
       this.prewarmRenderer()
       const startupExecution = this.runtimeOptions().then((options) =>
         LocalTerminalExecution.create(
@@ -344,8 +367,6 @@ export class TerminalWorkerRuntime {
     if (this.faceSources.length === 0) throw workerError('capability', 'fonts', { faceCount: 0 })
     for (const source of this.faceSources)
       this.sharedFaces.push(this.shared.acquireFace(source, this.faceSources))
-    // Only automatic ligatures need the original font data at open.
-    if (this.initialize.ligatures !== true) this.faceSources = []
     for (const shared of this.sharedFaces)
       if (shared.metrics) this.faceMetrics.set(shared.face, shared.metrics)
     return this.sharedFaces
@@ -372,7 +393,7 @@ export class TerminalWorkerRuntime {
     return metrics ? { ...settings, metrics } : settings
   }
 
-  private regularFaceSource(settings: TerminalFontSettings): string | Uint8Array | undefined {
+  private async regularFaceSource(settings: TerminalFontSettings): Promise<LigatureSource> {
     const index = this.faces.findIndex(
       (face) =>
         face.family === settings.family &&
@@ -380,9 +401,7 @@ export class TerminalWorkerRuntime {
         (face.weight === String(settings.weight) ||
           (face.weight === 'normal' && settings.weight === 400)),
     )
-    const source = this.faceSources[index]?.source
-    if (!source) return undefined
-    return 'url' in source ? source.url : source.bytes
+    return (await this.ligatureSources)?.[index]
   }
 
   private native(): LocalTerminalExecution {
@@ -458,9 +477,9 @@ export class TerminalWorkerRuntime {
     const ligatures = option
       ? await (
           await import('../render/shared/ligatures/finder.js')
-        ).resolveLigatureFinder(option, font, this.regularFaceSource(font.settings))
+        ).resolveLigatureFinder(option, font, await this.regularFaceSource(font.settings))
       : undefined
-    this.faceSources = []
+    this.ligatureSources = undefined
     if (this.disposed) throw workerError('disposed', 'open', { disposed: true })
     const options = {
       canvas,
@@ -1037,6 +1056,7 @@ export class TerminalWorkerRuntime {
     for (const shared of this.sharedFaces) this.shared.releaseFace(shared)
     this.sharedFaces = []
     this.faceSources = []
+    this.ligatureSources = undefined
     this.faces.length = 0
     this.faceMetrics.clear()
     const startupExecution = this.startupExecution
