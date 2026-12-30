@@ -1,21 +1,64 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const scriptDirectory = dirname(fileURLToPath(import.meta.url))
-import { createCounterReader } from './comparison-counters.mjs'
+import { createCounterReader, missingPython } from './comparison-counters.mjs'
+import { runPython } from './comparison-test-python.mjs'
+
+const hangCap = 30_000
 
 function pythonTest(context, source) {
-  const result = spawnSync('python3', ['-B', '-c', source, scriptDirectory], {
-    encoding: 'utf8',
-  })
-  if (result.error?.code === 'ENOENT') {
-    context.skip('Python 3 is unavailable; native readers require it')
-    return
-  }
-  assert.equal(result.status, 0, result.stderr)
+  const result = runPython(context, ['-B', '-c', source, scriptDirectory])
+  if (result) assert.equal(result.status, 0, result.stderr)
 }
+
+const node = spawnSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).stdout.trim()
+for (const [name, runtime] of [
+  ['this runtime', process.execPath],
+  ['Node', node],
+]) {
+  test(`a missing Python ends the counter reader before its timeout in ${name}`, async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'comparison-no-python-'))
+    try {
+      const script = join(directory, 'reader.mjs')
+      await writeFile(
+        script,
+        `import { createCounterReader } from ${JSON.stringify(new URL('./comparison-counters.mjs', import.meta.url).href)}
+const options = { platform: 'linux', timeoutMilliseconds: ${hangCap * 10} }
+console.log(JSON.stringify(await createCounterReader({}, options)))
+`,
+      )
+      // The only folder on PATH holds no python3.
+      const env = { ...process.env, PATH: directory }
+      const result = spawnSync(runtime, [script], { encoding: 'utf8', env, timeout: hangCap })
+      assert.equal(result.status, 0, result.error?.message ?? result.stderr)
+      const reason = missingPython('linux')
+      assert.match(reason, /Install python3/)
+      assert.deepEqual(JSON.parse(result.stdout), { skipped: true, reason })
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+}
+
+test('a test that needs Python fails in CI and is skipped elsewhere when Python is missing', () => {
+  const skipped = []
+  const printed = []
+  const context = { skip: (message) => skipped.push(message) }
+  const options = {
+    executable: 'python3-that-does-not-exist',
+    warn: (message) => printed.push(message),
+  }
+  assert.throws(() => runPython(context, [], { ...options, ci: true }), /Python 3 is missing/)
+  assert.deepEqual(skipped, [])
+  assert.equal(runPython(context, [], { ...options, ci: false }), undefined)
+  assert.deepEqual(skipped, [missingPython(process.platform)])
+  assert.deepEqual(printed, skipped)
+})
 
 test('Mach conversion and v6 ABI layout preserve integer precision', (context) => {
   pythonTest(
@@ -66,10 +109,8 @@ test('unavailable platforms skip native channels with a stated reason', async ()
 
 test('Mac line server reports absence on other operating systems', (context) => {
   if (process.platform === 'darwin') return context.skip('This checks the non-macOS absence path')
-  const result = spawnSync('python3', ['-B', join(scriptDirectory, 'comparison-rusage.py')], {
-    encoding: 'utf8',
-  })
-  if (result.error?.code === 'ENOENT') return context.skip('Python 3 is unavailable')
+  const result = runPython(context, ['-B', join(scriptDirectory, 'comparison-rusage.py')])
+  if (!result) return
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout), {
     ready: false,
@@ -142,8 +183,8 @@ for state in ['Z', 'X', 'x']:
 
 test('review 3: real exited unreaped child loses coverage and closes descriptors', (context) => {
   if (process.platform !== 'linux') return context.skip('Linux /proc process states are required')
-  const result = spawnSync(
-    'python3',
+  const result = runPython(
+    context,
     [
       '-B',
       '-c',
@@ -191,9 +232,9 @@ finally:
 `,
       scriptDirectory,
     ],
-    { encoding: 'utf8', timeout: 10000 },
+    { timeout: 10000 },
   )
-  if (result.error?.code === 'ENOENT') return context.skip('Python 3 is unavailable')
+  if (!result) return
   assert.equal(result.status, 0, result.stderr)
   if (result.stdout.startsWith('SKIP:')) context.skip(result.stdout.trim())
 })
