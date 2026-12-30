@@ -1,3 +1,4 @@
+import { sameFace, snapshotFace } from './owned.js'
 import type { WorkerFontFace } from './protocol.js'
 
 export interface TerminalWorkerPoolOptions {
@@ -7,6 +8,7 @@ export interface TerminalWorkerPoolOptions {
 
 export interface WorkerLease {
   readonly worker: Worker
+  readonly faces?: readonly WorkerFontFace[]
   /** Tells the worker to tear this terminal down; the page no longer talks to it. */
   cancel(terminal: string, generation: number): void
   release(): void
@@ -18,20 +20,18 @@ export interface WorkerLeaseListeners {
 }
 
 interface PooledWorker {
-  readonly key: string
   readonly worker: Worker
   readonly listeners: Set<WorkerLeaseListeners>
   failed: boolean
 }
 
-interface PoolState {
-  readonly workers: number
+interface WorkerGroup {
+  readonly url?: string
+  readonly faces: WorkerFontFace[]
   readonly running: PooledWorker[]
 }
 
-const pools = new WeakMap<TerminalWorkerPool, PoolState>()
-const byteSources = new WeakMap<object, number>()
-let nextByteSource = 0
+const pools = new WeakMap<TerminalWorkerPool, Set<WorkerGroup>>()
 
 function createTerminalWorker(url: string | URL | undefined): Worker {
   if (url !== undefined) return new Worker(url, { type: 'module' })
@@ -47,24 +47,21 @@ export class TerminalWorkerPool {
     if (!Number.isSafeInteger(workers) || workers < 1)
       throw new RangeError('workers must be a positive integer')
     this.workers = workers
-    pools.set(this, { workers, running: [] })
+    pools.set(this, new Set())
   }
 }
 
-// Font matching is worker-wide, so only terminals with the same faces may share a worker.
-function fontSetKey(faces: readonly WorkerFontFace[]): string {
-  return JSON.stringify(
-    faces.map((face) => {
-      const source = face.source
-      if ('url' in source) return [face.family, source.url, face.descriptors ?? null]
-      let id = byteSources.get(source.bytes)
-      if (id === undefined) {
-        id = ++nextByteSource
-        byteSources.set(source.bytes, id)
-      }
-      return [face.family, id, face.descriptors ?? null]
-    }),
-  )
+// Font matching is worker-wide. All workers in a group use the same ordered snapshot.
+function workerGroup(
+  groups: Set<WorkerGroup>,
+  url: string | undefined,
+  faces: readonly WorkerFontFace[],
+): WorkerGroup {
+  for (const group of groups) {
+    if (group.url !== url || group.faces.length !== faces.length) continue
+    if (group.faces.every((face, index) => sameFace(face, faces[index]!))) return group
+  }
+  return { url, faces: [], running: [] }
 }
 
 export function leasePooledWorker(
@@ -73,13 +70,24 @@ export function leasePooledWorker(
   faces: readonly WorkerFontFace[],
   listeners: WorkerLeaseListeners,
 ): WorkerLease {
-  const state = pools.get(pool)!
-  const key = JSON.stringify([url === undefined ? '' : String(url), fontSetKey(faces)])
-  const entry = selectWorker(state, key) ?? startWorker(state, url, key)
+  const groups = pools.get(pool)!
+  const group = workerGroup(groups, url?.toString(), faces)
+  const entry = selectWorker(group, pool.workers) ?? startWorker(group, url)
+  if (!groups.has(group)) {
+    // Start the worker script download before copying large font files.
+    try {
+      for (const face of faces) group.faces.push(snapshotFace(face))
+    } catch (cause) {
+      entry.worker.terminate()
+      throw cause
+    }
+    groups.add(group)
+  }
   entry.listeners.add(listeners)
   let released = false
   return {
     worker: entry.worker,
+    faces: group.faces,
     cancel: (terminal, generation) => {
       if (released || entry.failed) return
       entry.worker.postMessage({ type: 'cancel', terminal, generation })
@@ -88,14 +96,14 @@ export function leasePooledWorker(
       if (released) return
       released = true
       entry.listeners.delete(listeners)
-      if (entry.listeners.size === 0) stopWorker(state, entry)
+      if (entry.listeners.size === 0) stopWorker(groups, group, entry)
     },
   }
 }
 
-function selectWorker(state: PoolState, key: string): PooledWorker | undefined {
-  const candidates = state.running.filter((entry) => entry.key === key && !entry.failed)
-  if (candidates.length < state.workers) return undefined
+function selectWorker(group: WorkerGroup, limit: number): PooledWorker | undefined {
+  const candidates = group.running.filter((entry) => !entry.failed)
+  if (candidates.length < limit) return undefined
   let best = candidates[0]
   for (const entry of candidates) {
     if (entry.listeners.size < best!.listeners.size) best = entry
@@ -103,9 +111,9 @@ function selectWorker(state: PoolState, key: string): PooledWorker | undefined {
   return best
 }
 
-function startWorker(state: PoolState, url: string | URL | undefined, key: string): PooledWorker {
+function startWorker(group: WorkerGroup, url: string | URL | undefined): PooledWorker {
   const worker = createTerminalWorker(url)
-  const entry: PooledWorker = { key, worker, listeners: new Set(), failed: false }
+  const entry: PooledWorker = { worker, listeners: new Set(), failed: false }
   worker.onerror = (event) => {
     event.preventDefault()
     entry.failed = true
@@ -115,13 +123,17 @@ function startWorker(state: PoolState, url: string | URL | undefined, key: strin
   worker.onmessageerror = () => {
     for (const listener of entry.listeners) listener.messageError()
   }
-  state.running.push(entry)
+  group.running.push(entry)
   return entry
 }
 
-function stopWorker(state: PoolState, entry: PooledWorker): void {
-  const index = state.running.indexOf(entry)
-  if (index >= 0) state.running.splice(index, 1)
+function stopWorker(groups: Set<WorkerGroup>, group: WorkerGroup, entry: PooledWorker): void {
+  group.running.splice(group.running.indexOf(entry), 1)
+  if (group.running.length === 0) {
+    groups.delete(group)
+    // A disposed terminal may still hold its lease.
+    group.faces.length = 0
+  }
   entry.worker.terminate()
 }
 

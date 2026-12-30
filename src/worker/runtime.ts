@@ -95,6 +95,8 @@ export class TerminalWorkerRuntime {
   private execution?: LocalTerminalExecution
   private renderer?: GhosttyWebGpuRenderer
   private inactiveCursorStyle?: InactiveCursorStyle
+  private readonly initialize: Omit<WorkerInitialize, 'faces'>
+  private faceSources: WorkerInitialize['faces']
   private faces: FontFace[] = []
   private sharedFaces: SharedFontFace[] = []
   private readonly settleTarget = {
@@ -178,10 +180,13 @@ export class TerminalWorkerRuntime {
   }
 
   constructor(
-    private readonly initialize: WorkerInitialize,
+    { faces, ...initialize }: WorkerInitialize,
     private readonly shared: WorkerShared = workerShared(),
     private readonly onStopped?: () => void,
-  ) {}
+  ) {
+    this.initialize = initialize
+    this.faceSources = faces
+  }
 
   get generation(): number {
     return this.initialize.generation
@@ -336,9 +341,11 @@ export class TerminalWorkerRuntime {
         fontFace: typeof FontFace,
         fontSet: Boolean(scope.fonts),
       })
-    if (this.initialize.faces.length === 0)
-      throw workerError('capability', 'fonts', { faceCount: 0 })
-    this.sharedFaces = this.initialize.faces.map((source) => this.shared.acquireFace(source))
+    if (this.faceSources.length === 0) throw workerError('capability', 'fonts', { faceCount: 0 })
+    for (const source of this.faceSources)
+      this.sharedFaces.push(this.shared.acquireFace(source, this.faceSources))
+    // Only automatic ligatures need the original font data at open.
+    if (this.initialize.ligatures !== true) this.faceSources = []
     for (const shared of this.sharedFaces)
       if (shared.metrics) this.faceMetrics.set(shared.face, shared.metrics)
     return this.sharedFaces
@@ -373,7 +380,7 @@ export class TerminalWorkerRuntime {
         (face.weight === String(settings.weight) ||
           (face.weight === 'normal' && settings.weight === 400)),
     )
-    const source = this.initialize.faces[index]?.source
+    const source = this.faceSources[index]?.source
     if (!source) return undefined
     return 'url' in source ? source.url : source.bytes
   }
@@ -385,7 +392,7 @@ export class TerminalWorkerRuntime {
 
   private fit(layout: WorkerLayout): TerminalFittedFont {
     const settings = this.measuredFontSettings(this.native().appearance.font)
-    if (!this.initialize.faces.some((face) => face.family === settings.family))
+    if (!this.sharedFaces.some((face) => face.family === settings.family))
       throw workerError('capability', 'font.family', { faceCount: this.faces.length })
     const context = new OffscreenCanvas(1, 1).getContext('2d')
     if (!context) throw workerError('capability', 'font.measure', { context: '2d' })
@@ -453,6 +460,7 @@ export class TerminalWorkerRuntime {
           await import('../render/shared/ligatures/finder.js')
         ).resolveLigatureFinder(option, font, this.regularFaceSource(font.settings))
       : undefined
+    this.faceSources = []
     if (this.disposed) throw workerError('disposed', 'open', { disposed: true })
     const options = {
       canvas,
@@ -718,7 +726,7 @@ export class TerminalWorkerRuntime {
         return this.applyLayout(...request.args)
       case WorkerCommand.setAppearance: {
         const family = request.args[0].font?.family
-        if (family && !this.initialize.faces.some((face) => face.family === family))
+        if (family && !this.sharedFaces.some((face) => face.family === family))
           throw workerError('capability', 'font.family', { faceCount: this.faces.length })
         // A fixed grid can already have its new size while the renderer still has the old one.
         const previousGrid = native.grid
@@ -1028,6 +1036,7 @@ export class TerminalWorkerRuntime {
     this.shared.settled.forget(this.settleTarget)
     for (const shared of this.sharedFaces) this.shared.releaseFace(shared)
     this.sharedFaces = []
+    this.faceSources = []
     this.faces.length = 0
     this.faceMetrics.clear()
     const startupExecution = this.startupExecution

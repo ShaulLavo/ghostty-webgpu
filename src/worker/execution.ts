@@ -31,7 +31,7 @@ import type {
 import { compileWorkerModules, type CompiledWorkerModules } from './page-modules.js'
 import { TerminalWorkerError, workerError, workerScriptError } from '../transport/worker-errors.js'
 import { RowDeltaDecoder } from './frame-codec.js'
-import { freezeWorkerValue } from './owned.js'
+import { freezeWorkerValue, transferFace } from './owned.js'
 import { readOpeningFont } from './opening-font.js'
 import {
   WorkerBackend,
@@ -188,23 +188,25 @@ export class WorkerTerminalExecution {
       (compiled) => compiled,
       () => undefined,
     )
-    const initialize: WorkerInitialize = {
-      type: 'initialize',
-      terminal: this.terminal,
-      generation: this.generation,
-      port: channel.port2,
-      assets: options.assets,
-      ...(modules ? { modules: true as const } : {}),
-      faces: options.faces,
-      appearance: options.appearance,
-      backend: options.backend,
-      textBlink: options.textBlink,
-      ligatures: options.ligatures,
-      ...(options.bidi ? { bidi: true } : {}),
-      ...(options.pool ? { pooled: true } : {}),
-    }
     try {
-      this.worker.worker.postMessage(initialize, [channel.port2])
+      const transfer: Transferable[] = [channel.port2]
+      const faces = this.worker.faces?.map((face) => transferFace(face, transfer)) ?? options.faces
+      const initialize: WorkerInitialize = {
+        type: 'initialize',
+        terminal: this.terminal,
+        generation: this.generation,
+        port: channel.port2,
+        assets: options.assets,
+        ...(modules ? { modules: true as const } : {}),
+        faces,
+        appearance: options.appearance,
+        backend: options.backend,
+        textBlink: options.textBlink,
+        ligatures: options.ligatures,
+        ...(options.bidi ? { bidi: true } : {}),
+        ...(options.pool ? { pooled: true } : {}),
+      }
+      this.worker.worker.postMessage(initialize, transfer)
     } catch {
       this.stop()
       channel.port2.close()
