@@ -138,7 +138,7 @@ export interface WorkerCommands extends NativeCommands {
     horizontal: boolean,
   ): ReturnType<LocalTerminalExecution['pointer']['scrollWheel']>
   resetMouseTracking(): void
-  open(canvas: OffscreenCanvas, layout: WorkerLayout, barrier: OffscreenCanvas): TerminalFittedFont
+  open(canvas: OffscreenCanvas, layout: WorkerLayout): TerminalFittedFont
   layout(layout: WorkerLayout): void
   focused(focused: boolean): void
   visible(visible: boolean, foreground: boolean): void

@@ -179,7 +179,7 @@
     "binaryen": "132.0.0",
     "ghostty-web": "0.4.0",
     "oxc-parser": "0.151.0",
-    "playwright": "1.63.0",
+    "playwright": "1.66.1",
     "pngjs": "7.0.0",
     "typescript": "7.0.2",
     "undici": "6.29.1",

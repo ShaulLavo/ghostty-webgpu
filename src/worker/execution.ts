@@ -536,12 +536,7 @@ export class WorkerTerminalExecution {
   open(elements: TerminalElements, layout: WorkerLayout): Promise<TerminalFittedFont> {
     this.elements = elements
     const canvas = elements.canvas.transferControlToOffscreen()
-    const barrier = elements.canvas.ownerDocument
-      .createElement('canvas')
-      .transferControlToOffscreen()
-    return this.request(WorkerCommand.open, [canvas, layout, barrier], [canvas, barrier]).then(
-      readOpeningFont,
-    )
+    return this.request(WorkerCommand.open, [canvas, layout], [canvas]).then(readOpeningFont)
   }
   private replaceCanvas(): void {
     if (this.disposed) return

@@ -20,7 +20,6 @@ type HoldRequest = { id: number } & (
   | {
       command: 'init'
       canvas: OffscreenCanvas
-      barrier: OffscreenCanvas
       font: TerminalFontSettings
       fontUrl: string
       wasmUrl: string
@@ -49,14 +48,12 @@ const clock = new HeldRenderClock({
 let renderer: WebGlTerminalRenderer
 let session: TerminalSession
 let canvas: OffscreenCanvas
-let barrier: OffscreenCanvas
 let centre: { x: number; y: number }
 
 async function handleMessage({ data }: MessageEvent<HoldRequest>): Promise<void> {
   try {
     if (data.command === 'init') {
       canvas = data.canvas
-      barrier = data.barrier
       const face = await new FontFace(data.font.family, `url(${data.fontUrl})`).load()
       scope.fonts.add(face)
       await scope.fonts.load(`20px "${data.font.family}"`)
@@ -110,8 +107,6 @@ async function handleMessage({ data }: MessageEvent<HoldRequest>): Promise<void>
       renderer.notifyWrite()
     }
     if (data.command === 'dispose') {
-      // Sends the last frame before its context ends, as the terminal worker does.
-      barrier.getContext('bitmaprenderer')
       renderer.dispose()
       clock.dispose()
       session.dispose()
