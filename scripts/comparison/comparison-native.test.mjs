@@ -47,12 +47,17 @@ console.log(JSON.stringify(await createCounterReader({}, options)))
 
 test('a test that needs Python fails in CI and is skipped elsewhere when Python is missing', () => {
   const skipped = []
+  const printed = []
   const context = { skip: (message) => skipped.push(message) }
-  const executable = 'python3-that-does-not-exist'
-  assert.throws(() => runPython(context, [], { ci: true, executable }), /Python 3 is missing/)
+  const options = {
+    executable: 'python3-that-does-not-exist',
+    warn: (message) => printed.push(message),
+  }
+  assert.throws(() => runPython(context, [], { ...options, ci: true }), /Python 3 is missing/)
   assert.deepEqual(skipped, [])
-  assert.equal(runPython(context, [], { ci: false, executable }), undefined)
+  assert.equal(runPython(context, [], { ...options, ci: false }), undefined)
   assert.deepEqual(skipped, [missingPython(process.platform)])
+  assert.deepEqual(printed, skipped)
 })
 
 test('Mach conversion and v6 ABI layout preserve integer precision', (context) => {
