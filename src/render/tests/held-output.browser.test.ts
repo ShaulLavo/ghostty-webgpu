@@ -160,8 +160,12 @@ async function workerActor(host: HTMLDivElement): Promise<HoldActor> {
     })
   }
   const offscreen = canvas.transferControlToOffscreen()
+  const barrier = document.createElement('canvas').transferControlToOffscreen()
   try {
-    await send('init', { canvas: offscreen, font, fontUrl, wasmUrl, bridgeUrl }, [offscreen])
+    await send('init', { canvas: offscreen, barrier, font, fontUrl, wasmUrl, bridgeUrl }, [
+      offscreen,
+      barrier,
+    ])
   } catch (cause) {
     worker.terminate()
     throw cause
