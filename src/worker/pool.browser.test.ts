@@ -194,3 +194,67 @@ it.each(['webgl', 'webgpu'] as const)(
 it('rejects a pool without workers', () => {
   expect(() => new TerminalWorkerPool({ workers: 0 })).toThrow(RangeError)
 })
+
+async function fontPair() {
+  const before = new URL('../dom/tests/fixtures/font-resource/before.woff2', import.meta.url)
+  const after = new URL('../dom/tests/fixtures/font-resource/replacement.woff2', import.meta.url)
+  const load = async (url: URL) => new Uint8Array(await (await fetch(url)).arrayBuffer())
+  return { first: await load(before), second: await load(after) }
+}
+
+async function createWithBytes(pool: TerminalWorkerPool, ...sources: Uint8Array[]) {
+  const fonts = sources.map((bytes) => ({ family, source: { bytes } }))
+  const terminal = await Terminal.create({ pool, backend: 'webgl', fonts })
+  active.push(terminal)
+  return terminal
+}
+
+it('isolates a pooled font after its caller overwrites the same byte array', async () => {
+  const { first, second } = await fontPair()
+  const workers = countWorkers()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const original = first.slice()
+  await createWithBytes(pool, first)
+  first.set(second)
+  const changed = await createWithBytes(pool, first)
+  expect(workers.created).toHaveLength(2)
+  await createWithBytes(pool, original)
+  await changed.dispose()
+  expect(workers.created).toHaveLength(2)
+  expect(workers.terminated).toEqual(new Set([workers.created[1]]))
+})
+
+it('shares equal pooled font views in declaration order until the last release', async () => {
+  const { first, second } = await fontPair()
+  const workers = countWorkers()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const padded = new Uint8Array(first.length + 2)
+  padded.set(first, 1)
+  const a = await createWithBytes(pool, first, second)
+  const b = await createWithBytes(pool, padded.subarray(1, -1), second.slice())
+  expect(workers.created).toHaveLength(1)
+  await createWithBytes(pool, second, first)
+  expect(workers.created).toHaveLength(2)
+  await a.dispose()
+  expect(workers.terminated.size).toBe(0)
+  await b.dispose()
+  expect(workers.terminated).toEqual(new Set([workers.created[0]]))
+  await createWithBytes(pool, first, second)
+  expect(workers.created).toHaveLength(3)
+})
+
+it('matches pooled font descriptors by value and keeps different weights apart', async () => {
+  const workers = countWorkers()
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const create = async (descriptors: FontFaceDescriptors) => {
+    const fonts = [{ family, source: { url: testFontUrl }, descriptors }]
+    active.push(await Terminal.create({ pool, backend: 'webgl', fonts }))
+  }
+  const descriptors = { weight: '400', style: 'normal' }
+  await create(descriptors)
+  descriptors.weight = '700'
+  await create(descriptors)
+  expect(workers.created).toHaveLength(2)
+  await create({ style: 'normal', weight: '400' })
+  expect(workers.created).toHaveLength(2)
+})

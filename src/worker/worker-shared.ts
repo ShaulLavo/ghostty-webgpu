@@ -4,6 +4,7 @@ import { isSoftwareWebGpuAdapter } from '../render/webgpu/adapter.js'
 import { DeviceOwner } from '../render/webgpu/device-owner.js'
 import { readSfntFontMetrics } from '../term/font-metrics.js'
 import type { TerminalFontMetrics } from '../term/types.js'
+import { sameFace } from './owned.js'
 import type { WorkerFontFace } from './protocol.js'
 import { workerError } from '../transport/worker-errors.js'
 import { SettledPaint } from './settled-paint.js'
@@ -29,27 +30,22 @@ function workerClock(scope: WorkerClockScope): RenderSchedulerClock {
 }
 
 export interface SharedFontFace {
+  readonly family: string
   readonly face: FontFace
   readonly metrics?: TerminalFontMetrics
   readonly loaded: Promise<FontFace>
 }
 interface FaceEntry extends SharedFontFace {
-  readonly key: string
-  readonly bytes?: Uint8Array
+  readonly key: number
   users: number
 }
 
-function faceKey(source: WorkerFontFace): string {
-  const origin =
-    'url' in source.source ? `url:${source.source.url}` : `bytes:${source.source.bytes.byteLength}`
-  return JSON.stringify([source.family, origin, source.descriptors ?? null])
-}
-
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.byteLength !== right.byteLength) return false
-  for (let index = 0; index < left.byteLength; index++)
-    if (left[index] !== right[index]) return false
-  return true
+function faceData(source: WorkerFontFace['source']): string | ArrayBuffer {
+  if ('url' in source) return `url(${JSON.stringify(source.url)})`
+  const { bytes } = source
+  if (bytes.buffer instanceof ArrayBuffer && bytes.buffer.byteLength === bytes.byteLength)
+    return bytes.buffer
+  return new Uint8Array(bytes).buffer
 }
 
 interface FontScope {
@@ -69,7 +65,7 @@ export class WorkerShared {
   pendingAcquisitions = 0
   private readonly owners = new Map<AdapterPolicy, DeviceOwner>()
   // One face per source: every add or delete changes the font set and retires shared glyph atlases.
-  private readonly faces = new Map<string, FaceEntry[]>()
+  private readonly faces = new Map<number, FaceEntry>()
   /** Pooled terminals paint once the worker's queued output is parsed. */
   readonly settled: SettledPaint
 
@@ -78,15 +74,13 @@ export class WorkerShared {
     this.settled = new SettledPaint(clock, (paint) => this.frameCoordinator.batch(paint))
   }
 
-  acquireFace(source: WorkerFontFace): SharedFontFace {
-    const key = faceKey(source)
-    const bytes = 'bytes' in source.source ? source.source.bytes : undefined
-    const entries = this.faces.get(key) ?? []
-    let entry = entries.find((candidate) => !bytes || sameBytes(candidate.bytes!, bytes))
+  acquireFace(source: WorkerFontFace, faces: readonly WorkerFontFace[]): SharedFontFace {
+    // The pool fixes declaration order for this worker. Duplicate faces share their first slot.
+    const key = faces.findIndex((face) => sameFace(face, source))
+    let entry = this.faces.get(key)
     if (!entry) {
-      entry = this.createFace(source, key, bytes)
-      entries.push(entry)
-      this.faces.set(key, entries)
+      entry = this.createFace(source, key)
+      this.faces.set(key, entry)
     }
     entry.users += 1
     return entry
@@ -108,29 +102,19 @@ export class WorkerShared {
     fontScope().fonts.delete(entry.face)
   }
 
-  private createFace(
-    source: WorkerFontFace,
-    key: string,
-    bytes: Uint8Array | undefined,
-  ): FaceEntry {
-    const data = bytes
-      ? new Uint8Array(bytes).buffer
-      : `url(${JSON.stringify((source.source as { url: string }).url)})`
+  private createFace(source: WorkerFontFace, key: number): FaceEntry {
+    const data = faceData(source.source)
     const face = new FontFace(source.family, data, source.descriptors)
     const metrics = typeof data === 'string' ? undefined : readSfntFontMetrics(new Uint8Array(data))
     const loaded = face.load()
-    const entry: FaceEntry = { key, face, metrics, loaded, bytes, users: 0 }
+    const entry: FaceEntry = { key, family: source.family, face, metrics, loaded, users: 0 }
     // A failed load stays with the terminals that saw it; later terminals load again.
     loaded.catch(() => this.forget(entry))
     return entry
   }
 
   private forget(entry: FaceEntry): void {
-    const entries = this.faces.get(entry.key)
-    if (!entries) return
-    const index = entries.indexOf(entry)
-    if (index >= 0) entries.splice(index, 1)
-    if (entries.length === 0) this.faces.delete(entry.key)
+    if (this.faces.get(entry.key) === entry) this.faces.delete(entry.key)
   }
 
   deviceOwner(policy: AdapterPolicy): DeviceOwner {

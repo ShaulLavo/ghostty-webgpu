@@ -20,7 +20,7 @@ afterEach(async () => {
 
 async function open(
   backend: 'webgl' | 'webgpu' | 'auto',
-  url: string,
+  font: string | Uint8Array,
   pool?: TerminalWorkerPool,
   workerUrl?: URL,
 ) {
@@ -29,7 +29,7 @@ async function open(
     appearance: { font: { family, size: 24 }, grid: { columns: 15, rows: 3 } },
     autoFit: false,
     backend,
-    fonts: [{ family, source: { url } }],
+    fonts: [{ family, source: typeof font === 'string' ? { url: font } : { bytes: font } }],
     pool,
     workerUrl,
   })
@@ -103,9 +103,13 @@ function producerFor(terminal: Terminal) {
   return { producer, ready: terminal.attachOutputPort(producer.port2).then(() => ready) }
 }
 
-it.each(['webgl', 'webgpu'] as const)(
-  'isolates conflicting %s font faces with the same name',
-  async (backend) => {
+it.each([
+  { backend: 'webgl', bytes: false },
+  { backend: 'webgpu', bytes: false },
+  { backend: 'webgl', bytes: true },
+] as const)(
+  'isolates conflicting $backend pooled font faces with the same name (bytes $bytes)',
+  async ({ backend, bytes }) => {
     if (backend === 'webgl') await requireWorkerWebGl()
     else requireWebGpu()
     const aloneBefore = await open(backend, before)
@@ -117,8 +121,10 @@ it.each(['webgl', 'webgpu'] as const)(
     expect(afterPixels).toBeGreaterThan(beforePixels)
 
     const pool = new TerminalWorkerPool({ workers: 1 })
-    const pooledBefore = await open(backend, before, pool)
-    const pooledAfter = await open(backend, after, pool)
+    const source = bytes ? new Uint8Array(await (await fetch(before)).arrayBuffer()) : undefined
+    const pooledBefore = await open(backend, source ?? before, pool)
+    if (source) source.set(new Uint8Array(await (await fetch(after)).arrayBuffer()))
+    const pooledAfter = await open(backend, source ?? after, pool)
     expect([await writeGlyph(pooledBefore), await writeGlyph(pooledAfter)]).toEqual([
       beforePixels,
       afterPixels,

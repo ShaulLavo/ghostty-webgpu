@@ -1,6 +1,10 @@
 import { testFontUrl } from '../tests/fonts.js'
 import { afterEach, expect, it } from 'vitest'
-import { Terminal as WorkerTerminal, TerminalWorkerError } from '../../dist/worker/index.js'
+import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
+import { Terminal as WorkerTerminal, TerminalWorkerPool } from '../../dist/worker/index.js'
+import { WorkerTerminalExecution } from '../../dist/worker/execution.js'
+import { TerminalHost } from '../../dist/dom/terminal-host.js'
+import { terminalWasmAssets } from '../../dist/core/assets.js'
 import type { TerminalApi } from '../../dist/dom/terminal-api.js'
 import { displayedPixels } from '../render/webgl/tests/fixture.js'
 import { browserHangCaps } from '../tests/hang-caps.js'
@@ -14,20 +18,53 @@ afterEach(async () => {
   for (const container of containers.splice(0)) container.remove()
 })
 
+async function switchedTerminal(pool: TerminalWorkerPool, ligatures: boolean) {
+  const plain = new URL(
+    '../../bench/fixtures/correctness/NotoSansMono-Regular.ttf',
+    import.meta.url,
+  )
+  const joined = new URL(
+    '../render/shared/atlas/constraint-fixtures/JetBrainsMonoNerdFont-Regular.ttf',
+    import.meta.url,
+  )
+  const load = async (url: URL) => new Uint8Array(await (await fetch(url)).arrayBuffer())
+  const execution = await WorkerTerminalExecution.create({
+    assets: { wasm: terminalWasmAssets.native.href, bridge: terminalWasmAssets.bridge.href },
+    pool,
+    backend: 'webgl',
+    appearance: { font: { family: 'Noto', size: 16 }, cursor: { blink: false } },
+    faces: [
+      { family: 'Noto', source: { bytes: await load(plain) } },
+      { family, source: { bytes: await load(joined) } },
+    ],
+    ligatures,
+  })
+  try {
+    await execution.setAppearance({ font: { family } })
+    return TerminalHost.fromWorker(execution, { accessibility: false })
+  } catch (cause) {
+    await execution.dispose()
+    throw cause
+  }
+}
+
 async function rowPixels(
   ligatures: boolean,
+  pool?: TerminalWorkerPool,
 ): Promise<{ pixels: Uint8Array; width: number; cell: number }> {
   const container = document.createElement('div')
   container.style.cssText = 'width:480px;height:120px;position:relative'
   document.body.append(container)
   containers.push(container)
-  const terminal = await WorkerTerminal.create({
-    accessibility: false,
-    appearance: { font: { family, size: 16 }, cursor: { blink: false } },
-    backend: 'webgl',
-    fonts: [{ family, source: { url: testFontUrl } }],
-    ligatures,
-  })
+  const terminal = pool
+    ? await switchedTerminal(pool, ligatures)
+    : await WorkerTerminal.create({
+        accessibility: false,
+        appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+        backend: 'webgl',
+        fonts: [{ family, source: { url: testFontUrl } }],
+        ligatures,
+      })
   active.push(terminal)
   await terminal.open(container)
   await terminal.write('\x1b[?25la=>b')
@@ -68,13 +105,11 @@ function cellsDiffer(
   return false
 }
 
-it('joins runs in the worker from the font face it loads', async (context) => {
-  const off = await rowPixels(false).catch((cause: unknown) => {
-    // Engines without worker rendering report a capability failure before any pixels.
-    if (cause instanceof TerminalWorkerError && cause.code === 'capability') context.skip()
-    throw cause
-  })
-  const on = await rowPixels(true)
+it.each([false, true])('joins runs with the face selected at open (pool %s)', async (pooled) => {
+  const pool = pooled ? new TerminalWorkerPool({ workers: 1 }) : undefined
+  await requireWorkerWebGl()
+  const off = await rowPixels(false, pool)
+  const on = await rowPixels(true, pool)
   expect(on.width).toBe(off.width)
   expect(cellsDiffer(on.pixels, off.pixels, on.width, on.cell, 1, 3), 'the => run joins').toBe(true)
   expect(cellsDiffer(on.pixels, off.pixels, on.width, on.cell, 0, 1), 'a stays per-cell').toBe(

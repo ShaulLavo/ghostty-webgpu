@@ -24,7 +24,7 @@ function dynamicChunkFiles(entry: string): string[] {
   return Array.from(chunks)
 }
 
-it('splits WebGPU and WebGL renderers out of the static worker entry bundle', () => {
+it('keeps WebGPU, WebGL and the ligature reader out of worker startup', () => {
   const staticFiles = staticClosure('entry.js')
   const staticSource = staticFiles.map((file) => readFileSync(file, 'utf8')).join('\n')
   const domFitSource = readFileSync(resolve(distDir, 'dom/fit.js'), 'utf8')
@@ -38,6 +38,7 @@ it('splits WebGPU and WebGL renderers out of the static worker entry bundle', ()
   expect(staticSource).not.toContain('#version 300 es')
   expect(staticSource).not.toContain('getPreferredCanvasFormat')
   expect(staticSource).not.toContain('createRenderPipeline')
+  expect(staticSource).not.toContain('DecompressionStream')
 
   const staticSet = new Set(staticFiles)
   const lazyChunks = dynamicChunkFiles('entry.js').filter((file) => !staticSet.has(file))

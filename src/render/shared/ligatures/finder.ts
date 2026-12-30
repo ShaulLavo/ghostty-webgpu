@@ -1,5 +1,5 @@
 import type { TerminalFittedFont } from '../../../term/types.js'
-import { maxFontBytes, readFontTables } from './font-tables.js'
+import { type FontTableReader, maxFontBytes, readFontTables } from './font-tables.js'
 import { createGsubShaper, type LigatureRange } from './gsub.js'
 
 export type { LigatureRange } from './gsub.js'
@@ -87,8 +87,12 @@ async function sourceBytes(source: LigatureFontSource): Promise<Uint8Array> {
 }
 
 /** Reads the primary font's GSUB joining features; a font without them finds no ranges. */
-export async function loadGsubLigatureFinder(source: LigatureFontSource): Promise<LigatureFinder> {
-  const shaper = createGsubShaper(await readFontTables(await sourceBytes(source)))
+export async function loadGsubLigatureFinder(
+  source: LigatureFontSource | FontTableReader,
+): Promise<LigatureFinder> {
+  const tables =
+    typeof source === 'function' ? await source() : await readFontTables(await sourceBytes(source))
+  const shaper = createGsubShaper(tables)
   if (!shaper) return new CachedFinder(() => [])
   return new CachedFinder((codepoints) => shaper.ranges(codepoints))
 }
@@ -198,7 +202,7 @@ export type TerminalLigatures = boolean | { readonly font: LigatureFontSource }
 export async function resolveLigatureFinder(
   option: TerminalLigatures | undefined,
   font: TerminalFittedFont,
-  knownSource?: LigatureFontSource,
+  knownSource?: LigatureFontSource | FontTableReader,
 ): Promise<LigatureFinder | undefined> {
   if (!option) return undefined
   if (option !== true) return loadGsubLigatureFinder(option.font)

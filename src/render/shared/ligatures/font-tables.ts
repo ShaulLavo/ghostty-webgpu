@@ -153,16 +153,38 @@ async function woff2Tables(view: DataView): Promise<FontTables> {
   return tables
 }
 
-/** Reads cmap and GSUB from TrueType, OpenType, the first face of a collection, WOFF or WOFF2. */
-export async function readFontTables(bytes: Uint8Array): Promise<FontTables> {
+function ownedTable(view: DataView | undefined): DataView | undefined {
+  if (!view || view.byteLength === view.buffer.byteLength) return view
+  return new DataView(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength))
+}
+
+function ownedTables(tables: FontTables): FontTables {
+  return { cmap: ownedTable(tables.cmap), gsub: ownedTable(tables.gsub) }
+}
+
+export type FontTableReader = () => FontTables | Promise<FontTables>
+
+// Keep the reader outside the file parser's closure so it only retains the two tables.
+function fixedTables(source: FontTables): FontTableReader {
+  const tables = ownedTables(source)
+  return () => tables
+}
+
+/** Drop unneeded SFNT bytes now, but defer decompression until the face is selected. */
+export function prepareFontTables(bytes: Uint8Array): FontTableReader {
   if (bytes.byteLength > maxFontBytes) throw new RangeError('font file exceeds the size limit')
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (view.byteLength < 12) throw new RangeError('font file is too short')
   const signature = tag(view, 0)
-  if (signature === 'wOFF') return woffTables(view)
-  if (signature === 'wOF2') return woff2Tables(view)
-  if (signature === 'ttcf') return sfntTables(view, view.getUint32(12))
+  if (signature === 'wOFF') return async () => ownedTables(await woffTables(view))
+  if (signature === 'wOF2') return async () => ownedTables(await woff2Tables(view))
+  if (signature === 'ttcf') return fixedTables(sfntTables(view, view.getUint32(12)))
   if (signature === 'OTTO' || signature === 'true' || view.getUint32(0) === 0x00010000)
-    return sfntTables(view)
+    return fixedTables(sfntTables(view))
   throw new RangeError('unsupported font format')
+}
+
+/** Reads cmap and GSUB from TrueType, OpenType, the first face of a collection, WOFF or WOFF2. */
+export async function readFontTables(bytes: Uint8Array): Promise<FontTables> {
+  return prepareFontTables(bytes)()
 }

@@ -13,7 +13,8 @@ scope.onmessage = ({ data }) => {
     return
   }
   if (!data.pooled) scope.onmessage = null
-  const runtime = new TerminalWorkerRuntime(data, undefined, () => runtimes.delete(data.terminal))
-  runtimes.set(data.terminal, runtime)
+  const { terminal } = data
+  const runtime = new TerminalWorkerRuntime(data, undefined, () => runtimes.delete(terminal))
+  runtimes.set(terminal, runtime)
   void runtime.start()
 }
