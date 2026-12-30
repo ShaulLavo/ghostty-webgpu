@@ -467,8 +467,13 @@ export class TerminalWorkerRuntime {
     this.renderer?.refreshRows?.(0, rows - 1)
   }
 
-  private async open(canvas: OffscreenCanvas, layout: WorkerLayout): Promise<TerminalFittedFont> {
+  private async open(
+    canvas: OffscreenCanvas,
+    layout: WorkerLayout,
+    barrier: OffscreenCanvas,
+  ): Promise<TerminalFittedFont> {
     if (this.renderer) throw workerError('protocol', 'open', { opened: true })
+    this.presentationBarrier = barrier
     this.applyLayout(layout)
     const execution = this.native()
     const font = this.fit(layout)
@@ -1051,6 +1056,10 @@ export class TerminalWorkerRuntime {
     this.outputWaiter?.reject(workerError('disposed', 'fence', { output: this.output }))
     this.outputPort?.close()
     for (const subscription of this.subscriptions) subscription.dispose()
+    // Firefox before 162 stops compositing for 10 s when a frame reaches the compositor after its
+    // context ended. Creating a context on a placeholder canvas waits until earlier frames are sent.
+    this.presentationBarrier?.getContext('bitmaprenderer')
+    this.presentationBarrier = undefined
     this.execution?.dispose()
     this.shared.settled.forget(this.settleTarget)
     for (const shared of this.sharedFaces) this.shared.releaseFace(shared)
