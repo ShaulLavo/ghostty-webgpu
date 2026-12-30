@@ -134,7 +134,7 @@ export const nativeHelperHashes: Readonly<Record<string, string>> = {
     'decc2450358825fd2cafe6629b5bba9ac48f349a2d0c62b812ffe649cbcc64f7',
   'src/tests/browser-setup.ts': '206b413d8e6854e778b72056131a9e013ded3c10e2f4fb294508557391341ac6',
   'src/tests/fonts.ts': 'bcd5349102191d841907c49920bb810b3f00d7b8dc604717be2968291ecb1f1c',
-  'src/tests/hang-caps.ts': 'e21e53e4c01f8c22e22a218b2d341c75804ecff0df00ca40e0d0200eb0122833',
+  'src/tests/hang-caps.ts': '12d8f61c2530f56816f9300c00ab22e62c714f01174d02067320f22acc23d465',
   'src/tests/write-queue-cancellation.ts':
     'fc05549c4e182dc35d02c541352d2803c7d29d43c4184378cb45e866793d0fc6',
 }

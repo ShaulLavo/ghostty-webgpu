@@ -54,7 +54,7 @@ jobs:
               - '!AGENTS.md'
               - '!LICENSE'
               - '!packages/config-resolver/**'
-      - name: Install Bun archive extractor
+      - name: Install Bun archive extractor and Python
         shell: bash
         run: |
           set -euo pipefail
@@ -62,10 +62,11 @@ jobs:
           chown "$(id -u):$(id -g)" "$HOME"
           started_ms="$(date +%s%3N)"
           apt-get update
-          apt-get install -y --no-install-recommends unzip xz-utils
+          # The native counter tests skip without Python, which the Playwright image does not ship.
+          apt-get install -y --no-install-recommends unzip xz-utils python3
           rm -rf /var/lib/apt/lists/*
           finished_ms="$(date +%s%3N)"
-          echo "Bun archive extractor setup duration_ms=$((finished_ms - started_ms))"
+          echo "Bun archive extractor and Python setup duration_ms=$((finished_ms - started_ms))"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
