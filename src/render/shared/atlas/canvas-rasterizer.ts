@@ -12,6 +12,8 @@ import { GlyphWeight, RGBA_BYTES_PER_PIXEL } from './types.js'
 
 export interface CanvasGlyphRasterizerOptions {
   font: TerminalFittedFont
+  /** Glyphs are drawn with this document's fonts; the default is the current realm's own. */
+  document?: Document
   /** Checked before a newly drawn bitmap is cached; false keeps it out of the cache. */
   canCache?: () => boolean
 }
@@ -74,9 +76,11 @@ function bitmapBytes(key: string, bitmap: GlyphBitmap | undefined): number {
   return key.length * 2 + (bitmap?.pixels.byteLength ?? 0)
 }
 
-function createScratchCanvas(): ScratchCanvas {
-  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(1, 1)
-  const canvas = document.createElement('canvas')
+// An offscreen canvas uses the fonts of the window whose constructor made it.
+function createScratchCanvas(owner: Document | undefined): ScratchCanvas {
+  const realm = owner?.defaultView ?? globalThis
+  if (typeof realm.OffscreenCanvas !== 'undefined') return new realm.OffscreenCanvas(1, 1)
+  const canvas = (owner ?? document).createElement('canvas')
   canvas.width = 1
   canvas.height = 1
   return canvas
@@ -233,7 +237,7 @@ export class CanvasGlyphRasterizer implements GlyphRasterizer {
   constructor(options: CanvasGlyphRasterizerOptions) {
     this.font = options.font
     this.canCache = options.canCache
-    this.canvas = createScratchCanvas()
+    this.canvas = createScratchCanvas(options.document)
     this.fonts = [
       fontString(this.font, { italic: false, weight: GlyphWeight.normal }),
       fontString(this.font, { italic: false, weight: GlyphWeight.bold }),

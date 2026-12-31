@@ -1,6 +1,6 @@
 import type { TerminalFittedFont } from '../../term/types.js'
 import { copyFittedFont } from '../shared/config.js'
-import { fontResources, resourceIdentity } from '../shared/font-identity.js'
+import { canvasDocument, fontResources, resourceIdentity } from '../shared/font-identity.js'
 import { SharedGlyphAtlas, type SharedAtlasOwner } from './shared-atlas.js'
 
 interface AtlasScope {
@@ -57,7 +57,7 @@ export function acquireSharedAtlas(
   const scope = scopeFor(resources)
   let shared = scope.entries.get(key)
   if (!shared) {
-    shared = new SharedGlyphAtlas(key, font)
+    shared = new SharedGlyphAtlas(key, font, canvasDocument(canvas))
     scope.entries.set(key, shared)
     registrations.set(shared, scope)
   }

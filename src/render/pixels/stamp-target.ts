@@ -392,7 +392,13 @@ export class StampTarget implements PixelTarget, PaintTarget {
 
   private getRasterizer(font: TerminalFittedFont): CanvasGlyphRasterizer {
     // Disable the rasterizer's JS bitmap cache so stamps stay strictly viewport-bounded in Wasm.
-    this.rasterizer ??= new CanvasGlyphRasterizer({ font, canCache: () => false })
+    if (this.rasterizer) return this.rasterizer
+    const { canvas } = this.output
+    this.rasterizer = new CanvasGlyphRasterizer({
+      font,
+      document: 'ownerDocument' in canvas ? canvas.ownerDocument : undefined,
+      canCache: () => false,
+    })
     return this.rasterizer
   }
 

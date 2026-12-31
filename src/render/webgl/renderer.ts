@@ -168,7 +168,7 @@ export class WebGlTerminalRenderer {
     this.frames.resize(this.grid.rows)
     this.resizeCanvas()
     this.state = { kind: WebGlState.ready, pass: this.createTextPass(programs) }
-    this.rasterizer = acquireGlyphRasterizer(font)
+    this.rasterizer = acquireGlyphRasterizer(font, this.canvas)
     this.desynchronized = context.getContextAttributes()?.desynchronized === true
     this.scheduler = new RenderScheduler({
       textBlink: options.textBlink,
@@ -250,7 +250,7 @@ export class WebGlTerminalRenderer {
   }
 
   private replaceRasterizer(): void {
-    const next = acquireGlyphRasterizer(this.font)
+    const next = acquireGlyphRasterizer(this.font, this.canvas)
     releaseGlyphRasterizer(this.rasterizer)
     this.rasterizer = next
   }
