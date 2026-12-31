@@ -218,21 +218,27 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
     let previous: SelectionPoint | undefined
     const last = points.at(-1)
     const lastColumn = this.vt.size.columns - 1
-    for (const point of points) {
+    for (const pin of points) {
+      // Reflow can leave several pins on the same cell.
+      if (previous && order(pin, previous) <= 0) continue
+      const range = { start: pin, end: pin, rectangle: this.mask.rectangle }
+      let point = pin
+      let cell = super.readRangeText(range, {
+        trim: false,
+        unwrap: pin === last && options.unwrap !== false,
+      })
+      if (!cell && !range.rectangle && pin.x === lastColumn && pin !== last) {
+        // A wide glyph's pin can stay on its wrap spacer. A real gap unwraps to nothing.
+        cell = super.readRangeText(range, { trim: false, unwrap: true })
+        if (cell) point = { x: 0, y: pin.y + 1 }
+      }
       if (previous && this.lineBreak(previous, point, options)) {
         pendingSpaces = 0
         pendingBreaks += 1
       }
       previous = point
-      const range = { start: point, end: point, rectangle: this.mask.rectangle }
-      const cell = super.readRangeText(range, {
-        trim: false,
-        unwrap: point === last && options.unwrap !== false,
-      })
       if (!cell) {
-        // After reflow a gap can end a row. Only a wide spacer unwraps to a glyph.
-        if (point.x !== lastColumn || !super.readRangeText(range, { trim: false, unwrap: true }))
-          pendingSpaces += 1
+        pendingSpaces += 1
         continue
       }
       // Native copy omits trailing grid padding, but written spaces still mark a row.

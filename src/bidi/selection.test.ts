@@ -125,6 +125,53 @@ describe('BiDi native selection', () => {
     expect(session.getSelection()).toBe(expected)
     expect(session.getSelection({ trim: false })).toBe(expected)
   })
+  it.each([
+    ['abcdefg界z', 8, 9, 'abcdefg\n界z'],
+    ['hello 世界 done', 7, 14, 'hello\n世界 do\nne'],
+    // With unwrap disabled a final spacer ends the native range before the next row.
+    ['日本語テキスト', 7, 13, '日本語\nテキス'],
+    ['ab界cd界ef界g', 3, 12, 'ab\n界c\nd界\nef\n界g'],
+  ] as const)('keeps every selected glyph in %s through reflow', (text, columns, end, wrapped) => {
+    session.resize({ columns: 24, rows: 8 })
+    session.write('\r\x1b[2K' + text)
+    press(0)
+    drag(end)
+    session.selectionRelease({ x: end, y: 0 })
+    expect(session.getSelection()).toBe(text)
+    session.resize({ columns, rows: 8 })
+    expect(session.getSelection()).toBe(text)
+    expect(session.getSelection({ unwrap: false })).toBe(wrapped)
+    session.resize({ columns: 24, rows: 8 })
+    expect(session.getSelection()).toBe(text)
+  })
+
+  it.each([24, 3])('copies wide endpoints once from either half at %i columns', (columns) => {
+    let time = 0n
+    for (const [startHalf, endHalf] of [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ] as const) {
+      session.resize({ columns: 24, rows: 8 })
+      session.write('\x1b[H\x1b[2Jab日cd本ef語g')
+      session.resize({ columns, rows: 8 })
+      // At three columns these glyphs wrap to the start of rows 1 and 4.
+      const start = columns === 3 ? { x: startHalf, y: 1 } : { x: 2 + startHalf, y: 0 }
+      const end = columns === 3 ? { x: endHalf, y: 4 } : { x: 10 + endHalf, y: 0 }
+      time += 1_000_000_000n
+      press(start.x, time, start.y)
+      drag(end.x, end.y)
+      session.selectionRelease(end)
+      expect(session.getSelection()).toBe('日cd本ef語')
+      for (const width of [3, 24, 6, 24]) {
+        session.resize({ columns: width, rows: 8 })
+        expect(session.getSelection()).toBe('日cd本ef語')
+      }
+      session.clearSelection()
+    }
+  })
+
   it('omits trailing grid padding but keeps a row with written spaces', () => {
     session.write('\r\x1b[2Ka\r\n  \r\n')
     press(0)
