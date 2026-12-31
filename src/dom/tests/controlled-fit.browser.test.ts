@@ -338,6 +338,102 @@ it('reports callback failure, deduplicates denied fits and uses the last open la
   expect(view.geometry()).toMatchObject(grid)
 })
 
+it.each([false, true])(
+  'tracks live DPR on a fixed grid with renderWhenOffscreen %s',
+  async (renderWhenOffscreen) => {
+    const listeners = new Set<() => void>()
+    const environment = {
+      ratio: 1,
+      getPixelRatio() {
+        return this.ratio
+      },
+      subscribePixelRatio(notify: () => void) {
+        listeners.add(notify)
+        return () => listeners.delete(notify)
+      },
+    }
+    const view = await create({ autoFit: false, renderWhenOffscreen, fitEnvironment: environment })
+    await view.open(host())
+    await expect.poll(() => view.submittedFrame?.grid.pixelRatio).toBe(1)
+    for (const notify of listeners) notify()
+    expect(view.geometry()).toMatchObject(grid)
+
+    environment.ratio = 2
+    for (const notify of listeners) notify()
+    view.write('done')
+    await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('done')
+    const font = fitTerminalFont(document, view.appearance.font, environment.ratio)
+    const expected = {
+      columns: grid.columns,
+      rows: grid.rows,
+      cellWidth: font.cssCellWidth,
+      cellHeight: font.cssCellHeight,
+      pixelRatio: environment.ratio,
+    }
+    expect(view.appearance.grid).toMatchObject(expected)
+    expect(view.submittedFrame?.grid).toMatchObject(expected)
+    expect(view.canvas!.width).toBe(grid.columns * font.deviceCellWidth)
+    expect(view.canvas!.height).toBe(grid.rows * font.deviceCellHeight)
+    expect(listeners.size).toBe(1)
+    view.dispose()
+    expect(listeners.size).toBe(0)
+  },
+)
+
+it.each(['open', 'subscribe'])(
+  'rechecks fixed-grid DPR during %s without replacing explicit cells',
+  async (when) => {
+    let ratio = 1
+    const view = await create({
+      autoFit: false,
+      fitEnvironment: {
+        getPixelRatio: () => ratio,
+        subscribePixelRatio(notify) {
+          if (when === 'open') return () => {}
+          ratio = 2
+          notify()
+          return () => {}
+        },
+      },
+    })
+    const opened = view.open(host())
+    if (when === 'open') ratio = 2
+    await opened
+    expect(view.appearance.grid).toMatchObject({ ...grid, pixelRatio: 2 })
+    await expect.poll(() => view.submittedFrame?.grid.pixelRatio).toBe(2)
+  },
+)
+
+it('releases a fixed-grid DPR subscription if setup disposes the terminal', async () => {
+  const unsubscribe = vi.fn()
+  const view: Terminal = await create({
+    autoFit: false,
+    fitEnvironment: {
+      subscribePixelRatio() {
+        view.dispose()
+        return unsubscribe
+      },
+    },
+  })
+  await expect(view.open(host())).rejects.toMatchObject({ name: 'AbortError' })
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
+})
+
+it('tracks fixed-grid DPR changes in the window that owns the canvas', async () => {
+  const parent = destination()
+  const owner = parent.ownerDocument.defaultView!
+  let ratio = 1
+  Object.defineProperty(owner, 'devicePixelRatio', { get: () => ratio })
+  const view = await create({ autoFit: false })
+  await view.open(parent)
+  await expect.poll(() => view.submittedFrame?.grid.pixelRatio).toBe(1)
+  ratio = 2
+  owner.dispatchEvent(new Event('resize'))
+  view.write('done')
+  await expect.poll(() => view.visibleLines()[0]?.trimEnd()).toBe('done')
+  expect(view.submittedFrame?.grid.pixelRatio).toBe(2)
+})
+
 it('keeps fixed grids immovable and rejects proposals with a custom factory', async () => {
   const fixed = await create({ autoFit: false })
   await fixed.open(host())

@@ -15,11 +15,15 @@ import {
   gridEquals,
   measurePresentation,
   type TerminalFitResult,
-  terminalPixelRatio,
   type TerminalFitController,
   type TerminalFitEnvironment,
 } from '../fit.js'
-import { observeWorkerLayout, workerLayout } from '../worker-layout.js'
+import {
+  observeLayoutSize,
+  observePixelRatio,
+  observeWorkerLayout,
+  workerLayout,
+} from '../worker-layout.js'
 import { observeTerminalVisibility } from '../terminal-visibility.js'
 import type { SurfacePreparation } from '../../render/shared/surface.js'
 
@@ -32,9 +36,8 @@ interface SurfaceHost {
   elements(): TerminalElements | undefined
   readonly padding?: TerminalElementPaddingInput
   applyFit(result: TerminalFitResult): void
-  commitFixed(): void
   clearAtlas(): void
-  fixedRatio(): number | undefined
+  syncFixedRatio(): void
   measureFixedFont(): void
   flush(): void
   visibilityChanged(visible: boolean): void
@@ -129,7 +132,7 @@ export class TerminalHostSurface {
     const fixed = !this.host.autoFit && execution.kind === 'sync'
     const wake = fixed ? () => execution.surface.wake() : undefined
     if (this.host.renderWhenOffscreen) {
-      if (wake) return this.trackSize(observeWorkerLayout(elements, wake, this.host.environment))
+      if (wake) return this.trackSize(observeLayoutSize(elements, wake))
       return () => {}
     }
     const observation = observeTerminalVisibility(
@@ -214,8 +217,13 @@ export class TerminalHostSurface {
       signal: elements.signal,
     })
     if (!host.autoFit) {
-      host.commitFixed()
-      return () => {}
+      host.syncFixedRatio()
+      const change = () => {
+        if (elements.signal.aborted) return
+        host.syncFixedRatio()
+        execution.surface.wake()
+      }
+      return observePixelRatio(elements, change, host.environment)
     }
     const fit = createTerminalFitController({
       container: elements.root,
@@ -351,7 +359,7 @@ export class TerminalHostSurface {
     const elements = this.host.elements()
     if (!this.foreground || !elements) return false
     if (this.fit) return this.fitNow()
-    const { root, canvas } = elements
+    const { root } = elements
     if (
       !terminalContentSize(
         root.clientWidth,
@@ -362,8 +370,7 @@ export class TerminalHostSurface {
       )
     )
       return false
-    if (this.host.fixedRatio() !== terminalPixelRatio(canvas, this.host.environment))
-      this.host.measureFixedFont()
+    this.host.syncFixedRatio()
     return true
   }
 }
