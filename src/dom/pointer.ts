@@ -98,6 +98,9 @@ const WheelOwner = {
 } as const
 type WheelOwner = (typeof WheelOwner)[keyof typeof WheelOwner]
 
+/** `PointerEvent.button` on a move that changes no button. */
+const noChangedButton = -1
+
 const buttonByDomButton: readonly TerminalMouseButton[] = [
   'left',
   'middle',
@@ -646,6 +649,7 @@ class PointerRoutingController implements TerminalPointerController {
       return
     }
     if (this.releaseMissingMouseButtons(event, projection)) return
+    if (this.pressAddedMouseButton(event, projection)) return
     const modifiers = terminalModifiers(event)
     this.emitMouse('motion', heldButton(this.pressedButtons), projection, modifiers)
   }
@@ -699,6 +703,19 @@ class PointerRoutingController implements TerminalPointerController {
     this.setOwner(TerminalPointerOwner.none)
   }
 
+  /** Browsers report another button pressed during a hold as a move that names it. */
+  private pressAddedMouseButton(
+    event: PointerEvent,
+    projection: TerminalPointerProjection,
+  ): boolean {
+    if (event.button === noChangedButton) return false
+    const button = terminalButton(event.button)
+    if (this.pressedButtons.has(button) || !pressedInButtons(button, event.buttons)) return false
+    this.pressedButtons.add(button)
+    this.emitMouse('press', button, projection, terminalModifiers(event))
+    return true
+  }
+
   private releaseMissingMouseButtons(
     event: PointerEvent,
     projection: TerminalPointerProjection,
@@ -709,7 +726,8 @@ class PointerRoutingController implements TerminalPointerController {
     if (missing.length === 0) return false
     const modifiers = terminalModifiers(event)
     for (const button of missing) this.releaseTrackedButton(button, projection, modifiers)
-    if (this.pressedButtons.size > 0) return false
+    // A move that names a button reports only that change, not a drag.
+    if (this.pressedButtons.size > 0) return event.button !== noChangedButton
     this.finishPointer(event.pointerId)
     return true
   }

@@ -445,6 +445,47 @@ describe('native mouse routing', () => {
     expect(harness.data).toEqual([`${escape}[<0;6;10M`])
   })
 
+  // Chromium's events for left down, right down, a drag, then right up and left up.
+  it.each([
+    {
+      name: 'cells',
+      mode: 1006,
+      expected: ['<0;2;2M', '<2;2;2M', '<32;3;2M', '<2;3;2m', '<0;3;2m'],
+    },
+    {
+      name: 'pixels',
+      mode: 1016,
+      expected: ['<0;11;21M', '<2;11;21M', '<32;21;21M', '<2;21;21m', '<0;21;21m'],
+    },
+  ])('reports a second button pressed during a hold in $name', async ({ mode, expected }) => {
+    const harness = await createHarness()
+    harness.session.write(`${escape}[?1002h${escape}[?${mode}h`)
+    const start = cellPosition(harness.layout, 1, 1)
+    const end = cellPosition(harness.layout, 2, 1)
+    const send = (type: string, point: typeof start, button: number, buttons: number) =>
+      dispatchPointer(harness.layout, type, point.x, point.y, { button, buttons })
+
+    send('pointerdown', start, 0, 1)
+    send('pointermove', start, 2, 3)
+    expect(harness.pointer.pressedButtonCount).toBe(2)
+    send('pointermove', end, -1, 3)
+    send('pointermove', end, 2, 1)
+    send('pointerup', end, 0, 0)
+
+    expect(harness.data).toEqual(expected.map((report) => `${escape}[${report}`))
+    expect(harness.pointer.owner).toBe('none')
+  })
+
+  it('releases both buttons when a chord loses its capture', async () => {
+    const harness = await createHarness()
+    harness.session.write(`${escape}[?1000h${escape}[?1006h`)
+    const { x, y } = cellPosition(harness.layout, 1, 1)
+    dispatchPointer(harness.layout, 'pointerdown', x, y, { button: 0, buttons: 1 })
+    dispatchPointer(harness.layout, 'pointermove', x, y, { button: 2, buttons: 3 })
+    harness.capture.lose(1)
+    expect(harness.data.slice(2)).toEqual([`${escape}[<0;2;2m`, `${escape}[<2;2;2m`])
+  })
+
   it('preserves native same-cell dedupe and accepts the same position after a VT write', async () => {
     const harness = await createHarness()
     const point = cellPosition(harness.layout, 1, 1)
