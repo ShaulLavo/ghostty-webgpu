@@ -9,7 +9,7 @@ const family = 'FitTestMono'
 async function mount(
   mode: 'page' | 'worker',
   width: number,
-  options: Pick<WorkerTerminalOptions, 'autoFit' | 'scrollbar' | 'fitEnvironment'> = {},
+  options: Pick<WorkerTerminalOptions, 'autoFit' | 'padding' | 'scrollbar' | 'fitEnvironment'> = {},
 ) {
   if (mode === 'worker') await requireWorkerWebGl()
   const host = document.createElement('div')
@@ -77,6 +77,20 @@ for (const mode of ['page', 'worker'] as const) {
     })
     expect(terminal.canvas!.style.paddingLeft).toBe('0.5px')
     expect(terminal.submittedFrame!.grid.columns).toBe(9)
+  })
+
+  it(`${mode} fits the last column when thirty cells exactly fill 750 device pixels`, async () => {
+    const { terminal } = await mount(mode, 250, {
+      padding: 0,
+      fitEnvironment: { getPixelRatio: () => 3 },
+    })
+    const { deviceCharWidth, pixelRatio } = terminal.submittedFrame!.font
+    await terminal.setFont({ letterSpacing: (25 - deviceCharWidth) / pixelRatio })
+    await terminal.write('A'.repeat(30))
+    await terminal.prepareSurface()
+    expect(terminal.submittedFrame?.font.deviceCellWidth).toBe(25)
+    expect(terminal.submittedFrame?.grid.columns).toBe(30)
+    expect((await terminal.geometry()).cursor.y).toBe(0)
   })
 
   it(`${mode} keeps at least two columns for a narrow auto-fit host`, async () => {

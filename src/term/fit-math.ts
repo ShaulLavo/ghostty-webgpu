@@ -55,6 +55,8 @@ export function canonicalScrollbarWidth(value: number, pixelRatio: number): numb
 interface TerminalContentSize {
   readonly width: number
   readonly height: number
+  readonly horizontalInsets: number
+  readonly verticalInsets: number
 }
 
 export function terminalContentSize(
@@ -63,10 +65,19 @@ export function terminalContentSize(
   padding: TerminalFitPadding,
   scrollbarWidth: number,
 ): TerminalContentSize | undefined {
-  const availableWidth = width - padding.left - padding.right - scrollbarWidth
-  const availableHeight = height - padding.bottom - padding.top
-  if (availableWidth <= 0 || availableHeight <= 0) return undefined
-  return { width: availableWidth, height: availableHeight }
+  const horizontalInsets = padding.left + padding.right + scrollbarWidth
+  const verticalInsets = padding.bottom + padding.top
+  // Fractional CSS insets can leave a rounding residue even when they fill the host.
+  if (width - horizontalInsets <= width * Number.EPSILON) return undefined
+  if (height - verticalInsets <= height * Number.EPSILON) return undefined
+  return { width, height, horizontalInsets, verticalInsets }
+}
+
+function capacity(length: number, insets: number, pixelRatio: number, deviceCell: number): number {
+  // Only the insets and cells are snapped to device pixels. Keep subpixel host sizes.
+  const pixels = length * pixelRatio
+  const available = pixels - Math.round(insets * pixelRatio)
+  return Math.floor((available + pixels * Number.EPSILON) / deviceCell)
 }
 
 export function calculateTerminalFitGrid(
@@ -79,9 +90,19 @@ export function calculateTerminalFitGrid(
   return Object.freeze({
     cellHeight,
     cellWidth,
-    columns: fixed ? size.columns : Math.max(2, Math.floor(size.width / cellWidth)),
+    columns: fixed
+      ? size.columns
+      : Math.max(
+          2,
+          capacity(size.width, size.horizontalInsets, font.pixelRatio, font.deviceCellWidth),
+        ),
     pixelRatio: font.pixelRatio,
-    rows: fixed ? size.rows : Math.max(1, Math.floor(size.height / cellHeight)),
+    rows: fixed
+      ? size.rows
+      : Math.max(
+          1,
+          capacity(size.height, size.verticalInsets, font.pixelRatio, font.deviceCellHeight),
+        ),
   })
 }
 

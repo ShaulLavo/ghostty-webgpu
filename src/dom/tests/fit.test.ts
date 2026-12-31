@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import {
+  calculateTerminalFitGrid,
+  canonicalPadding,
+  canonicalScrollbarWidth,
+  terminalContentSize,
+} from '../../term/fit-math.js'
 import type { TerminalFontSettings } from '../../term/types.js'
 import {
   calculateTerminalFittedFont,
@@ -155,4 +161,27 @@ it('treats a font post metric change as a new fitted font', () => {
   )
   expect(first.settings.metrics).toEqual({ unitsPerEm: 1000, underlineThickness: 50 })
   expect(fittedFontsEqual(first, next)).toBe(false)
+})
+
+it('fits exact device-pixel multiples on both axes without rounding up a short host', () => {
+  const fitted = calculateTerminalFittedFont(font(), measurement, 3)
+  expect(fitted).toMatchObject({ deviceCellWidth: 25, deviceCellHeight: 50 })
+  const padding = { left: 0, right: 0, top: 0, bottom: 0 }
+  const fit = (edge: number) => {
+    const size = terminalContentSize(edge, edge, padding, 0)!
+    const { columns, rows } = calculateTerminalFitGrid(fitted, size)
+    return [columns, rows]
+  }
+  expect(fit(249)).toEqual([29, 14])
+  expect(fit(249.99)).toEqual([29, 14])
+  expect(fit(250)).toEqual([30, 15])
+  expect(fit(251)).toEqual([30, 15])
+})
+
+it('reports no content when rounded padding and scrollbar occupy the entire host', () => {
+  const ratio = 1.5
+  const padding = canonicalPadding({ left: 5, right: 5, top: 0, bottom: 0 }, ratio)
+  const scrollbar = canonicalScrollbarWidth(5, ratio)
+  expect(terminalContentSize(16, 100, padding, scrollbar)).toBeUndefined()
+  expect(terminalContentSize(16.01, 100, padding, scrollbar)).toBeDefined()
 })
