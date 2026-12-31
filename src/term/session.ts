@@ -184,6 +184,10 @@ function nativeColorScheme(value: TerminalColorScheme): ColorScheme {
   return value === TerminalColorScheme.dark ? ColorScheme.Dark : ColorScheme.Light
 }
 
+function colorSchemeReport(value: TerminalColorScheme): Uint8Array {
+  return encoder.encode(`\u001b[?997;${value === TerminalColorScheme.dark ? 1 : 2}n`)
+}
+
 function publicClipboardLocation(value: ClipboardLocation): TerminalClipboardLocation {
   if (value === ClipboardLocation.Standard) return 'standard'
   if (value === ClipboardLocation.Selection) return 'selection'
@@ -1444,8 +1448,11 @@ export class TerminalSession<TEvent = unknown> {
       this.promptCursor = undefined
       this.terminal.resize(nativeGrid(next.grid))
     }
-    if (colorSchemeChanged)
+    if (colorSchemeChanged) {
       this.effectState.effects.colorScheme = nativeColorScheme(next.colorScheme)
+      if (this.terminal.isModeEnabled(TerminalMode.ColorSchemeReport))
+        this.effectState.effects.writePty?.(colorSchemeReport(next.colorScheme))
+    }
 
     this.appearanceValue = next
     if (gridChanged || scrollbackChanged) this.invalidateLinks()
@@ -1456,10 +1463,9 @@ export class TerminalSession<TEvent = unknown> {
     // Resize listeners can paint synchronously; commit viewport and revision before notifying.
     if (scrollChanged) this.scrollValue = nextScroll
     this.revisionValue += 1
-    if (gridChanged) {
-      if (this.effectState.pending.length) this.flushEffects()
+    if (this.effectState.pending.length) this.flushEffects()
+    if (gridChanged)
       this.emitState(this.emitters.resize, () => ({ grid: this.appearanceValue.grid }))
-    }
     if (selectionChanged) this.emitSelection()
     if (scrollChanged) this.emitState(this.emitters.scroll, () => this.scrollValue)
     this.emitState(this.emitters.appearance, () => ({ appearance: this.appearanceValue }))

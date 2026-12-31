@@ -999,6 +999,44 @@ describe('TerminalSession', () => {
     expect(output).toEqual(['\u001b[?997;2n'])
   })
 
+  it('reports each color scheme change while the program subscribes to mode 2031', async () => {
+    const session = await createSession({ appearance: { grid: grid() } })
+    const events: unknown[] = []
+    session.on('data', ({ bytes, origin }) => {
+      const { colorScheme } = session.appearance
+      events.push({ origin, text: decoder.decode(bytes), colorScheme })
+    })
+    const dark = { origin: 'reply', text: '\u001b[?997;1n', colorScheme: 'dark' }
+    const light = { origin: 'reply', text: '\u001b[?997;2n', colorScheme: 'light' }
+
+    session.setColorScheme('light')
+    session.write('\u001b[?2031h')
+    expect(events).toEqual([])
+
+    session.setColorScheme('dark')
+    expect(events.splice(0)).toEqual([dark])
+    session.setColorScheme('dark')
+    session.setAppearance({ colorScheme: 'dark', cursor: { blink: false } })
+    session.setTheme({ ...session.appearance.theme, foreground: { b: 3, g: 2, r: 1 } })
+    session.write('x')
+    expect(events).toEqual([])
+
+    session.write('\u001b[?2048h')
+    events.length = 0
+    session.setAppearance({ colorScheme: 'light', grid: { columns: 14 } })
+    expect(events.splice(0)).toEqual([
+      { origin: 'reply', text: '\u001b[48;3;14;60;140t', colorScheme: 'light' },
+      light,
+    ])
+
+    session.write('\u001b[?2031l')
+    session.setColorScheme('dark')
+    session.write('\u001b[?2031h')
+    expect(events).toEqual([])
+    session.setColorScheme('light')
+    expect(events).toEqual([light])
+  })
+
   it('publishes in-band size reports from the committed grid before resize listeners can send input', async () => {
     const session = await createSession({ appearance: { grid: grid() } })
     session.write('\u001b[?2048h')
