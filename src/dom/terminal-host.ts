@@ -282,12 +282,21 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       elements: () => this.elementsValue,
       padding: this.padding,
       applyFit: (result) => this.applyFit(result),
-      commitFixed: () => {
-        if (!this.fittedFont) throw new Error('Fixed terminal layout requires a measured font')
-        this.commitFixedFont(this.fittedFont, initialGrid)
+      syncFixedRatio: () => {
+        const current = this.fittedFont
+        if (!current) throw new Error('Fixed terminal layout requires a measured font')
+        const canvas = this.elementsValue!.canvas
+        const ratio = terminalPixelRatio(canvas, this.fitEnvironment)
+        const changed = current.pixelRatio !== ratio
+        if (!changed && this.layoutCommitted) return
+        // The display can change while the renderer is opening, before the subscription exists.
+        const font = changed
+          ? fitTerminalFont(canvas.ownerDocument, execution.appearance.font, ratio)
+          : current
+        const initial = this.stateValue === TerminalLifecycle.opening ? initialGrid : undefined
+        this.commitFixedFont(font, initial)
       },
       clearAtlas: () => this.renderer?.clearTextureAtlas?.(),
-      fixedRatio: () => this.fittedFont?.pixelRatio,
       measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
       flush: () => this.writeQueue.flush(),
       visibilityChanged: (visible) => this.outputTimingTracker?.visibilityChanged(visible),
