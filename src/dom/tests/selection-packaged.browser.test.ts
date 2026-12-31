@@ -324,6 +324,29 @@ function copyKey(terminal: TerminalApi, modifiers: KeyboardEventInit): KeyboardE
 }
 
 describe.each(['main', 'worker'] as const)('%s copy callback', (mode) => {
+  it('copies a selection made while the terminal is released', async () => {
+    stubPlatform('Linux x86_64')
+    const modifiers = { key: 'C', ctrlKey: true, shiftKey: true }
+    const copied: string[] = []
+    const terminal = await create(mode, (text) => {
+      copied.push(text)
+    })
+    const output: string[] = []
+    terminal.onData(({ bytes: data }) => output.push(new TextDecoder().decode(data)))
+    await terminal.write('abcdef')
+    expect(await terminal.releaseSurface()).toBe('released')
+    await terminal.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 })
+    expect(terminal.submittedFrame?.selection).toBeUndefined()
+    expect(copyKey(terminal, modifiers).defaultPrevented).toBe(true)
+    await expect.poll(() => copied).toEqual(['abcd'])
+    expect(output).toEqual([])
+
+    await terminal.clearSelection()
+    copyKey(terminal, modifiers)
+    await expect.poll(() => output).toEqual(['\x1b[99;6u'])
+    expect(copied).toEqual(['abcd'])
+  })
+
   it.each(copyPlatforms)(
     'copies on $name and preserves plain Ctrl+C',
     async ({ platform, modifiers }) => {
