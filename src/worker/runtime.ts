@@ -2,6 +2,7 @@ import type {
   TerminalFontMetrics,
   TerminalFontSettings,
   TerminalFittedFont,
+  TerminalGrid,
   TerminalSessionEventType,
   TerminalSessionSubscription,
 } from '../term/types.js'
@@ -428,7 +429,11 @@ export class TerminalWorkerRuntime {
     )
   }
 
-  private applyLayout(layout: WorkerLayout, gridChanged = false): void {
+  private applyLayout(
+    layout: WorkerLayout,
+    gridChanged = false,
+    explicit?: Partial<TerminalGrid>,
+  ): void {
     if (this.layout && layout.identity < this.layout.identity) return
     const execution = this.native()
     const previous = this.layout
@@ -447,12 +452,12 @@ export class TerminalWorkerRuntime {
     const font = this.fit(layout)
     const grid = calculateTerminalFitGrid(font, size)
     const { columns, rows } = grid
+    const fontChanged = !this.layoutFont || !fittedFontsEqual(this.layoutFont, font)
     if (
       !gridChanged &&
       previous &&
-      this.layoutFont &&
+      !fontChanged &&
       layoutEquals(previous, layout) &&
-      fittedFontsEqual(this.layoutFont, font) &&
       (!layout.autoFit || gridEquals(execution.grid, grid))
     )
       return
@@ -462,7 +467,10 @@ export class TerminalWorkerRuntime {
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
     if (layout.autoFit) execution.commands.resize(grid)
-    else execution.syncFixedCellSize((cause) => this.fail(cause))
+    else if (fontChanged) {
+      const cells = initial ? this.initialize.appearance?.grid : explicit
+      execution.syncFixedCellSize((cause) => this.fail(cause), cells)
+    }
     if (deferred) return
     this.renderer?.resize({ columns, rows })
     this.renderer?.refreshRows?.(0, rows - 1)
@@ -750,8 +758,13 @@ export class TerminalWorkerRuntime {
           throw workerError('capability', 'font.family', { faceCount: this.faces.length })
         // A fixed grid can already have its new size while the renderer still has the old one.
         const previousGrid = native.grid
-        const result = native.commands.setAppearance(...request.args)
-        if (this.layout) this.applyLayout(this.layout, !gridEquals(previousGrid, native.grid))
+        const result = native.setAppearance(...request.args)
+        if (this.layout)
+          this.applyLayout(
+            this.layout,
+            !gridEquals(previousGrid, native.grid),
+            request.args[0].grid,
+          )
         this.renderer?.setTheme(native.appearance.rendererTheme)
         this.renderer?.setCursorBlinkEnabled(native.appearance.cursor.blink)
         return result
