@@ -1456,8 +1456,10 @@ export class TerminalSession<TEvent = unknown> {
     // Resize listeners can paint synchronously; commit viewport and revision before notifying.
     if (scrollChanged) this.scrollValue = nextScroll
     this.revisionValue += 1
-    if (gridChanged)
+    if (gridChanged) {
+      if (this.effectState.pending.length) this.flushEffects()
       this.emitState(this.emitters.resize, () => ({ grid: this.appearanceValue.grid }))
+    }
     if (selectionChanged) this.emitSelection()
     if (scrollChanged) this.emitState(this.emitters.scroll, () => this.scrollValue)
     this.emitState(this.emitters.appearance, () => ({ appearance: this.appearanceValue }))
