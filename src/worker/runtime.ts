@@ -453,15 +453,16 @@ export class TerminalWorkerRuntime {
       this.layoutFont &&
       layoutEquals(previous, layout) &&
       fittedFontsEqual(this.layoutFont, font) &&
-      gridEquals(execution.grid, grid)
+      (!layout.autoFit || gridEquals(execution.grid, grid))
     )
       return
-    // No await splits the font, native grid and renderer commit.
+    // Fixed native cells can lag behind the displayed font until synchronized output ends.
     this.layoutFont = font
     execution.commitLayout(font, padding)
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
-    execution.commands.resize(grid)
+    if (layout.autoFit) execution.commands.resize(grid)
+    else execution.syncFixedCellSize((cause) => this.fail(cause))
     if (deferred) return
     this.renderer?.resize({ columns, rows })
     this.renderer?.refreshRows?.(0, rows - 1)
