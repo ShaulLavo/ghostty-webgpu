@@ -201,3 +201,72 @@ it.each(fixedModes)('%s releases synchronized output on an explicit grid resize'
   expect(terminal.submittedFrame?.grid).toMatchObject({ columns: 24, rows: 4 })
   expect(terminal.visibleLines()[0]?.trimEnd()).toBe('resize')
 })
+
+const fixedAtDoubleScale = { autoFit: false, fitEnvironment: { getPixelRatio: () => 2 } }
+
+it.each(fixedModes)('%s preserves explicit fixed cells on open and preparation', async (mode) => {
+  const grid = { ...fixedGrid, cellWidth: 18, cellHeight: 31, pixelRatio: 1 }
+  const { terminal, host } = await mount(mode, 420, fixedAtDoubleScale, grid)
+  expect(terminal.appearance.grid).toEqual(grid)
+  host.style.width = '440px'
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(terminal.appearance.grid).toEqual(grid)
+  // The renderer still uses the local display's measurements.
+  expect(terminal.submittedFrame?.grid.pixelRatio).toBe(2)
+
+  await terminal.setFont({ size: 22 })
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const { font } = terminal.submittedFrame!
+  expect(terminal.appearance.grid).toEqual({
+    ...fixedGrid,
+    cellWidth: font.cssCellWidth,
+    cellHeight: font.cssCellHeight,
+    pixelRatio: 2,
+  })
+})
+
+it.each(fixedModes)('%s reports a fixed width in device pixels after zoom', async (mode) => {
+  const { terminal } = await mount(mode, 420, fixedAtDoubleScale, fixedGrid)
+  const replies: string[] = []
+  terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+  await terminal.setFont({ size: 22 })
+  const { cellHeight } = terminal.appearance.grid
+  await terminal.setAppearance({ grid: { cellWidth: 21 } })
+  expect(await terminal.prepareSurface()).toBe('ready')
+  await terminal.write('\x1b[16t')
+  expect({ grid: terminal.appearance.grid, replies }).toEqual({
+    grid: { ...fixedGrid, cellWidth: 21, cellHeight, pixelRatio: 2 },
+    replies: [`\x1b[6;${cellHeight * 2};42t`],
+  })
+})
+
+it.each(fixedModes)('%s merges fixed cell overrides with a new font', async (mode) => {
+  const { terminal } = await mount(mode, 420, fixedAtDoubleScale, fixedGrid)
+  await terminal.setAppearance({ font: { size: 16 }, grid: { cellWidth: 19, pixelRatio: 1 } })
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const { font } = terminal.submittedFrame!
+  expect(terminal.appearance.grid).toEqual({
+    ...fixedGrid,
+    cellWidth: 19,
+    cellHeight: Math.round(font.cssCellHeight),
+    pixelRatio: 1,
+  })
+})
+
+it.each(fixedModes)('%s keeps repeated fixed cell values until zoom can commit', async (mode) => {
+  const { terminal } = await mount(mode, 420, fixedAtDoubleScale, fixedGrid)
+  const { cellWidth, cellHeight } = terminal.appearance.grid
+  await terminal.write('\x1b[?2026h')
+  await terminal.setFont({ size: 22 })
+  await terminal.setAppearance({ grid: { cellWidth } })
+  await terminal.write('done\x1b[?2026l')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const { font } = terminal.submittedFrame!
+  expect(font.cssCellHeight).toBeGreaterThan(cellHeight)
+  expect(terminal.appearance.grid).toEqual({
+    ...fixedGrid,
+    cellWidth,
+    cellHeight: font.cssCellHeight,
+    pixelRatio: 2,
+  })
+})
