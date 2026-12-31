@@ -1,36 +1,43 @@
 import { expect, it, onTestFinished } from 'vitest'
-import { Terminal } from '../../dist/index.js'
-import { Terminal as WorkerTerminal, type WorkerTerminalOptions } from '../../dist/worker/index.js'
+import { Terminal, type TerminalGrid } from '../../dist/index.js'
+import {
+  Terminal as WorkerTerminal,
+  TerminalWorkerPool,
+  type WorkerTerminalOptions,
+} from '../../dist/worker/index.js'
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../tests/fonts.js'
 
 const family = 'FitTestMono'
 
 async function mount(
-  mode: 'page' | 'worker',
+  mode: 'page' | 'worker' | 'pooled',
   width: number,
   options: Pick<WorkerTerminalOptions, 'autoFit' | 'padding' | 'scrollbar' | 'fitEnvironment'> = {},
+  grid: Partial<TerminalGrid> = { columns: 7, rows: 3 },
 ) {
-  if (mode === 'worker') await requireWorkerWebGl()
+  if (mode !== 'page') await requireWorkerWebGl()
   const host = document.createElement('div')
   host.style.cssText = `width:${width}px;height:100px`
   document.body.append(host)
   onTestFinished(() => host.remove())
   const common = {
-    appearance: { font: { family, size: 14 }, grid: { columns: 7, rows: 3 } },
+    appearance: { font: { family, size: 14 }, grid },
     padding: 0.4,
     scrollbar: false as const,
     fitEnvironment: { getPixelRatio: () => 1 },
     ...options,
   }
+  const pool = mode === 'pooled' ? new TerminalWorkerPool({ workers: 1 }) : undefined
   const terminal =
-    mode === 'worker'
-      ? await WorkerTerminal.create({
+    mode === 'page'
+      ? await createPage(common)
+      : await WorkerTerminal.create({
           ...common,
           backend: 'webgl',
           fonts: [{ family, source: { url: testFontUrl } }],
+          pool,
         })
-      : await createPage(common)
   onTestFinished(() => terminal.dispose())
   await terminal.open(host)
   await expect.poll(() => terminal.submittedFrame).toBeDefined()
@@ -137,3 +144,60 @@ for (const mode of ['page', 'worker'] as const) {
     expect(terminal.submittedFrame!.padding.left).toBe(0.4)
   })
 }
+
+const fixedModes = ['page', 'worker', 'pooled'] as const
+const fixedGrid = { columns: 20, rows: 4 }
+const decoder = new TextDecoder()
+
+it.each(fixedModes)('%s keeps synchronized output held through fixed-grid zoom', async (mode) => {
+  const { terminal } = await mount(mode, 420, { autoFit: false }, fixedGrid)
+  const replies: string[] = []
+  const shown: string[] = []
+  terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+  terminal.onText(({ rows }) => shown.push(rows[0]!.text.trimEnd()))
+  await terminal.write('safe')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const before = terminal.appearance.grid
+
+  await terminal.write('\x1b[?2026h\rhalf\x1b[?2026$p')
+  await terminal.setFont({ size: 22 })
+  await terminal.write('\x1b[?2026$p')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect({
+    replies,
+    grid: terminal.appearance.grid,
+    visible: terminal.visibleLines()[0]?.trimEnd(),
+  }).toEqual({ replies: ['\x1b[?2026;1$y', '\x1b[?2026;1$y'], grid: before, visible: 'safe' })
+  expect((await terminal.readLines(0, 1))[0]?.text).toBe('half')
+
+  await terminal.write('\rfull\x1b[?2026l')
+  await expect.poll(() => terminal.appearance.grid.cellWidth).toBeGreaterThan(before.cellWidth)
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('full')
+  expect(shown).toContain('full')
+  expect(shown).not.toContain('half')
+  const { font, grid } = terminal.submittedFrame!
+  expect(font.settings.size).toBe(22)
+  expect(terminal.appearance.grid).toEqual(grid)
+  expect(grid).toEqual({
+    ...fixedGrid,
+    cellWidth: font.cssCellWidth,
+    cellHeight: font.cssCellHeight,
+    pixelRatio: 1,
+  })
+})
+
+it.each(fixedModes)('%s releases synchronized output on an explicit grid resize', async (mode) => {
+  const { terminal } = await mount(mode, 420, { autoFit: false }, fixedGrid)
+  const replies: string[] = []
+  terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+  await terminal.write('\x1b[?2026hresize\x1b[?2026$p')
+  await terminal.setCursor({ blink: !terminal.appearance.cursor.blink })
+  await terminal.write('\x1b[?2026$p')
+  await terminal.setAppearance({ grid: { columns: 24 } })
+  await terminal.write('\x1b[?2026$p')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(replies).toEqual(['\x1b[?2026;1$y', '\x1b[?2026;1$y', '\x1b[?2026;2$y'])
+  expect(terminal.submittedFrame?.grid).toMatchObject({ columns: 24, rows: 4 })
+  expect(terminal.visibleLines()[0]?.trimEnd()).toBe('resize')
+})
