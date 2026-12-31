@@ -224,14 +224,15 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
         pendingBreaks += 1
       }
       previous = point
-      // Only the final endpoint can pull a wrapped wide glyph from the next row.
-      const cell = super.readRangeText(
-        { start: point, end: point, rectangle: this.mask.rectangle },
-        { trim: false, unwrap: point === last && options.unwrap !== false },
-      )
+      const range = { start: point, end: point, rectangle: this.mask.rectangle }
+      const cell = super.readRangeText(range, {
+        trim: false,
+        unwrap: point === last && options.unwrap !== false,
+      })
       if (!cell) {
-        // An empty final column before a soft wrap is a wide-glyph spacer.
-        pendingSpaces += Number(point.x !== lastColumn)
+        // After reflow a gap can end a row. Only a wide spacer unwraps to a glyph.
+        if (point.x !== lastColumn || !super.readRangeText(range, { trim: false, unwrap: true }))
+          pendingSpaces += 1
         continue
       }
       // Native copy omits trailing grid padding, but written spaces still mark a row.

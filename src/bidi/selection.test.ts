@@ -17,7 +17,7 @@ const drag = (x: number, y = 0) =>
   session.selectionDrag({
     viewport: { x, y },
     position: { x: x * 10 + 5, y: y * 20 + 5 },
-    geometry: { columns: 40, cellWidth: 10, paddingLeft: 0, screenHeight: 160 },
+    geometry: { columns: session.grid.columns, cellWidth: 10, paddingLeft: 0, screenHeight: 160 },
   })
 
 beforeEach(async () => {
@@ -109,6 +109,21 @@ describe('BiDi native selection', () => {
     session.selectionRelease({ x: 2, y: 2 })
     expect(session.getSelection()).toBe('abc     xyz\n\nend')
     expect(session.getSelection({ trim: false })).toBe('abc     xyz  \n\nend')
+  })
+  it.each([
+    ['abcdefg\x1b[Cxyz', 'abcdefg xyz'],
+    ['abcde\txyz', 'abcde   xyz'],
+    ['אבגד\x1b[5Cxyz', 'אבגד     xyz'],
+    ['abcdefg界z', 'abcdefg界z'],
+  ])('distinguishes a gap at the wrap from a wide spacer after reflow of %j', (input, expected) => {
+    session.resize({ columns: 24, rows: 8 })
+    session.write('\r\x1b[2K' + input)
+    session.resize({ columns: 8, rows: 8 })
+    press(0)
+    drag(4, 1)
+    session.selectionRelease({ x: 4, y: 1 })
+    expect(session.getSelection()).toBe(expected)
+    expect(session.getSelection({ trim: false })).toBe(expected)
   })
   it('omits trailing grid padding but keeps a row with written spaces', () => {
     session.write('\r\x1b[2Ka\r\n  \r\n')
