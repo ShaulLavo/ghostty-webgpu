@@ -978,20 +978,30 @@ export class GhosttyTerminal {
 
   resize(size: Partial<TerminalSize>): void {
     this.ensureActive()
-    const next = normalizeTerminalSize({ ...this.sizeValue, ...size })
-    const result = this.guarded(() =>
-      this.resources.exports.ghostty_terminal_resize(
-        this.handleValue,
-        next.columns,
-        next.rows,
-        next.cellWidth,
-        next.cellHeight,
-      ),
-    )
-    assertGhosttyResult('ghostty_terminal_resize', result)
-    if (this.sizeValue.columns !== next.columns) this.directoryHistory.resetPositions()
-    this.sizeValue = next
-    this.resources.bridge.updateTerminalSize(this.handleValue, next)
+    const previous = this.sizeValue
+    const next = normalizeTerminalSize({ ...previous, ...size })
+    // Native resize commits before invoking callbacks. Only a returned error rejects the size.
+    this.setConfiguredSize(next)
+    try {
+      const result = this.guarded(() =>
+        this.resources.exports.ghostty_terminal_resize(
+          this.handleValue,
+          next.columns,
+          next.rows,
+          next.cellWidth,
+          next.cellHeight,
+        ),
+      )
+      if (result !== GhosttyResult.Success) this.setConfiguredSize(previous)
+      assertGhosttyResult('ghostty_terminal_resize', result)
+    } finally {
+      if (previous.columns !== this.sizeValue.columns) this.directoryHistory.resetPositions()
+    }
+  }
+
+  private setConfiguredSize(size: TerminalSize): void {
+    this.sizeValue = size
+    this.resources.bridge.updateTerminalSize(this.handleValue, size)
   }
 
   clear(): void {
