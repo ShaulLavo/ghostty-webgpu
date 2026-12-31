@@ -437,7 +437,7 @@ export class TerminalWorkerRuntime {
     execution.surface.wake()
     const { padding, width, height, scrollbarWidth } = layout
     const size = layout.autoFit
-      ? terminalContentSize(width, height, padding, scrollbarWidth)
+      ? terminalContentSize(width, height, padding, scrollbarWidth, layout.pixelRatio)
       : execution.grid
     if (!size) {
       // A hidden initial host still needs submission metadata, without a native resize.
@@ -905,7 +905,8 @@ export class TerminalWorkerRuntime {
     if (!this.foreground || !this.layout || this.deferredLayout) return false
     if (this.shared.settled.holds(this.settleTarget)) return false
     const { width, height, padding, scrollbarWidth } = this.layout
-    return terminalContentSize(width, height, padding, scrollbarWidth) !== undefined
+    const ratio = this.layout.autoFit ? this.layout.pixelRatio : undefined
+    return terminalContentSize(width, height, padding, scrollbarWidth, ratio) !== undefined
   }
 
   // A page write; producer output is checked against each signal's watermark instead.

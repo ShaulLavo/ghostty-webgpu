@@ -57,14 +57,36 @@ interface TerminalContentSize {
   readonly height: number
 }
 
+function hostPixels(length: number, pixelRatio: number): number {
+  const pixels = length * pixelRatio
+  if (Number.isInteger(pixels)) return pixels
+  const nearest = Math.round(pixels)
+  if (!Number.isInteger(length)) return nearest / pixelRatio === length ? nearest : pixels
+  // Chromium can expose a float32 DPR. For integral client dimensions, the
+  // device edge must reproduce the exact reported ratio at either precision.
+  const ratio = nearest / length
+  return ratio === pixelRatio || Math.fround(ratio) === pixelRatio ? nearest : pixels
+}
+
+function availablePixels(length: number, insets: number, autoFitRatio: number | undefined): number {
+  if (autoFitRatio !== undefined)
+    return hostPixels(length, autoFitRatio) - Math.round(insets * autoFitRatio)
+  // Fixed grids check visibility against the original, unsnapped CSS insets.
+  const remaining = length - insets
+  return remaining <= length * Number.EPSILON ? 0 : remaining
+}
+
 export function terminalContentSize(
   width: number,
   height: number,
   padding: TerminalFitPadding,
   scrollbarWidth: number,
+  autoFitRatio: number | undefined,
 ): TerminalContentSize | undefined {
-  const availableWidth = width - padding.left - padding.right - scrollbarWidth
-  const availableHeight = height - padding.bottom - padding.top
+  const horizontalInsets = padding.left + padding.right + scrollbarWidth
+  const verticalInsets = padding.bottom + padding.top
+  const availableWidth = availablePixels(width, horizontalInsets, autoFitRatio)
+  const availableHeight = availablePixels(height, verticalInsets, autoFitRatio)
   if (availableWidth <= 0 || availableHeight <= 0) return undefined
   return { width: availableWidth, height: availableHeight }
 }
@@ -79,9 +101,9 @@ export function calculateTerminalFitGrid(
   return Object.freeze({
     cellHeight,
     cellWidth,
-    columns: fixed ? size.columns : Math.max(2, Math.floor(size.width / cellWidth)),
+    columns: fixed ? size.columns : Math.max(2, Math.floor(size.width / font.deviceCellWidth)),
     pixelRatio: font.pixelRatio,
-    rows: fixed ? size.rows : Math.max(1, Math.floor(size.height / cellHeight)),
+    rows: fixed ? size.rows : Math.max(1, Math.floor(size.height / font.deviceCellHeight)),
   })
 }
 

@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import {
+  calculateTerminalFitGrid,
+  canonicalPadding,
+  canonicalScrollbarWidth,
+  terminalContentSize,
+} from '../../term/fit-math.js'
 import type { TerminalFontSettings } from '../../term/types.js'
 import {
   calculateTerminalFittedFont,
@@ -155,4 +161,88 @@ it('treats a font post metric change as a new fitted font', () => {
   )
   expect(first.settings.metrics).toEqual({ unitsPerEm: 1000, underlineThickness: 50 })
   expect(fittedFontsEqual(first, next)).toBe(false)
+})
+
+it('fits exact device-pixel multiples on both axes without rounding up a short host', () => {
+  const fitted = calculateTerminalFittedFont(font(), measurement, 3)
+  expect(fitted).toMatchObject({ deviceCellWidth: 25, deviceCellHeight: 50 })
+  const padding = { left: 0, right: 0, top: 0, bottom: 0 }
+  const fit = (edge: number) => {
+    const size = terminalContentSize(edge, edge, padding, 0, fitted.pixelRatio)!
+    const { columns, rows } = calculateTerminalFitGrid(fitted, size)
+    return [columns, rows]
+  }
+  expect(fit(249)).toEqual([29, 14])
+  expect(fit(249.99)).toEqual([29, 14])
+  expect(fit(250)).toEqual([30, 15])
+  expect(fit(251)).toEqual([30, 15])
+})
+
+it('reports no content when rounded padding and scrollbar occupy the entire host', () => {
+  const ratio = 1.5
+  const padding = canonicalPadding({ left: 5, right: 5, top: 0, bottom: 0 }, ratio)
+  const scrollbar = canonicalScrollbarWidth(5, ratio)
+  expect(terminalContentSize(16, 100, padding, scrollbar, ratio)).toBeUndefined()
+  expect(terminalContentSize(16.01, 100, padding, scrollbar, ratio)).toBeDefined()
+})
+
+it.each([
+  [0.9, 9],
+  [Math.fround(0.9), 9],
+  [0.8999999999999999, 8],
+  [Math.fround(0.8999999), 8],
+])('preserves short hosts and precise scale inputs at DPR %s', (ratio, count) => {
+  const fitted = calculateTerminalFittedFont(
+    font({ lineHeight: 1 }),
+    { advanceWidth: 28, fontAscent: 20, fontDescent: 7 },
+    ratio,
+  )
+  expect(fitted).toMatchObject({ deviceCellWidth: 25, deviceCellHeight: 25 })
+  const padding = canonicalPadding({ left: 3, right: 3, top: 3, bottom: 7 }, ratio)
+  const scrollbar = canonicalScrollbarWidth(3, ratio)
+  const fit = (edge: number) => {
+    const size = terminalContentSize(edge, edge, padding, scrollbar, ratio)!
+    const { columns, rows } = calculateTerminalFitGrid(fitted, size)
+    return [columns, rows]
+  }
+  // At 90%, 234 device pixels leave 225 after nine pixels of insets.
+  expect(fit(259.99999999999994)).toEqual([8, 8])
+  expect(fit(260)).toEqual([count, count])
+  expect(fit(261)).toEqual([9, 9])
+})
+
+it.each([
+  [1.1, 30, 12, 1, 17],
+  [Math.fround(1.1), 30, 12, 1, 17],
+  [2.2, 15, 1, 13, 1],
+  [Math.fround(2.2), 15, 1, 13, 1],
+])('requires space beyond the last device pixel at DPR %s', (ratio, edge, left, right, bar) => {
+  const padding = canonicalPadding({ left, right, top: left, bottom: right + bar }, ratio)
+  const scrollbar = canonicalScrollbarWidth(bar, ratio)
+  const size = (width: number, height: number) =>
+    terminalContentSize(width, height, padding, scrollbar, ratio)
+  expect(size(edge, 100)).toBeUndefined()
+  expect(size(100, edge)).toBeUndefined()
+  expect(size(edge + 0.0000001, edge + 0.0000001)).toBeDefined()
+})
+
+it('keeps positive content at a precise ratio slightly above the boundary', () => {
+  const ratio = 1.1000000000000003
+  const padding = canonicalPadding({ left: 12, right: 1, top: 12, bottom: 18 }, ratio)
+  const scrollbar = canonicalScrollbarWidth(17, ratio)
+  expect(terminalContentSize(30, 30, padding, scrollbar, ratio)).toBeDefined()
+})
+
+it('keeps unsnapped CSS insets for fixed-grid visibility', () => {
+  const padding = { left: 9.6, right: 9.6, top: 0, bottom: 0 }
+  expect(terminalContentSize(20, 100, padding, 0.7, undefined)).toBeDefined()
+  expect(terminalContentSize(20, 100, padding, 0.8, undefined)).toBeUndefined()
+})
+
+it('restores an exact non-integer CSS length without snapping its neighbors', () => {
+  const ratio = 1.1
+  const edge = 29 / ratio
+  const padding = canonicalPadding({ left: 0, right: edge, top: 0, bottom: 0 }, ratio)
+  expect(terminalContentSize(edge, 100, padding, 0, ratio)).toBeUndefined()
+  expect(terminalContentSize(edge + 0.0000001, 100, padding, 0, ratio)).toBeDefined()
 })

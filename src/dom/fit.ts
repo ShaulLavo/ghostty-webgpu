@@ -197,7 +197,7 @@ function calculateFitResult(
   if (!size) return undefined
   const padding = canonicalPadding(desiredPadding, pixelRatio)
   const scrollbarWidth = canonicalScrollbarWidth(requestedScrollbarWidth, pixelRatio)
-  const content = terminalContentSize(size.width, size.height, padding, scrollbarWidth)
+  const content = terminalContentSize(size.width, size.height, padding, scrollbarWidth, pixelRatio)
   if (!content) return undefined
   const font = measureContext
     ? fittedFontWithContext(measureContext, fontSettings, pixelRatio, fontResourcesChanged)
