@@ -213,18 +213,38 @@ export class BidiSelectionGesture extends GhosttySelectionGesture {
     if (options.format && options.format !== TerminalSelectionFormat.plain)
       return this.formattedSelection(points, options)
     let text = ''
+    let pendingSpaces = 0
+    let pendingBreaks = 0
     let previous: SelectionPoint | undefined
+    const last = points.at(-1)
+    const lastColumn = this.vt.size.columns - 1
     for (const point of points) {
-      if (previous && this.lineBreak(previous, point, options))
-        text = `${options.trim === false ? text : text.trimEnd()}\n`
-      text +=
-        super.readRangeText(
-          { start: point, end: point, rectangle: false },
-          { ...options, trim: false },
-        ) ?? ''
+      if (previous && this.lineBreak(previous, point, options)) {
+        pendingSpaces = 0
+        pendingBreaks += 1
+      }
       previous = point
+      // Only the final endpoint can pull a wrapped wide glyph from the next row.
+      const cell = super.readRangeText(
+        { start: point, end: point, rectangle: this.mask.rectangle },
+        { trim: false, unwrap: point === last && options.unwrap !== false },
+      )
+      if (!cell) {
+        // An empty final column before a soft wrap is a wide-glyph spacer.
+        pendingSpaces += Number(point.x !== lastColumn)
+        continue
+      }
+      // Native copy omits trailing grid padding, but written spaces still mark a row.
+      text += '\n'.repeat(pendingBreaks)
+      pendingBreaks = 0
+      if (options.trim !== false && cell.startsWith(' ')) {
+        pendingSpaces += 1
+        continue
+      }
+      text += ' '.repeat(pendingSpaces) + cell
+      pendingSpaces = 0
     }
-    return options.trim === false ? text : text.trimEnd()
+    return text
   }
 
   private formattedSelection(
