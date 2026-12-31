@@ -161,6 +161,15 @@ function activeModifiers(
   return result
 }
 
+function withoutModifiers(
+  modifiers: TerminalModifiers | undefined,
+  names: ReadonlySet<ModifierName>,
+): TerminalModifiers {
+  const rest: { -readonly [K in keyof TerminalModifiers]: TerminalModifiers[K] } = { ...modifiers }
+  for (const name of names) delete rest[name]
+  return rest
+}
+
 function browserKeyText(event: KeyboardEvent, composing: boolean): string {
   if (composing || !isUnicodeScalar(event.key)) return ''
   return event.key
@@ -758,13 +767,22 @@ class BrowserInputController implements DomInputController {
 
   private updateModifierTracking(event: KeyboardEvent): void {
     const definition = modifierDefinition(event.code)
-    if (definition && event.type === 'keydown') this.pressedModifierCodes.add(event.code)
-    if (definition && event.type === 'keyup') this.pressedModifierCodes.delete(event.code)
+    if (definition) this.trackModifierKey(event)
     for (const candidate of modifierDefinitions) {
       if (event.getModifierState(candidate.state)) continue
       this.pressedModifierCodes.delete(candidate.left)
       this.pressedModifierCodes.delete(candidate.right)
     }
+  }
+
+  private trackModifierKey(event: KeyboardEvent): void {
+    if (event.type === 'keydown') this.pressedModifierCodes.add(event.code)
+    if (event.type === 'keyup') this.pressedModifierCodes.delete(event.code)
+    if (event.repeat || this.forwardedKeyPresses.size === 0) return
+    // A release on blur has no event of its own to read the modifiers from.
+    const modifiers = activeModifiers(event, this.pressedModifierCodes)
+    for (const press of this.forwardedKeyPresses.values())
+      press.input = { ...press.input, modifiers }
   }
 
   private consumeSuppressedShortcut(event: KeyboardEvent): boolean {
@@ -1057,7 +1075,7 @@ class BrowserInputController implements DomInputController {
     for (const input of pending) {
       // An admitted press belongs to the execution even after its field retires.
       if (!this.canFinishPress()) break
-      this.releasePress(input)
+      this.sendRelease(input)
     }
   }
 
@@ -1094,17 +1112,15 @@ class BrowserInputController implements DomInputController {
   /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
     const outgoing = this.composition
-    const releases = this.forwardedKeyPresses.size
-      ? Array.from(this.forwardedKeyPresses.values())
-      : undefined
+    const releases = this.forwardedKeyPresses.size ? this.heldKeyReleases() : undefined
     this.resetTransientState()
     if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
     if (releases)
-      for (const { input } of releases) {
+      for (const release of releases) {
         if (!this.canFinishPress()) return
-        if (this.publishing) this.pendingReleases.push(input)
-        else this.releasePress(input)
+        if (this.publishing) this.pendingReleases.push(release)
+        else this.sendRelease(release)
       }
     if (!this.disposed && outgoing.phase === CompositionPhase.awaiting)
       this.invokeSession(TerminalInputType.composition, outgoing.value)
@@ -1114,8 +1130,28 @@ class BrowserInputController implements DomInputController {
     return !this.disposed || this.options.executionLive?.() === true
   }
 
-  private releasePress(input: TerminalKeyInput): void {
-    const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
+  /** Releases held keys before their modifiers, as Ghostty does when it loses focus. */
+  private heldKeyReleases(): TerminalKeyInput[] {
+    const keys: TerminalKeyInput[] = []
+    const modifiers: TerminalKeyInput[] = []
+    const heldCodes = new Set(this.pressedModifierCodes)
+    const released = new Set<ModifierName>()
+    for (const [code, { input }] of this.forwardedKeyPresses) {
+      const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
+      const definition = modifierDefinition(code)
+      if (!definition) {
+        keys.push(release)
+        continue
+      }
+      heldCodes.delete(code)
+      if (!heldCodes.has(definition.left) && !heldCodes.has(definition.right))
+        released.add(definition.name)
+      modifiers.push({ ...release, modifiers: withoutModifiers(input.modifiers, released) })
+    }
+    return keys.concat(modifiers)
+  }
+
+  private sendRelease(release: TerminalKeyInput): void {
     try {
       if (this.options.encoding) {
         void this.options.encoding.key(release).catch((cause) => this.options.onError(cause, 'key'))
