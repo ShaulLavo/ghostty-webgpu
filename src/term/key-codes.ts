@@ -1,6 +1,22 @@
 import { PhysicalKey } from '../core/abi.js'
 import type { TerminalKeyInput } from './types.js'
 
+const modifierKeys: ReadonlySet<PhysicalKey> = new Set([
+  PhysicalKey.AltLeft,
+  PhysicalKey.AltRight,
+  PhysicalKey.ControlLeft,
+  PhysicalKey.ControlRight,
+  PhysicalKey.MetaLeft,
+  PhysicalKey.MetaRight,
+  PhysicalKey.ShiftLeft,
+  PhysicalKey.ShiftRight,
+])
+
+/** Matches Ghostty's `Key.modifier`, which leaves out the lock keys. */
+export function isModifierKey(key: PhysicalKey): boolean {
+  return modifierKeys.has(key)
+}
+
 const physicalKeyByCode: Readonly<Record<string, PhysicalKey>> = Object.freeze({
   AltLeft: PhysicalKey.AltLeft,
   AltRight: PhysicalKey.AltRight,

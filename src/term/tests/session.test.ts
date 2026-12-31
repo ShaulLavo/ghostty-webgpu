@@ -1462,6 +1462,31 @@ describe('TerminalSession', () => {
     expect(session.scrollToTop()).toEqual({ revision })
   })
 
+  it.each([8, 11, 31])(
+    'keeps the selection and viewport when Kitty flags %i report a modifier',
+    async (flags) => {
+      const session = await createSession({ appearance: { grid: grid() } })
+      session.write(`0\r\n1\r\n2\r\n3\r\n4\r\n5\x1b[>${flags}u`)
+      session.scrollToTop()
+      session.selectRange({ x: 0, y: 0 }, { x: 0, y: 1 })
+      const output: string[] = []
+      session.on('data', ({ bytes }) => output.push(decoder.decode(bytes)))
+
+      const control = { code: 'ControlLeft', composing: false, text: '' }
+      session.key({ ...control, action: 'press', modifiers: { control: 'left' } })
+      session.key({ ...control, action: 'release' })
+      const release = flags === 8 ? [] : ['\x1b[57442;1:3u']
+      expect(output).toEqual(['\x1b[57442;5u'].concat(release))
+      expect(session.getSelection()).toBe('0\n1')
+      expect(session.scrollbar.offset).toBe(0)
+
+      session.key({ action: 'press', code: 'CapsLock', composing: false, text: '' })
+      expect(output.at(-1)).toBe('\x1b[57358u')
+      expect(session.getSelection()).toBeUndefined()
+      expect(session.viewportActive).toBe(true)
+    },
+  )
+
   it('visually clears top-row content even when released xterm would no-op', async () => {
     const session = await createSession({ appearance: { grid: grid({ columns: 5 }) } })
     const scrollEvents: TerminalScrollEvent[] = []
