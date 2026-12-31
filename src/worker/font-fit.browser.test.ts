@@ -79,19 +79,41 @@ for (const mode of ['page', 'worker'] as const) {
     expect(terminal.submittedFrame!.grid.columns).toBe(9)
   })
 
-  it(`${mode} fits the last column when thirty cells exactly fill 750 device pixels`, async () => {
+  it.each([
+    [3, 30],
+    [Math.fround(0.9), 9],
+  ])(`${mode} fits the last column at DPR %s`, async (ratio, columns) => {
     const { terminal } = await mount(mode, 250, {
       padding: 0,
-      fitEnvironment: { getPixelRatio: () => 3 },
+      fitEnvironment: { getPixelRatio: () => ratio },
     })
     const { deviceCharWidth, pixelRatio } = terminal.submittedFrame!.font
     await terminal.setFont({ letterSpacing: (25 - deviceCharWidth) / pixelRatio })
     // The page schedules its font fit for the next frame. Write into the fitted grid.
     await terminal.prepareSurface()
     expect(terminal.submittedFrame?.font.deviceCellWidth).toBe(25)
-    expect(terminal.submittedFrame?.grid.columns).toBe(30)
-    await terminal.write('A'.repeat(30))
+    expect(terminal.submittedFrame?.grid).toMatchObject({ columns, pixelRatio: ratio })
+    await terminal.write('A'.repeat(columns))
     expect((await terminal.geometry()).cursor.y).toBe(0)
+  })
+
+  it(`${mode} waits when rounded padding and scrollbar fill the host at 110%`, async () => {
+    const { terminal, host } = await mount(mode, 200, {
+      padding: { left: 12, right: 1 },
+      scrollbar: { width: 17 },
+      fitEnvironment: { getPixelRatio: () => Math.fround(1.1) },
+    })
+    await terminal.releaseSurface()
+    const initial = await terminal.geometry()
+    host.style.width = '30px'
+    const pending = terminal.prepareSurface()
+    const measured = await terminal.geometry()
+    await terminal.releaseSurface()
+    expect(measured.columns).toBe(initial.columns)
+    expect(await pending).toBe('cancelled')
+    host.style.width = '31px'
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect((await terminal.geometry()).columns).toBe(2)
   })
 
   it(`${mode} keeps at least two columns for a narrow auto-fit host`, async () => {

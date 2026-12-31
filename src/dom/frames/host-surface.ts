@@ -315,8 +315,9 @@ export class TerminalHostSurface {
     }
     this.host.flush()
     const layout = this.measure(this.host.elements()!)
-    if (!terminalContentSize(layout.width, layout.height, layout.padding, layout.scrollbarWidth))
-      this.reobserve?.()
+    const { width, height, padding, scrollbarWidth } = layout
+    const ratio = layout.autoFit ? layout.pixelRatio : undefined
+    if (!terminalContentSize(width, height, padding, scrollbarWidth, ratio)) this.reobserve?.()
     return execution.prepareSurface(layout, this.foreground)
   }
 
@@ -357,6 +358,7 @@ export class TerminalHostSurface {
         root.clientHeight,
         elements.padding,
         this.host.scrollbarWidth,
+        undefined,
       )
     )
       return false
