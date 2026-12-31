@@ -208,6 +208,37 @@ describe('working-directory provenance', () => {
     expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
   })
 
+  it.each([
+    { name: 'widening', columns: 80, select: '\x1b[?40h\x1b[?3h', width: 132, text: 90 },
+    { name: 'narrowing', columns: 132, select: '\x1b[?40h\x1b[?3l', width: 80, text: 70 },
+  ])('records reports at the live width after DECCOLM $name', async (sample) => {
+    const terminal = await createTerminal({ columns: sample.columns })
+    terminal.write(sample.select)
+    expect(terminal.size.columns).toBe(sample.width)
+    terminal.write(`${osc7(first.uri)}${'a'.repeat(sample.text)}${osc7(second.uri)}foo.ts`)
+    terminal.write(`\r\n${osc7(first.uri)}next`)
+    expect(terminal.readLogicalLine(0)?.workingDirectories).toEqual([
+      { textStart: 0, textEnd: sample.text, directory: first },
+      { textStart: sample.text, textEnd: sample.text + 6, directory: second },
+    ])
+    expect(terminal.workingDirectoryAt({ x: sample.width - 1, y: 0 })).toEqual(second)
+    expect(terminal.workingDirectoryAt({ x: sample.width, y: 0 })).toBeUndefined()
+    expect(terminal.workingDirectoryAt({ x: 0, y: 1 })).toEqual(first)
+  })
+
+  it('discards positions only when an explicit resize reflows the DECCOLM grid', async () => {
+    const terminal = await createTerminal({ columns: 80 })
+    terminal.write(`\x1b[?40h\x1b[?3h${osc7(first.uri)}some.txt`)
+    terminal.resize({ columns: 132 })
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    terminal.write('\x1b[?3l')
+    terminal.write(`${osc7(first.uri)}some.txt`)
+    terminal.resize({ columns: 80 })
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toEqual(first)
+    terminal.resize({ columns: 132 })
+    expect(terminal.workingDirectoryAt({ x: 0, y: 0 })).toBeUndefined()
+  })
+
   it('reports the latest directory in the alternate screen and forgets an ambiguous primary tail', async () => {
     const terminal = await createTerminal()
     terminal.write(`${osc7(first.uri)}one\r\n${osc7(second.uri)}two\r\n`)
