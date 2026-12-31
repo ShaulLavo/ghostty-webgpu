@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GhosttyResult, type GhosttyWasmExports } from '../abi.js'
 import { GhosttyError, SerializeStateDeferredError } from '../error.js'
 import type { SerializeStateDeferral } from '../error.js'
 import { GhosttyRuntime } from '../runtime.js'
@@ -205,6 +206,45 @@ describe('serializeState', () => {
     reference.terminal.write('a wrapped line that reflows when the grid narrows')
     reference.terminal.resize({ columns: 12 })
     expect(observe(narrow)).toEqual(observe(reference))
+  })
+
+  it('keeps the resized geometry when the in-band report throws', async () => {
+    const native = await ensureRuntime()
+    const replies: string[] = []
+    const writePty = (bytes: Uint8Array): void => {
+      const reply = decoder.decode(bytes)
+      if (reply === '\u001b[48;5;14;100;140t') throw new Error('resize report')
+      replies.push(reply)
+    }
+    const terminal = native.createTerminal({ columns: 12, rows: 3, effects: { writePty } })
+    terminal.write('\u001b[?2048h')
+    const next = { columns: 14, rows: 5, cellWidth: 10, cellHeight: 20 }
+    expect(() => terminal.resize(next)).toThrow('resize report')
+
+    const source = { replies, terminal }
+    const restored = await restore(source)
+    expect(restored.replies).toEqual([])
+    for (const probe of [source, restored]) {
+      expect(probe.terminal.size).toEqual(next)
+      expect(answer(probe, '\u001b[18t\u001b[16t')).toBe('\u001b[8;5;14t\u001b[6;20;10t')
+      probe.terminal.resize({ cellWidth: 9 })
+      expect(probe.terminal.size).toEqual({ ...next, cellWidth: 9 })
+    }
+  })
+
+  it('keeps the previous geometry when native resize fails', async () => {
+    runtime = await createRuntimeWithExports('ghostty_terminal_resize', (exports) => {
+      const native = exports as GhosttyWasmExports
+      return { ...native, ghostty_terminal_resize: vi.fn(native.ghostty_terminal_resize) }
+    })
+    const source = await probed({ columns: 12, rows: 3 })
+    const previous = source.terminal.size
+    vi.mocked(runtime.exports.ghostty_terminal_resize).mockReturnValueOnce(
+      GhosttyResult.OutOfMemory,
+    )
+    expect(() => source.terminal.resize({ columns: 14, cellWidth: 10 })).toThrow('out of memory')
+    expect(source.terminal.size).toEqual(previous)
+    expect(answer(source, '\u001b[18t\u001b[16t')).toBe('\u001b[8;3;12t\u001b[6;16;8t')
   })
 
   it('rejects a snapshot from another format version instead of restoring it', async () => {
