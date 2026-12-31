@@ -7,14 +7,9 @@ import {
   TerminalMode,
   TerminalBoundary,
   TerminalOption,
-} from './abi.js'
-import type {
-  AbiLayout,
-  AbiLayouts,
-  BridgeFunctions,
-  GhosttyWasmExports,
   TerminalScreen,
 } from './abi.js'
+import type { AbiLayout, AbiLayouts, BridgeFunctions, GhosttyWasmExports } from './abi.js'
 import type { CallbackBridge } from './bridge.js'
 import {
   assertGhosttyResult,
@@ -1021,7 +1016,7 @@ export class GhosttyTerminal {
     // E3 removes the moved rows; final CUP resolves home under the preserved origin and margins.
     this.write(visualClearSequence)
     if (scalar.length > 0) this.write(scalar)
-    this.directoryHistory.resetPositions()
+    if (this.activeScreen === TerminalScreen.Primary) this.directoryHistory.resetPositions()
     this.clearSelection()
     return true
   }

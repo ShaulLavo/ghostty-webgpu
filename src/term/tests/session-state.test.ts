@@ -18,6 +18,24 @@ async function createSession(options: TerminalSessionOptions = {}): Promise<Term
 }
 
 describe('TerminalSession state', () => {
+  it.each(['immediate', 'deferred'])(
+    'keeps primary file directories through alternate-screen clear (%s)',
+    async (timing) => {
+      const session = await createSession({ appearance: { grid: { columns: 12, rows: 3 } } })
+      session.write('\x1b]7;file:///a\x07a.ts\r\n\x1b]7;file:///b\x07b.ts\r\n3\r\n4')
+      const original = [session.readLogicalLine(0), session.readLogicalLine(1)]
+      expect(original[0]?.workingDirectories[0]?.directory.uri).toBe('file:///a')
+      expect(original[1]?.workingDirectories[0]?.directory.uri).toBe('file:///b')
+      session.write('\x1b[?1049h\x1b[Halt')
+      if (timing === 'deferred') session.write('\x1b[3')
+      session.clear()
+      if (timing === 'deferred') session.write('1m')
+      expect(session.readLines(0, 1)[0]?.text).toBe('')
+      session.write('\x1b[?1049l')
+      expect([session.readLogicalLine(0), session.readLogicalLine(1)]).toEqual(original)
+    },
+  )
+
   it('restores a serialized session with its grid and stays silent', async () => {
     const source = await createSession({ appearance: { grid: { columns: 30, rows: 5 } } })
     source.write('history\r\n\u001b[c\u001b[?1049h\u001b[>3ualternate')
