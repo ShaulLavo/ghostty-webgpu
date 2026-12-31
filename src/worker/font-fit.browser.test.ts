@@ -86,10 +86,11 @@ for (const mode of ['page', 'worker'] as const) {
     })
     const { deviceCharWidth, pixelRatio } = terminal.submittedFrame!.font
     await terminal.setFont({ letterSpacing: (25 - deviceCharWidth) / pixelRatio })
-    await terminal.write('A'.repeat(30))
+    // The page schedules its font fit for the next frame. Write into the fitted grid.
     await terminal.prepareSurface()
     expect(terminal.submittedFrame?.font.deviceCellWidth).toBe(25)
     expect(terminal.submittedFrame?.grid.columns).toBe(30)
+    await terminal.write('A'.repeat(30))
     expect((await terminal.geometry()).cursor.y).toBe(0)
   })
 
