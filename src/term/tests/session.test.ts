@@ -999,6 +999,34 @@ describe('TerminalSession', () => {
     expect(output).toEqual(['\u001b[?997;2n'])
   })
 
+  it('publishes in-band size reports from the committed grid before resize listeners can send input', async () => {
+    const session = await createSession({ appearance: { grid: grid() } })
+    session.write('\u001b[?2048h')
+    const events: unknown[] = []
+    session.on('data', ({ bytes, origin }) => {
+      events.push({ origin, text: decoder.decode(bytes), geometry: session.geometry() })
+    })
+    session.on('resize', () => session.sendInput('z'))
+
+    const { revision } = session.resize({ columns: 14, rows: 5 })
+    expect(events.splice(0)).toMatchObject([
+      {
+        origin: 'reply',
+        text: '\u001b[48;5;14;100;140t',
+        geometry: { revision, columns: 14, rows: 5, scrollbar: { length: 5 } },
+      },
+      { origin: 'input', text: 'z' },
+    ])
+
+    session.setAppearance({ grid: { cellWidth: 12 } })
+    expect(events.splice(0)).toMatchObject([
+      { origin: 'reply', text: '\u001b[48;5;14;100;168t', geometry: { cellWidth: 12 } },
+      { origin: 'input', text: 'z' },
+    ])
+    session.write('x')
+    expect(events).toEqual([])
+  })
+
   it('commits viewport and revision before ordered resize and appearance observations', async () => {
     const session = await createSession({ appearance: { grid: grid() } })
     const observations: Array<{
