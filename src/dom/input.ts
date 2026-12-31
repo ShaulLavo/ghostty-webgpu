@@ -615,6 +615,11 @@ class BrowserInputController implements DomInputController {
     const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
     this.commitAwaited()
+    // Clearing the field can end Chromium's composition without a compositionend event.
+    if (this.editingComposition) {
+      this.composition = { phase: CompositionPhase.cancelled }
+      this.setCompositionValue('')
+    }
     this.text.empty()
     this.invokeSession(TerminalInputType.paste, value)
   }

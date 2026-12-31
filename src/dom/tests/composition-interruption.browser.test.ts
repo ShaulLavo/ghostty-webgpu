@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { InputDecision, TerminalInputType } from '../../extensions/types.js'
 import { RendererMode } from '../../render/shared/types.js'
@@ -147,6 +148,27 @@ it.each(['dispose', 'reset'] as const)(
     expect(errors).toEqual([])
   },
 )
+
+it('restores editing keys when paste clears a preedit without compositionend', async () => {
+  const { terminal, field, offers, output } = await open()
+  terminal.write('\x1b[?2004h')
+  const preedit = terminal.element!.querySelector<HTMLElement>('.ghostty-webgpu-composition')!
+  compose(field)
+  expect(preedit.hidden).toBe(false)
+
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', 'X\nY')
+  const paste = new ClipboardEvent('paste', { clipboardData, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: clipboardData })
+  field.dispatchEvent(paste)
+  expect(paste.defaultPrevented).toBe(true)
+  expect(field.value).toBe('')
+  expect.soft(preedit.hidden).toBe(true)
+
+  await userEvent.keyboard('{ArrowLeft}{Backspace}{Enter}')
+  expect(output.join('')).toBe('\x1b[200~X\nY\x1b[201~\x1b[D\x7f\r')
+  expect(offers).toEqual([])
+})
 
 it('cancels an unfinished preedit and accepts the next identical composition', async () => {
   const { terminal, field, offers, output } = await open()
