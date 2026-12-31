@@ -1006,8 +1006,10 @@ class BrowserInputController implements DomInputController {
       )
       if (admission !== this.encodingGeneration) return
       if (event.type === 'keydown' && !event.repeat) {
-        if (input.composing) this.composingKeyPresses.set(event.code, event.isComposing)
-        if (!input.composing) {
+        // Ghostty reports modifiers while composing, so their release has to follow.
+        const composing = input.composing && !modifierDefinition(event.code)
+        if (composing) this.composingKeyPresses.set(event.code, event.isComposing)
+        if (!composing) {
           this.composingKeyPresses.delete(event.code)
           this.forwardedKeyPresses.set(event.code, { event, input })
         }

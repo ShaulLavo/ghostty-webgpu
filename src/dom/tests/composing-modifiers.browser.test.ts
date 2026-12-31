@@ -1,0 +1,41 @@
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import { GhosttyRuntime } from '../../core/runtime.js'
+import { inputFixture } from './input-fixture.js'
+
+let runtime: GhosttyRuntime
+beforeAll(async () => {
+  runtime = await GhosttyRuntime.create()
+})
+afterAll(() => runtime.dispose())
+
+const control = { code: 'ControlLeft', key: 'Control' }
+const letter = { code: 'KeyN', key: 'n', isComposing: true }
+
+it.each([
+  { worker: false, release: 'during' },
+  { worker: false, release: 'after' },
+  { worker: true, release: 'during' },
+  { worker: true, release: 'after' },
+] as const)(
+  'releases a modifier pressed while composing, $release the composition, worker $worker',
+  async ({ worker, release }) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>11u')
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.key('keydown', letter)
+    input.key('keydown', { ...control, ctrlKey: true, isComposing: true })
+    input.key('keyup', { ...letter, ctrlKey: true })
+    if (release === 'after')
+      input.textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    input.key('keyup', { ...control, isComposing: release === 'during' })
+    expect(input.output).toEqual(['\x1b[57442;5u', '\x1b[57442;1:3u'])
+  },
+)
+
+it('sends nothing for a modifier while composing without Kitty flags', async () => {
+  using input = await inputFixture(runtime, 'linux')
+  input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+  input.key('keydown', { ...control, ctrlKey: true, isComposing: true })
+  input.key('keyup', { ...control, isComposing: true })
+  expect(input.output).toEqual([])
+})
