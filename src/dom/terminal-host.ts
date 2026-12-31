@@ -260,7 +260,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.rendererFactory = options.rendererFactory ?? defaultRendererFactory
     this.bidi = options.bidi ?? false
     this.textBlink = options.textBlink ?? false
-    this.ligatures = options.ligatures
+    this.ligatures = execution.kind === 'sync' ? options.ligatures : undefined
     this.rendererMode = options.rendererMode
     this.presentation = options.presentation
     this.outputTimingLimits = outputTimingLimits(options.outputTiming)

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cdp, server } from 'vitest/browser'
 import { requireWebGpu } from '../render/tests/webgpu-capability.js'
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
 import { testFontUrl } from '../tests/fonts.js'
@@ -208,6 +209,33 @@ async function createWithBytes(pool: TerminalWorkerPool, ...sources: Uint8Array[
   active.push(terminal)
   return terminal
 }
+
+it('releases caller font buffers while live and disposed worker handles are retained', async ({
+  skip,
+}) => {
+  if (server.browser !== 'chromium') skip('Forcing garbage collection requires CDP')
+  const create = async (pool?: TerminalWorkerPool, explicit = false) => {
+    const bytes = new Uint8Array(await (await fetch(testFontUrl)).arrayBuffer())
+    const fonts = [{ family, source: { bytes } }]
+    const ligatures = explicit ? { font: bytes } : undefined
+    active.push(await Terminal.create({ pool, backend: 'webgl', fonts, ligatures }))
+    return new WeakRef(bytes.buffer)
+  }
+  const pool = new TerminalWorkerPool({ workers: 1 })
+  const buffers = [await create(pool), await create(), await create(pool, true)]
+  const retained = async () => {
+    // A WeakRef keeps its target alive for the current job.
+    await new Promise(requestAnimationFrame)
+    await cdp().send('HeapProfiler.collectGarbage')
+    return buffers.map((ref) => ref.deref() !== undefined)
+  }
+  const live = await retained()
+  for (const terminal of active) await terminal.dispose()
+  expect({ live, disposed: await retained() }).toEqual({
+    live: [false, false, false],
+    disposed: [false, false, false],
+  })
+})
 
 it('isolates a pooled font after its caller overwrites the same byte array', async () => {
   const { first, second } = await fontPair()

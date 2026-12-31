@@ -133,14 +133,15 @@ export class WorkerTerminalExecution {
         worker: typeof Worker,
         offscreen: typeof OffscreenCanvas,
       })
+    const { links, workerUrl } = options
     this.links = createProjectedLinkSession({
-      activateUri: options.links?.activateUri,
+      activateUri: links?.activateUri,
       onError: (error) => {
         this.emitters
           .get('error')
           ?.emit({ cause: error.cause, operation: `link.${error.operation}` })
         this.observe(
-          Promise.resolve().then(() => options.links?.onError?.(error)),
+          Promise.resolve().then(() => links?.onError?.(error)),
           'link.onError',
         )
       },
@@ -151,7 +152,6 @@ export class WorkerTerminalExecution {
     })
     this.terminal = crypto.randomUUID()
     this.pooled = options.pool !== undefined
-    const { workerUrl } = options
     const listeners: WorkerLeaseListeners = {
       error: (event) => {
         const location = { line: event.lineno, column: event.colno }
