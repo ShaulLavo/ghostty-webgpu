@@ -1018,7 +1018,7 @@ class BrowserInputController implements DomInputController {
     try {
       const held = this.forwardedKeyPresses.get(event.code)
       // macOS hides the release of a key under Command, so a second press is the first sign of it.
-      if (held && !event.repeat) this.releaseHeld(held.input, event)
+      if (held && !event.repeat && this.platform === 'mac') this.releaseHeld(held.input, event)
       const input = normalizedKeyInput(
         event,
         this.pressedModifierCodes,
