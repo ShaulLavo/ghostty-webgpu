@@ -628,7 +628,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = undefined
     this.frame.detach()
     this.layoutCommitted = false
-    this.execution.detachRenderer()?.dispose()
+    this.execution.retireRenderer()
   }
 
   private attachPresentation(

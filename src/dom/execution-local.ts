@@ -13,6 +13,7 @@ import {
   type DisplayedFrameOptions,
 } from '../render/shared/displayed-frame.js'
 import { copiedFrameRow } from '../render/shared/frame-row.js'
+import type { NativeDisplayedFrame } from '../core/displayed-frame.js'
 import type { TerminalSelectionFormatOptions } from '../core/types.js'
 import type {
   RendererFrameSnapshot,
@@ -179,6 +180,27 @@ function refreshedFrame(
       [capturedSubmission]: { enumerable: true, value: submission },
     }),
   )
+}
+
+/** The same image read from its native copy. The renderer's rows hold its canvas and document. */
+function detachedFrame(frame: SubmittedTextFrame, native: NativeDisplayedFrame) {
+  const detached: SubmittedTextFrame = Object.defineProperties({} as SubmittedTextFrame, {
+    ...Object.getOwnPropertyDescriptors(frame),
+    rows: { enumerable: true, get: () => native.readTextRows() },
+  })
+  return Object.freeze(detached)
+}
+
+function detachedSummary(summary: TerminalSubmittedSnapshot, frame: SubmittedTextFrame) {
+  const detached: TerminalSubmittedSnapshot = Object.defineProperties(
+    {} as TerminalSubmittedSnapshot,
+    {
+      ...Object.getOwnPropertyDescriptors(summary),
+      rows: { enumerable: true, get: () => frame.rows },
+      rowPatches: { enumerable: true, value: Object.freeze([]) },
+    },
+  )
+  return Object.freeze(detached)
 }
 
 function copiedFrame(snapshot: RendererFrameSnapshot): RendererFrameSnapshot {
@@ -663,6 +685,16 @@ export class LocalTerminalExecution {
     renderer.refreshRows?.(0, this.grid.rows - 1)
     if (prepareBacking in renderer && typeof renderer[prepareBacking] === 'function')
       renderer[prepareBacking]()
+  }
+
+  /** The document may be closing. The last image stays readable without holding on to it. */
+  retireRenderer(): void {
+    const frame = this.lastFrame
+    if (frame?.nativeFrame) {
+      this.lastFrame = detachedFrame(frame, frame.nativeFrame)
+      if (this.summaryValue) this.summaryValue = detachedSummary(this.summaryValue, this.lastFrame)
+    }
+    this.detachRenderer()?.dispose()
   }
 
   detachRenderer(): GhosttyWebGpuRenderer | undefined {
