@@ -42,6 +42,8 @@ export interface WorkerLayout {
   readonly padding: TerminalElementPadding
   readonly scrollbarWidth: number
   readonly autoFit: boolean
+  /** Measured before the page finished opening, so cells given at creation still apply. */
+  readonly opening: boolean
 }
 interface WorkerIdentity {
   readonly terminal: string
