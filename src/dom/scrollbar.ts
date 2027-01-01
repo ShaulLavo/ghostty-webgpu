@@ -192,6 +192,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     private readonly abortListener: () => void,
   ) {
     this.snapshotValue = snapshot
+    this.renderHitTarget()
     this.renderSnapshot()
     this.renderThumb()
   }
@@ -210,6 +211,10 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
 
   get width(): number {
     return this.widthValue
+  }
+
+  private get empty(): boolean {
+    return maximumOffset(this.snapshotValue) === 0
   }
 
   consumeKeyDown(event: KeyboardEvent): boolean {
@@ -234,7 +239,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     if (isTouch(event) && !event.isPrimary) return false
     if (this.disposed || !this.hitTest(event)) return false
     consumeEvent(event)
-    if (maximumOffset(this.snapshotValue) === 0) return true
+    if (this.empty) return true
     this.element.focus({ preventScroll: true })
     this.notifyActivity()
     const geometry = this.readThumbGeometry()
@@ -314,6 +319,8 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
 
   hitTest(event: Pick<MouseEvent, 'clientX' | 'clientY' | 'target'>): boolean {
     if (this.disposed) return false
+    // Without scrollback only the gutter belongs to the scrollbar, not a canvas beneath it.
+    if (this.empty && event.target !== this.element.parentElement) return false
     return eventInsideElement(this.element, event)
   }
 
@@ -350,8 +357,10 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
     if (this.disposed) return false
     const next = validateSnapshot(snapshot)
     if (snapshotsEqual(this.snapshotValue, next)) return false
+    const wasEmpty = this.empty
     this.snapshotValue = next
-    if (maximumOffset(next) === 0) this.dismiss()
+    if (this.empty !== wasEmpty) this.renderHitTarget()
+    if (this.empty) this.dismiss()
     this.renderSnapshot()
     return true
   }
@@ -418,6 +427,10 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
       `Row ${snapshot.offset} of ${maximumOffset(snapshot)}`,
     )
     if (this.visibleValue) this.renderThumb()
+  }
+
+  private renderHitTarget(): void {
+    this.element.style.pointerEvents = this.empty ? 'none' : ''
   }
 
   private renderThumb(): void {
