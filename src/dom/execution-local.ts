@@ -104,14 +104,26 @@ interface FixedCellUpdate {
   report?: (cause: unknown) => void
 }
 
+// The padding keeps its drawn size, so only the part of a position inside the grid is scaled.
+function protocolPosition(
+  position: number,
+  padding: number,
+  drawnCell: number,
+  nativeCell: number,
+  count: number,
+): number {
+  const inside = position - padding
+  if (inside < 0) return position
+  if (inside >= drawnCell * count) return position + (nativeCell - drawnCell) * count
+  return padding + Math.floor((inside * nativeCell) / drawnCell)
+}
+
 // Only reports cross into native pixels. Selection, links and gestures use the displayed layout.
 function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalMouseInput {
   const { event, state } = input
   const local = state.geometry
   const { cellWidth, cellHeight } = nativeGrid(grid)
   if (cellWidth === local.cellWidth && cellHeight === local.cellHeight) return input
-  const x = Math.floor(((event.x - local.paddingLeft) * cellWidth) / local.cellWidth)
-  const y = Math.floor(((event.y - local.paddingTop) * cellHeight) / local.cellHeight)
   const geometry = {
     ...local,
     cellWidth,
@@ -120,7 +132,11 @@ function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalM
     screenHeight: local.paddingTop + grid.rows * cellHeight + local.paddingBottom,
   }
   return {
-    event: { ...event, x: x + local.paddingLeft, y: y + local.paddingTop },
+    event: {
+      ...event,
+      x: protocolPosition(event.x, local.paddingLeft, local.cellWidth, cellWidth, grid.columns),
+      y: protocolPosition(event.y, local.paddingTop, local.cellHeight, cellHeight, grid.rows),
+    },
     state: { ...state, geometry },
   }
 }
@@ -276,11 +292,7 @@ export class LocalTerminalExecution {
   get selectionIdentity(): SelectionIdentity | undefined {
     const summary = this.summaryValue
     if (!summary) return undefined
-    return {
-      generation: this.generation,
-      layout: summary.layout,
-      revision: summary.nativeRevision,
-    }
+    return { generation: this.generation, layout: summary.layout, revision: summary.nativeRevision }
   }
 
   get linkProjection(): LinkProjection | undefined {
@@ -293,11 +305,7 @@ export class LocalTerminalExecution {
       summary.nativeRevision !== this.session.revision
     )
       return undefined
-    return {
-      generation: this.generation,
-      layout: summary.layout,
-      revision: summary.nativeRevision,
-    }
+    return { generation: this.generation, layout: summary.layout, revision: summary.nativeRevision }
   }
 
   resolveLinkSnapshot(request: NativeLinkRequest) {
