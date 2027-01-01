@@ -1006,12 +1006,12 @@ export class TerminalSession<TEvent = unknown> {
 
   scrollWheel(delta: number, horizontal = false): TerminalMutationResult | TerminalInputResult {
     return this.runOperation(() => {
+      if (horizontal || delta === 0) return this.mutationResult()
       const alternateScroll =
         this.alternateScreen &&
         !this.mouseTracking &&
         this.terminal.isModeEnabled(TerminalMode.MouseAlternateScroll)
       if (!alternateScroll) return this.scroll(() => this.terminal.scrollBy(delta))
-      if (horizontal || delta === 0) return this.mutationResult()
       const prefix = this.terminal.isModeEnabled(TerminalMode.CursorKeys) ? '\u001bO' : '\u001b['
       const direction = delta < 0 ? 'A' : 'B'
       return this.publishInput(

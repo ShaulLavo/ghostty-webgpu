@@ -270,6 +270,11 @@ function wheelLineDelta(event: WheelEvent, layout: CommittedPointerLayout): numb
   return axis / layout.grid.cellHeight
 }
 
+function isSidewaysWheel(event: WheelEvent): boolean {
+  // Browsers can deliver a vertical wheel held with Shift as horizontal motion.
+  return event.deltaY === 0 && !event.shiftKey
+}
+
 function wheelLayoutSignature(layout: CommittedPointerLayout): string {
   return `${layout.grid.cellHeight}:${layout.grid.rows}`
 }
@@ -563,12 +568,13 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = projectPointerPosition(event, layout)
     const owner: WheelOwner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
     this.alignActiveOwnerForWheel(owner)
-    this.prepareWheelOwner(owner, layout, event.deltaY === 0)
+    const horizontal = isSidewaysWheel(event)
+    this.prepareWheelOwner(owner, layout, horizontal)
     const total = this.wheelResidualValue + wheelLineDelta(event, layout)
     const lines = wholeWheelLines(total)
     this.wheelResidualValue = total - lines
     if (lines !== 0)
-      this.routeWheelLines(lines, owner, projection, terminalModifiers(event), event.deltaY === 0)
+      this.routeWheelLines(lines, owner, projection, terminalModifiers(event), horizontal)
     event.preventDefault()
   }
 
