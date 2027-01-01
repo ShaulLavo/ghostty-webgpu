@@ -111,14 +111,16 @@ probeTokens.sort((left, right) => right.length - left.length)
 
 type ProbeContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-function probeCanvas(): OffscreenCanvas | HTMLCanvasElement | undefined {
+// A page canvas draws with the fonts of its document, an offscreen one with those of its realm.
+function probeCanvas(owner?: Document): OffscreenCanvas | HTMLCanvasElement | undefined {
+  if (owner) return owner.createElement('canvas')
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(1, 1)
   if (typeof document === 'undefined') return undefined
   return document.createElement('canvas')
 }
 
-function probeContext(): ProbeContext | undefined {
-  const context = probeCanvas()?.getContext('2d', { willReadFrequently: true })
+function probeContext(owner?: Document): ProbeContext | undefined {
+  const context = probeCanvas(owner)?.getContext('2d', { willReadFrequently: true })
   return (context ?? undefined) as ProbeContext | undefined
 }
 
@@ -154,10 +156,14 @@ function shapesTogether(context: ProbeContext, token: string, size: number): boo
 
 /**
  * Fallback without font bytes: a fixed list of programming ligatures, each kept only when the
- * browser draws it differently from its separate characters in the regular face.
+ * browser draws it differently from its separate characters in the regular face. `owner` is the
+ * document whose fonts draw the text; a worker omits it.
  */
-export function createProbeLigatureFinder(font: TerminalFittedFont): LigatureFinder {
-  const context = probeContext()
+export function createProbeLigatureFinder(
+  font: TerminalFittedFont,
+  owner?: Document,
+): LigatureFinder {
+  const context = probeContext(owner)
   if (!context) return new CachedFinder(() => [])
   const size = Math.max(8, Math.round(font.settings.size * 2))
   context.canvas.width = size * 8

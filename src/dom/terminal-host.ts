@@ -83,7 +83,8 @@ import {
   type TerminalFitMeasurementResult,
   type TerminalFitResult,
 } from './fit.js'
-import type { LigatureFinder, TerminalLigatures } from '../render/shared/ligatures/finder.js'
+import type { LigatureFinder } from '../render/shared/ligatures/finder.js'
+import { TerminalLigatureOwner } from '../render/shared/ligatures/terminal-ligatures.js'
 import { createTerminalScrollbar, type TerminalScrollbarController } from './scrollbar.js'
 import type {
   GhosttyWebGpuRenderer,
@@ -173,8 +174,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly rendererFactory?: GhosttyWebGpuRendererFactory
   private readonly bidi: boolean
   private readonly textBlink: boolean
-  private readonly ligatures: TerminalLigatures | undefined
-  private ligatureFinder?: Promise<LigatureFinder | undefined>
+  private readonly ligatures: TerminalLigatureOwner
   private readonly rendererMode: GhosttyWebGpuTerminalOptions['rendererMode']
   private readonly presentation: GhosttyWebGpuTerminalOptions['presentation']
   private readonly outputTimingLimits: OutputTimingLimits
@@ -260,7 +260,9 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.rendererFactory = options.rendererFactory ?? defaultRendererFactory
     this.bidi = options.bidi ?? false
     this.textBlink = options.textBlink ?? false
-    this.ligatures = execution.kind === 'sync' ? options.ligatures : undefined
+    this.ligatures = new TerminalLigatureOwner(
+      execution.kind === 'sync' ? options.ligatures : undefined,
+    )
     this.rendererMode = options.rendererMode
     this.presentation = options.presentation
     this.outputTimingLimits = outputTimingLimits(options.outputTiming)
@@ -519,7 +521,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (source && !liveDocument(source.root.ownerDocument)) this.losePresentation(source, true)
       this.checkMove(move.signal)
       const bidi = this.bidi ? await loadBidiMapper() : undefined
-      const ligatures = await this.ligatureFinder
+      const ligatures = await this.ligatures.prepareMove(parent.ownerDocument)
       await moveLocal(parent, execution, factory, move.signal, {
         source,
         environment: this.fitEnvironment,
@@ -529,14 +531,17 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         flush: () => this.writeQueue.flush(),
         options: (elements, appearance, font) => {
           applyRootBackground(elements.root, appearance)
-          return this.rendererOptions(elements, appearance, font, ligatures, true)
+          return this.rendererOptions(elements, appearance, font, ligatures.select(font), true)
         },
         rollback: () => {
           if (this.elementsValue && this.stateValue === TerminalLifecycle.open) {
             this.runUiOperation('move.rollback', () => execution.restoreBacking())
           }
         },
-        commit: (elements, staged, fit) => this.commitMove(elements, staged, fit, bidi),
+        commit: (elements, staged, fit) => {
+          ligatures.commit()
+          this.commitMove(elements, staged, fit, bidi)
+        },
       })
     } finally {
       signal?.removeEventListener('abort', cancel)
@@ -1190,14 +1195,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = font
     this.execution.commitLayout(font, elements.padding)
     this.input.updatePreeditAppearance(font, appearance.rendererTheme)
-    // One finder per terminal survives renderer restores and fallbacks.
-    // The font reader loads only when ligatures are on.
-    this.ligatureFinder ??= this.ligatures
-      ? import('../render/shared/ligatures/finder.js').then((module) =>
-          module.resolveLigatureFinder(this.ligatures, font),
-        )
-      : Promise.resolve(undefined)
-    const ligatures = await this.ligatureFinder
+    const ligatures = await this.ligatures.open(elements.canvas.ownerDocument, font)
     return this.execution.createRenderer(
       rendererFactory,
       this.rendererOptions(elements, appearance, font, ligatures, false),

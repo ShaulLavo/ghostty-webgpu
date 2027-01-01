@@ -403,6 +403,8 @@ glyph's color: with `minimumContrast` above 1, and in the DOM, where one span ha
 visible cursor draws per cell, whatever the cursor's blink phase, so typing inside `=>` shows
 both characters. Ligature ranges come from the regular face; bold and italic runs reuse them.
 Changing the font family after `open()` keeps the table read at open.
+In the main entry with `ligatures: true`, `moveTo` into another document checks again with the
+terminal's current font in that document.
 
 With `bidi: true` as well, BiDi applies first. Ligature ranges are still found on the logical
 text, but a run joins only if its cells appear on screen at consecutive columns in logical order
