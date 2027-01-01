@@ -16,12 +16,12 @@ async function openTerminal() {
   return terminal
 }
 
-function answerAndDispose(terminal: Terminal, answer: (data: string) => void) {
+function answerAndDispose(terminal: Terminal, disposeOn: string, answer: (data: string) => void) {
   const forwarded: string[] = []
   terminal.onData(({ bytes }) => forwarded.push(decoder.decode(bytes)))
   terminal.onData(({ bytes }) => answer(decoder.decode(bytes)))
   terminal.onData(({ bytes }) => {
-    if (decoder.decode(bytes) === 'x') terminal.dispose()
+    if (decoder.decode(bytes) === disposeOn) terminal.dispose()
   })
   return forwarded
 }
@@ -29,7 +29,7 @@ function answerAndDispose(terminal: Terminal, answer: (data: string) => void) {
 it('forwards a reply when a later listener disposes the terminal during the write', async () => {
   const terminal = await openTerminal()
   const onReturn: string[][] = []
-  const forwarded = answerAndDispose(terminal, (data) => {
+  const forwarded = answerAndDispose(terminal, 'x', (data) => {
     if (data !== 'x') return
     terminal.write('\x1b[5n')
     onReturn.push(forwarded.slice())
@@ -39,17 +39,17 @@ it('forwards a reply when a later listener disposes the terminal during the writ
   expect(forwarded).toEqual(['x', statusReply])
 })
 
-it('forwards everything in order when two events are unfinished at the disposal', async () => {
+it('forwards everything in order when a listener two writes deep disposes the terminal', async () => {
   const terminal = await openTerminal()
-  const forwarded = answerAndDispose(terminal, (data) => {
+  const forwarded = answerAndDispose(terminal, statusReply, (data) => {
     if (data === 'x') terminal.write('\x1b[5n')
     if (data === statusReply) terminal.sendInput('y')
   })
-  const last: string[] = []
-  terminal.onData(({ bytes }) => last.push(decoder.decode(bytes)))
+  const later: string[] = []
+  terminal.onData(({ bytes }) => later.push(decoder.decode(bytes)))
   terminal.sendInput('x')
   const produced = ['x', statusReply, 'y']
-  expect({ forwarded, last }).toEqual({ forwarded: produced, last: produced })
+  expect({ forwarded, later }).toEqual({ forwarded: produced, later: produced })
 })
 
 it('lets go of a disposed terminal whose data subscription is still held', async ({ skip }) => {
