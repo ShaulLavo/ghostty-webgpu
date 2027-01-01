@@ -9,6 +9,7 @@ beforeAll(async () => {
 afterAll(() => runtime.dispose())
 
 const control = { code: 'ControlLeft', key: 'Control' }
+const hidden = { key: 'Process', keyCode: 229 }
 const letter = { code: 'KeyN', key: 'n', isComposing: true }
 
 it.each([
@@ -59,6 +60,24 @@ it.each([false, true])(
     expect(input.output).toEqual([])
   },
 )
+
+it.each([
+  { name: 'a letter', press: { code: 'KeyA', key: 'a' }, up: {}, worker: false },
+  { name: 'a letter', press: { code: 'KeyA', key: 'a' }, up: {}, worker: true },
+  // Firefox hides the key from the page while an input method is active.
+  { name: 'a hidden letter', press: { code: 'KeyA', key: 'a' }, up: hidden, worker: false },
+  { name: 'a hidden letter', press: { code: 'KeyA', key: 'a' }, up: hidden, worker: true },
+])('releases $name held since before composing, worker $worker', async ({ press, up, worker }) => {
+  using input = await inputFixture(runtime, 'linux', {}, { worker })
+  input.session.write('\x1b[>11u')
+  input.key('keydown', press)
+  input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+  input.key('keydown', letter)
+  input.key('keydown', { ...press, repeat: true, isComposing: true })
+  input.key('keyup', { ...press, ...up, isComposing: true })
+  input.key('keyup', letter)
+  expect(input.output).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+})
 
 it('sends nothing for a modifier while composing without Kitty flags', async () => {
   using input = await inputFixture(runtime, 'linux')

@@ -213,7 +213,9 @@ function normalizedKeyInput(
 ): TerminalKeyInput {
   const isApplePlatform = platform === 'mac'
   const optionActsAsMeta = isApplePlatform && macOptionIsMeta && event.altKey
-  const composing = !optionActsAsMeta && isComposingKey(event, locallyComposing)
+  // Only a release whose press was sent gets here, and the program waits for it.
+  const release = event.type === 'keyup'
+  const composing = !release && !optionActsAsMeta && isComposingKey(event, locallyComposing)
   const optionText = optionActsAsMeta ? textWithoutOption(event) : undefined
   const text = optionText ?? browserKeyText(event, composing)
   const altGraphText =
