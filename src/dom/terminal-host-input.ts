@@ -47,6 +47,48 @@ function applyPreeditAppearance(
   style.minWidth = `${font.cssCellWidth}px`
 }
 
+/** Writes the overlay's font and colors when they change or after the page edits its styles. */
+class PreeditStyles {
+  private applied?: {
+    readonly view: HTMLElement
+    readonly font: TerminalFittedFont
+    readonly theme: TerminalRendererTheme
+  }
+  private edits?: MutationObserver
+
+  apply(view: HTMLElement, font: TerminalFittedFont, theme: TerminalRendererTheme): void {
+    this.noticeEdits()
+    const applied = this.applied
+    if (applied?.view === view && applied.font === font && applied.theme === theme) return
+    applyPreeditAppearance(view, font, theme)
+    this.watch(view)
+    this.applied = { view, font, theme }
+  }
+
+  /** Call before the terminal's own style writes, so `ownWritesDone` cannot hide a page edit. */
+  noticeEdits(): void {
+    if (!this.applied) return
+    if (this.edits!.takeRecords().length > 0) this.applied = undefined
+  }
+
+  ownWritesDone(): void {
+    if (this.applied) this.edits!.takeRecords()
+  }
+
+  release(): void {
+    this.applied = undefined
+    this.edits?.disconnect()
+  }
+
+  private watch(view: HTMLElement): void {
+    this.edits ??= new MutationObserver(() => {
+      this.applied = undefined
+    })
+    this.edits.disconnect()
+    this.edits.observe(view, { attributes: true, attributeFilter: ['style'] })
+  }
+}
+
 type HostInputOptions = Pick<
   GhosttyWebGpuTerminalFromSessionOptions,
   'copySelection' | 'inputHooks' | 'keyboard'
@@ -71,6 +113,7 @@ export class TerminalHostInput {
   private input?: DomInputController
   private lifecycle?: DomInputLifecycleController
   private preeditActive = false
+  private readonly preeditStyles = new PreeditStyles()
   private preeditBounds?: { view: HTMLElement; width: number; room: number }
   private inputFocused = false
   private compositionActive = false
@@ -190,7 +233,7 @@ export class TerminalHostInput {
       this.inputFocused = false
       this.compositionActive = false
       this.preeditActive = false
-      this.preeditBounds = undefined
+      this.releasePreedit()
     }
   }
 
@@ -236,15 +279,17 @@ export class TerminalHostInput {
     const summary = this.source.execution.submittedFrame
     if (!summary) return
     const grid = summary.grid
+    this.preeditStyles.noticeEdits()
     elements.positionTextarea({
       x: summary.padding.left + column * grid.cellWidth,
       y: summary.padding.top + viewport.y * grid.cellHeight,
     })
+    this.preeditStyles.ownWritesDone()
   }
 
   private updatePreedit(value: string): void {
     this.preeditActive = value.length > 0
-    if (!this.preeditActive) this.preeditBounds = undefined
+    if (!this.preeditActive) this.releasePreedit()
     const compositionView = this.source.elements()?.compositionView
     if (!compositionView) return
     if (this.preeditActive) {
@@ -256,6 +301,12 @@ export class TerminalHostInput {
     compositionView.textContent = value
     compositionView.classList.toggle('active', this.preeditActive)
     this.updatePreeditVisibility(compositionView)
+    this.preeditStyles.ownWritesDone()
+  }
+
+  private releasePreedit(): void {
+    this.preeditBounds = undefined
+    this.preeditStyles.release()
   }
 
   private updatePreeditVisibility(compositionView: HTMLElement): void {
@@ -294,10 +345,11 @@ export class TerminalHostInput {
     if (!this.preeditActive || !font) return
     const compositionView = this.source.elements()?.compositionView
     if (!compositionView) {
-      this.preeditBounds = undefined
+      this.releasePreedit()
       return
     }
-    applyPreeditAppearance(compositionView, font, theme)
+    this.preeditStyles.apply(compositionView, font, theme)
     this.updatePreeditVisibility(compositionView)
+    this.preeditStyles.ownWritesDone()
   }
 }
