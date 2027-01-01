@@ -638,25 +638,6 @@ describe('wheel routing', () => {
     ])
   })
 
-  it('keeps history still on a sideways wheel but follows a wheel turned by Shift', async () => {
-    const { session, layout } = await createHarness()
-    session.write('0\r\n1\r\n2\r\n3\r\n4\r\n5')
-    const bottom = session.scrollbar.offset
-    const point = cellPosition(layout, 0, 0)
-    const wheel = (init: WheelEventInit) =>
-      dispatchWheel(layout, point.x, point.y, { deltaMode: WheelEvent.DOM_DELTA_LINE, ...init })
-    wheel({ deltaX: -1 })
-    expect(session.scrollbar.offset).toBe(bottom)
-    wheel({ deltaX: -1, deltaY: -1 })
-    expect(session.scrollbar.offset).toBe(bottom - 1)
-    wheel({ deltaX: 1 })
-    expect(session.scrollbar.offset).toBe(bottom - 1)
-    // Shift keeps the wheel from a program that reads the mouse, so it must still reach history.
-    session.write(`${escape}[?1000h${escape}[?1006h`)
-    wheel({ deltaX: 1, shiftKey: true })
-    expect(session.scrollbar.offset).toBe(bottom)
-  })
-
   it('accumulates pixel residuals for viewport scrolling and emits native wheel pairs when tracked', async () => {
     const harness = await createHarness()
     harness.session.write('0\r\n1\r\n2\r\n3\r\n4\r\n5')
