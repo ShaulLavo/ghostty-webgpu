@@ -369,8 +369,7 @@ export class LocalTerminalExecution {
     mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
     mouseTracking: () => this.session.mouseTracking,
     resetMouseTracking: () => this.session.resetMouseTracking(),
-    scrollWheel: (delta: number, horizontal: boolean) =>
-      this.session.scrollWheel(delta, horizontal),
+    scrollWheel: (delta: number) => this.session.scrollWheel(delta),
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),
