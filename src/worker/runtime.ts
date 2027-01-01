@@ -46,6 +46,7 @@ import {
   workerOperationTimeout,
   workerSurfacePrepared,
 } from './protocol.js'
+import { ligatureFace } from './ligature-face.js'
 import { RowDeltaEncoder } from './frame-codec.js'
 import {
   serializeWorkerFailure,
@@ -380,29 +381,27 @@ export class TerminalWorkerRuntime {
     this.shared.addFaces(faces)
   }
 
-  private measuredFontSettings(settings: TerminalFontSettings): TerminalFontSettings {
-    const matching = this.faces.filter(
+  private matchingFaces(settings: TerminalFontSettings): FontFace[] {
+    return this.faces.filter(
       (face) =>
         face.family === settings.family &&
         face.style === 'normal' &&
         (face.weight === String(settings.weight) ||
           (face.weight === 'normal' && settings.weight === 400)),
     )
-    const [face, ...others] = matching
+  }
+
+  private measuredFontSettings(settings: TerminalFontSettings): TerminalFontSettings {
+    const [face, ...others] = this.matchingFaces(settings)
     if (!face || others.length > 0) return settings
     const metrics = this.faceMetrics.get(face)
     return metrics ? { ...settings, metrics } : settings
   }
 
   private async regularFaceSource(settings: TerminalFontSettings): Promise<LigatureSource> {
-    const index = this.faces.findIndex(
-      (face) =>
-        face.family === settings.family &&
-        face.style === 'normal' &&
-        (face.weight === String(settings.weight) ||
-          (face.weight === 'normal' && settings.weight === 400)),
-    )
-    return (await this.ligatureSources)?.[index]
+    const sources = await this.ligatureSources
+    const face = ligatureFace(this.matchingFaces(settings))
+    return face && sources?.[this.faces.indexOf(face)]
   }
 
   private native(): LocalTerminalExecution {

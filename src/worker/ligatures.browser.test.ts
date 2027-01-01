@@ -1,7 +1,11 @@
 import { testFontUrl } from '../tests/fonts.js'
 import { afterEach, expect, it } from 'vitest'
 import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
-import { Terminal as WorkerTerminal, TerminalWorkerPool } from '../../dist/worker/index.js'
+import {
+  Terminal as WorkerTerminal,
+  TerminalWorkerPool,
+  type WorkerTerminalOptions,
+} from '../../dist/worker/index.js'
 import { WorkerTerminalExecution } from '../../dist/worker/execution.js'
 import { TerminalHost } from '../../dist/dom/terminal-host.js'
 import { terminalWasmAssets } from '../../dist/core/assets.js'
@@ -18,24 +22,28 @@ afterEach(async () => {
   for (const container of containers.splice(0)) container.remove()
 })
 
+const plainFont = new URL(
+  '../../bench/fixtures/correctness/NotoSansMono-Regular.ttf',
+  import.meta.url,
+)
+const joinedFont = new URL(
+  '../render/shared/atlas/constraint-fixtures/JetBrainsMonoNerdFont-Regular.ttf',
+  import.meta.url,
+)
+
+async function fontBytes(url: URL) {
+  return new Uint8Array(await (await fetch(url)).arrayBuffer())
+}
+
 async function switchedTerminal(pool: TerminalWorkerPool, ligatures: boolean) {
-  const plain = new URL(
-    '../../bench/fixtures/correctness/NotoSansMono-Regular.ttf',
-    import.meta.url,
-  )
-  const joined = new URL(
-    '../render/shared/atlas/constraint-fixtures/JetBrainsMonoNerdFont-Regular.ttf',
-    import.meta.url,
-  )
-  const load = async (url: URL) => new Uint8Array(await (await fetch(url)).arrayBuffer())
   const execution = await WorkerTerminalExecution.create({
     assets: { wasm: terminalWasmAssets.native.href, bridge: terminalWasmAssets.bridge.href },
     pool,
     backend: 'webgl',
     appearance: { font: { family: 'Noto', size: 16 }, cursor: { blink: false } },
     faces: [
-      { family: 'Noto', source: { bytes: await load(plain) } },
-      { family, source: { bytes: await load(joined) } },
+      { family: 'Noto', source: { bytes: await fontBytes(plainFont) } },
+      { family, source: { bytes: await fontBytes(joinedFont) } },
     ],
     ligatures,
   })
@@ -48,14 +56,36 @@ async function switchedTerminal(pool: TerminalWorkerPool, ligatures: boolean) {
   }
 }
 
-async function rowPixels(
-  ligatures: boolean,
-  pool?: TerminalWorkerPool,
-): Promise<{ pixels: Uint8Array; width: number; cell: number }> {
-  const container = document.createElement('div')
-  container.style.cssText = 'width:480px;height:120px;position:relative'
-  document.body.append(container)
-  containers.push(container)
+async function splitFamilyTerminal(
+  latinFirst: boolean,
+  ligatures: WorkerTerminalOptions['ligatures'],
+) {
+  const latin = {
+    family,
+    source: { bytes: await fontBytes(joinedFont) },
+    descriptors: { unicodeRange: 'U+0000-00FF' },
+  }
+  const cyrillic = {
+    family,
+    source: { bytes: await fontBytes(plainFont) },
+    descriptors: { unicodeRange: 'U+0400-04FF' },
+  }
+  return WorkerTerminal.create({
+    accessibility: false,
+    appearance: { font: { family, size: 16 }, cursor: { blink: false } },
+    backend: 'webgl',
+    fonts: latinFirst ? [latin, cyrillic] : [cyrillic, latin],
+    ligatures,
+  })
+}
+
+interface RowPixels {
+  readonly pixels: Uint8Array
+  readonly width: number
+  readonly cell: number
+}
+
+async function rowPixels(ligatures: boolean, pool?: TerminalWorkerPool): Promise<RowPixels> {
   const terminal = pool
     ? await switchedTerminal(pool, ligatures)
     : await WorkerTerminal.create({
@@ -65,7 +95,15 @@ async function rowPixels(
         fonts: [{ family, source: { url: testFontUrl } }],
         ligatures,
       })
+  return terminalPixels(terminal)
+}
+
+async function terminalPixels(terminal: TerminalApi): Promise<RowPixels> {
   active.push(terminal)
+  const container = document.createElement('div')
+  container.style.cssText = 'width:480px;height:120px;position:relative'
+  document.body.append(container)
+  containers.push(container)
   await terminal.open(container)
   await terminal.write('\x1b[?25la=>b')
   const canvas = container.querySelector('canvas')!
@@ -119,3 +157,16 @@ it.each([false, true])('joins runs with the face selected at open (pool %s)', as
     false,
   )
 })
+
+it.each([true, false])(
+  'joins runs in a family split by unicode range (Latin declared first %s)',
+  async (latinFirst) => {
+    await requireWorkerWebGl()
+    const explicit = { font: await fontBytes(joinedFont) }
+    const off = await terminalPixels(await splitFamilyTerminal(latinFirst, false))
+    const named = await terminalPixels(await splitFamilyTerminal(latinFirst, explicit))
+    const automatic = await terminalPixels(await splitFamilyTerminal(latinFirst, true))
+    expect(cellsDiffer(named.pixels, off.pixels, off.width, off.cell, 1, 3)).toBe(true)
+    expect(automatic.pixels).toEqual(named.pixels)
+  },
+)

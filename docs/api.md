@@ -391,7 +391,9 @@ in the main-thread or worker `Terminal.create` options to opt in:
   rejects `open()`. While painting, nested lookups stop at depth 8, and a segment that exhausts
   its work budget draws per cell.
 - `ligatures: true` in the worker entry reads the same table from the matching regular face in
-  `fonts`. Without usable bytes, and always in the main entry, it uses the probe fallback.
+  `fonts`. In a family split by `unicodeRange`, that is the face that draws ASCII. Without usable
+  bytes, when several faces can draw ASCII, and always in the main entry, it uses the probe
+  fallback.
 - The probe fallback checks a fixed list of about 70 common programming ligatures. It keeps a
   sequence only when the browser draws it differently from its separate characters in the
   regular face. Fonts with other contextual alternates draw them per cell.
