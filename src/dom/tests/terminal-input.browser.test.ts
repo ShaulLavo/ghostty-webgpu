@@ -1342,6 +1342,7 @@ describe('Terminal DOM host', () => {
       })
 
       dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
+      dispatchKey(textarea, 'keyup', { code: 'NumpadDecimal', key })
       session.write('\x1b[>11u')
       dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
 
