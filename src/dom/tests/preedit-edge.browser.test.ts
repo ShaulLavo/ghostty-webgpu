@@ -1,11 +1,16 @@
 import { expect, it, onTestFinished } from 'vitest'
 import { page } from 'vitest/browser'
-import { Terminal } from '../../../dist/index.js'
+import { Terminal, type TerminalAppearanceOptions } from '../../../dist/index.js'
+
+const accentFontUrl = new URL(
+  '../../render/shared/atlas/constraint-fixtures/JetBrainsMonoNerdFont-Regular.ttf',
+  import.meta.url,
+).href
 
 interface ComposeOptions {
   readonly bidi?: boolean
   readonly direction?: 'ltr' | 'rtl'
-  readonly font?: { readonly lineHeight: number; readonly size: number }
+  readonly font?: TerminalAppearanceOptions['font']
   readonly line?: number
 }
 
@@ -65,8 +70,15 @@ it('keeps the end of a long preedit visible on a right-to-left page', async () =
 })
 
 it('paints accents that reach above a tight line height', async () => {
+  // System monospace fonts differ in how far the accent reaches above the row.
+  const family = 'PreeditAccent'
+  const face = await new FontFace(family, `url(${JSON.stringify(accentFontUrl)})`).load()
+  document.fonts.add(face)
+  onTestFinished(() => {
+    document.fonts.delete(face)
+  })
   const { terminal, overlay } = await compose('', 3, '\u1ebe', {
-    font: { lineHeight: 0.8, size: 40 },
+    font: { family, lineHeight: 0.6, size: 40 },
     line: 2,
   })
   const painted = await page.screenshot({ element: terminal.element!, save: false, scale: 'css' })
