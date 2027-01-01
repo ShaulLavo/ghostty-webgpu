@@ -135,10 +135,7 @@ type NativeCommands = Pick<
   WorkerSessionInput
 
 export interface WorkerCommands extends NativeCommands {
-  scrollWheel(
-    delta: number,
-    horizontal: boolean,
-  ): ReturnType<LocalTerminalExecution['pointer']['scrollWheel']>
+  scrollWheel(delta: number): ReturnType<LocalTerminalExecution['pointer']['scrollWheel']>
   resetMouseTracking(): void
   open(canvas: OffscreenCanvas, layout: WorkerLayout): TerminalFittedFont
   layout(layout: WorkerLayout): void
