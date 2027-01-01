@@ -104,6 +104,11 @@ const modifierDefinitions: readonly ModifierDefinition[] = Object.freeze([
   { left: 'MetaLeft', name: 'super', right: 'MetaRight', state: 'Meta' },
 ])
 
+/** The modifier keys and the two locks key reports carry. Ghostty reports these while composing. */
+const modifierAndLockCodes: ReadonlySet<string> = new Set(
+  modifierDefinitions.flatMap(({ left, right }) => [left, right]).concat('CapsLock', 'NumLock'),
+)
+
 export type InputPlatform = 'mac' | 'linux' | 'windows'
 
 function inputPlatform(): InputPlatform {
@@ -1024,8 +1029,8 @@ class BrowserInputController implements DomInputController {
       )
       if (admission !== this.encodingGeneration) return
       if (event.type === 'keydown' && !event.repeat) {
-        // Ghostty reports modifiers while composing, so their release has to follow.
-        const composing = input.composing && !modifierDefinition(event.code)
+        // What is reported while composing needs its release too. A remap can change the key.
+        const composing = input.composing && !modifierAndLockCodes.has(input.code)
         if (composing) this.composingKeyPresses.set(event.code, event.isComposing)
         if (!composing) {
           this.composingKeyPresses.delete(event.code)

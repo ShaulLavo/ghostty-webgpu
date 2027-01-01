@@ -32,6 +32,34 @@ it.each([
   },
 )
 
+it.each([
+  { code: 'CapsLock', number: 57358, worker: false },
+  { code: 'CapsLock', number: 57358, worker: true },
+  { code: 'NumLock', number: 57360, worker: false },
+  { code: 'NumLock', number: 57360, worker: true },
+])('releases $code pressed while composing, worker $worker', async ({ code, number, worker }) => {
+  using input = await inputFixture(runtime, 'linux', {}, { worker })
+  input.session.write('\x1b[>11u')
+  input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+  input.key('keydown', { code, key: code, isComposing: true })
+  input.key('keyup', { code, key: code, isComposing: true })
+  expect(input.output).toEqual([`\x1b[${number}u`, `\x1b[${number};1:3u`])
+})
+
+it.each([false, true])(
+  'sends nothing for a Control key remapped to Escape while composing, worker %s',
+  async (worker) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>11u')
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    const escape = { code: 'ControlRight', key: 'Escape' }
+    input.key('keydown', { ...escape, isComposing: true })
+    input.textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    input.key('keyup', escape)
+    expect(input.output).toEqual([])
+  },
+)
+
 it('sends nothing for a modifier while composing without Kitty flags', async () => {
   using input = await inputFixture(runtime, 'linux')
   input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
