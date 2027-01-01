@@ -1044,14 +1044,16 @@ class BrowserInputController implements DomInputController {
           .then((bytes) => {
             if (this.disposed || generation !== this.encodingGeneration) return
             this.notifyKey(event, bytes)
-            if (bytes.length === 0 && this.forwardedKeyPresses.get(event.code)?.event === event)
-              this.forwardedKeyPresses.delete(event.code)
+            if (bytes.length === 0) this.forgetSilentPress(event)
           })
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
         return
       }
       const bytes = this.publishKey(event, input)
-      if (bytes.length === 0) return
+      if (bytes.length === 0) {
+        this.forgetSilentPress(event)
+        return
+      }
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
       event.preventDefault()
@@ -1071,6 +1073,12 @@ class BrowserInputController implements DomInputController {
     if (!event.repeat) this.composingKeyPresses.set(event.code, event.isComposing)
   }
 
+  /** A press that sent nothing owes no release, even if the program starts asking for them. */
+  private forgetSilentPress(event: KeyboardEvent): void {
+    if (this.forwardedKeyPresses.get(event.code)?.event !== event) return
+    this.forwardedKeyPresses.delete(event.code)
+  }
+
   private releaseHeld(press: TerminalKeyInput, event: KeyboardEvent): void {
     if (!this.forwardedKeyPresses.delete(event.code)) return
     this.sendRelease(this.heldRelease(press, event))
@@ -1082,7 +1090,8 @@ class BrowserInputController implements DomInputController {
     const held = this.forwardedKeyPresses.get(event.code)
     if (!held) return
     this.forwardedKeyPresses.delete(event.code)
-    const release = this.heldRelease(held.input, event)
+    const typed = this.typedOnRelease(held.input, event)
+    const release = this.heldRelease(held.input, event, typed)
     if (this.options.encoding) {
       event.preventDefault()
       this.sendRelease(release)
@@ -1095,13 +1104,28 @@ class BrowserInputController implements DomInputController {
     }
   }
 
+  /** Shift can change what a key types while it is down. Ghostty on Linux reports that on release. */
+  private typedOnRelease(press: TerminalKeyInput, event: KeyboardEvent): string {
+    if (event.key === press.text || press.text.length === 0) return press.text
+    // The text is part of which key a keypad key is, and a remap makes it another key's.
+    if (event.code.startsWith('Numpad') || terminalKeyCode(event) !== press.code) return press.text
+    const optionActsAsMeta =
+      this.platform === 'mac' && event.altKey && this.options.hooks?.macOptionIsMeta?.() === true
+    const optionText = optionActsAsMeta ? textWithoutOption(event) : undefined
+    return optionText ?? (browserKeyText(event, false) || press.text)
+  }
+
   /** A key goes up as what it went down as. By then its event can name another key or none. */
-  private heldRelease(press: TerminalKeyInput, latest: KeyboardEvent): TerminalKeyInput {
+  private heldRelease(
+    press: TerminalKeyInput,
+    latest: KeyboardEvent,
+    text = press.text,
+  ): TerminalKeyInput {
     const active = activeModifiers(latest, this.pressedModifierCodes)
     const altGraphText =
       this.platform === 'windows' && press.text.length > 0 && latest.getModifierState('AltGraph')
     const modifiers = altGraphText ? withoutAltGraph(active) : active
-    return { ...press, action: 'release', composing: false, modifiers }
+    return { ...press, action: 'release', composing: false, modifiers, text }
   }
 
   private publishKey(event: KeyboardEvent, input: TerminalKeyInput) {

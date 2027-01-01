@@ -103,6 +103,9 @@ const pairs: readonly {
   },
 ]
 
+/** A worker terminal learns after the key whether it sent anything. */
+const acknowledged = () => new Promise((resolve) => setTimeout(resolve))
+
 const endings = ['a key up', 'a key up while composing', 'blur'] as const
 
 describe.each([false, true])('worker %s', (worker) => {
@@ -176,6 +179,90 @@ describe.each([false, true])('worker %s', (worker) => {
       '\x1b[57403;2:2u',
       '\x1b[57403;2:3u',
     ])
+  })
+
+  it('owes no release for a Command key that sent nothing', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true })
+    input.key('keyup', command)
+    await acknowledged()
+    input.session.write('\x1b[>11u')
+    input.key('keydown', s)
+    input.key('keyup', s)
+    expect(input.output).toEqual(['\x1b[115u', '\x1b[115;1:3u'])
+  })
+
+  it.each(['a key up', 'blur'])('owes no release for a silent Shift, on %s', async (ending) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>3u')
+    input.key('keydown', shift)
+    await acknowledged()
+    input.session.write('\x1b[>11u')
+    if (ending === 'blur') input.controller.interrupt()
+    else input.key('keyup', { ...shift, shiftKey: false })
+    expect(input.output).toEqual([])
+  })
+
+  it('still releases a key whose repeats sent nothing', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.key('keydown', s)
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true, repeat: true })
+    await acknowledged()
+    input.session.write('\x1b[>11u')
+    input.key('keyup', s)
+    expect(input.output).toEqual(['s', '\x1b[115;1:3u'])
+  })
+
+  it('releases a key that sent nothing until it repeated', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true })
+    await acknowledged()
+    input.session.write('\x1b[>11u')
+    input.key('keydown', { ...s, metaKey: true, repeat: true })
+    input.key('keyup', { ...s, metaKey: true })
+    expect(input.output).toEqual(['\x1b[115;9:2u', '\x1b[115;9:3u'])
+  })
+
+  it.each([
+    { name: 'A', down: a, up: { code: 'KeyA', key: 'A', shiftKey: true }, sent: '97:65;2' },
+    {
+      name: 'Equal',
+      down: { code: 'Equal', key: '=' },
+      up: { code: 'Equal', key: '+', shiftKey: true },
+      sent: '61:43;2',
+    },
+    {
+      name: 'the French 1 key after Shift went up',
+      down: { code: 'Digit1', key: '1', shiftKey: true },
+      up: { code: 'Digit1', key: '&' },
+      sent: '49;1',
+    },
+    {
+      name: 'A under a hidden name',
+      down: a,
+      up: { ...a, ...hidden, shiftKey: true },
+      sent: '97;2',
+    },
+  ])('reports what $name types on its release', async ({ down, up, sent }) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>15u')
+    input.key('keydown', down)
+    input.output.length = 0
+    input.key('keyup', up)
+    expect(input.output).toEqual([`\x1b[${sent}:3u`])
+  })
+
+  it('reports the letter under Option when Option is Alt', async () => {
+    const hooks = { macOptionIsMeta: () => true }
+    using input = await inputFixture(runtime, 'mac', hooks, { worker })
+    input.session.write('\x1b[>15u')
+    input.key('keydown', { code: 'KeyD', key: '∂', altKey: true })
+    input.output.length = 0
+    input.key('keyup', { code: 'KeyD', key: 'Î', altKey: true, shiftKey: true })
+    expect(input.output).toEqual(['\x1b[100:68;4:3u'])
   })
 
   it('releases a key whose press moved focus away and back', async () => {
