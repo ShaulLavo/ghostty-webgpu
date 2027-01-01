@@ -1106,7 +1106,8 @@ class BrowserInputController implements DomInputController {
 
   /** Shift can change what a key types while it is down. Ghostty on Linux reports that on release. */
   private typedOnRelease(press: TerminalKeyInput, event: KeyboardEvent): string {
-    if (event.key === press.text || press.text.length === 0) return press.text
+    if (press.text.length === 0) return press.text
+    if (event.key === press.text && !event.altKey) return press.text
     // The text is part of which key a keypad key is, and a remap makes it another key's.
     if (event.code.startsWith('Numpad') || terminalKeyCode(event) !== press.code) return press.text
     const optionActsAsMeta =
