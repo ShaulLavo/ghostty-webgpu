@@ -14,6 +14,8 @@ import {
 import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
 
 function leadingCursorColumn(snapshot: RendererTextFrameSnapshot): number | undefined {
+  // BiDi rows paint the cursor away from its logical column.
+  if (snapshot.paintedCursor) return snapshot.paintedCursor.x
   const viewport = snapshot.cursor.viewport
   if (!viewport) return undefined
   if (!viewport.wideTail) return viewport.x
@@ -245,7 +247,14 @@ export class TerminalHostInput {
     }
     compositionView.textContent = value
     compositionView.classList.toggle('active', this.preeditActive)
-    compositionView.hidden = !this.preeditActive
+    this.updatePreeditVisibility(compositionView)
+  }
+
+  private updatePreeditVisibility(compositionView: HTMLElement): void {
+    const summary = this.source.execution.submittedFrame
+    // Scrolled away from the caret, the overlay would cover unrelated text.
+    const offscreen = summary !== undefined && !summary.cursor.viewport
+    compositionView.hidden = !this.preeditActive || offscreen
   }
 
   updatePreeditAppearance(
@@ -256,5 +265,6 @@ export class TerminalHostInput {
     const compositionView = this.source.elements()?.compositionView
     if (!compositionView) return
     applyPreeditAppearance(compositionView, font, theme)
+    this.updatePreeditVisibility(compositionView)
   }
 }
