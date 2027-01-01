@@ -1,3 +1,4 @@
+import type { TerminalAppearance } from '../term/types.js'
 import { terminalTouchAction } from './touch.js'
 
 export interface TerminalElementPadding {
@@ -274,4 +275,10 @@ export function createTerminalElements(
     padding,
     abortController,
   )
+}
+
+// Renderers leave default cells transparent; the root fills the grid, padding and fit remainder.
+export function applyRootBackground(root: HTMLElement, appearance: TerminalAppearance): void {
+  const { r, g, b } = appearance.rendererTheme.background
+  root.style.backgroundColor = `rgb(${r} ${g} ${b} / ${appearance.backgroundOpacity})`
 }

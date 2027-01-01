@@ -3,6 +3,7 @@ import { GhosttyRuntime } from '../../core/runtime.js'
 import { RendererMode } from '../../render/shared/types.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { Terminal } from '../terminal.js'
+import { addFont, container, iframeDocument } from './font-documents.js'
 
 const triangle = new URL('./fixtures/font-resource/before.woff2', import.meta.url).href
 const rectangle = new URL('./fixtures/font-resource/replacement.woff2', import.meta.url).href
@@ -21,29 +22,6 @@ beforeAll(async () => {
   runtime = await GhosttyRuntime.create()
 })
 afterAll(() => runtime.dispose())
-
-async function addFont(doc: Document, name: string, url: string) {
-  const { FontFace } = doc.defaultView as Window & typeof globalThis
-  const face = new FontFace(name, `url(${url})`)
-  doc.fonts.add(await face.load())
-  onTestFinished(() => void doc.fonts.delete(face))
-}
-
-function container(doc: Document) {
-  const host = doc.createElement('div')
-  host.style.cssText = 'width:360px;height:160px'
-  doc.body.append(host)
-  onTestFinished(() => host.remove())
-  return host
-}
-
-function iframeDocument() {
-  const iframe = document.createElement('iframe')
-  iframe.style.cssText = 'width:400px;height:200px'
-  document.body.append(iframe)
-  onTestFinished(() => iframe.remove())
-  return iframe.contentDocument!
-}
 
 async function open(host: HTMLElement, rendererMode: GlyphRendererMode, name = family) {
   const terminal = await Terminal.create({
