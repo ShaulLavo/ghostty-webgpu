@@ -10,6 +10,7 @@ export function workerLayout(
   desiredPadding: TerminalElementPadding,
   scrollbarWidth: number,
   autoFit: boolean,
+  opening: boolean,
   environment?: Partial<TerminalFitEnvironment>,
 ): WorkerLayout {
   const root = elements.root
@@ -22,6 +23,7 @@ export function workerLayout(
     padding: autoFit ? canonicalPadding(desiredPadding, pixelRatio) : desiredPadding,
     scrollbarWidth: autoFit ? canonicalScrollbarWidth(scrollbarWidth, pixelRatio) : scrollbarWidth,
     autoFit,
+    opening,
   }
 }
 

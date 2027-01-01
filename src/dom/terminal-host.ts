@@ -279,6 +279,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       renderWhenOffscreen: options.renderWhenOffscreen === true,
       environment: this.fitEnvironment,
       scrollbarWidth: this.scrollbarWidthValue,
+      opening: () => this.stateValue === TerminalLifecycle.opening,
       elements: () => this.elementsValue,
       padding: this.padding,
       applyFit: (result) => this.applyFit(result),

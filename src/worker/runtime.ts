@@ -467,18 +467,20 @@ export class TerminalWorkerRuntime {
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
     if (layout.autoFit) execution.commands.resize(grid)
-    else if (fontChanged) {
-      const cells = initial ? this.initialize.appearance?.grid : explicit
-      execution.syncFixedCellSize((cause) => this.fail(cause), cells)
-    }
+    else if (fontChanged) execution.syncFixedCellSize((cause) => this.fail(cause), explicit)
     if (deferred) return
     this.renderer?.resize({ columns, rows })
     this.renderer?.refreshRows?.(0, rows - 1)
   }
 
+  private applyPageLayout(layout: WorkerLayout): void {
+    // The display can change while opening. Cells given at creation survive until it is done.
+    this.applyLayout(layout, false, layout.opening ? this.initialize.appearance?.grid : undefined)
+  }
+
   private async open(canvas: OffscreenCanvas, layout: WorkerLayout): Promise<TerminalFittedFont> {
     if (this.renderer) throw workerError('protocol', 'open', { opened: true })
-    this.applyLayout(layout)
+    this.applyPageLayout(layout)
     const execution = this.native()
     const font = this.fit(layout)
     const option = this.initialize.ligatures
@@ -751,7 +753,7 @@ export class TerminalWorkerRuntime {
       case WorkerCommand.open:
         return this.open(...request.args)
       case WorkerCommand.layout:
-        return this.applyLayout(...request.args)
+        return this.applyPageLayout(...request.args)
       case WorkerCommand.setAppearance: {
         const family = request.args[0].font?.family
         if (family && !this.sharedFaces.some((face) => face.family === family))
@@ -903,7 +905,7 @@ export class TerminalWorkerRuntime {
   private prepareSurface(id: number, layout: WorkerLayout, foreground: boolean): void {
     const execution = this.native()
     this.foreground = foreground
-    this.applyLayout(layout)
+    this.applyPageLayout(layout)
     const prepared = execution.surface.prepare(() => this.canPrepare())
     // A later drain, layout, foreground transition or write may be needed to finish the draw.
     void Promise.resolve(prepared)

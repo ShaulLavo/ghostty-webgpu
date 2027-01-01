@@ -14,6 +14,7 @@ import {
   createTerminalFitController,
   gridEquals,
   measurePresentation,
+  terminalPixelRatio,
   type TerminalFitResult,
   type TerminalFitController,
   type TerminalFitEnvironment,
@@ -33,6 +34,7 @@ interface SurfaceHost {
   readonly renderWhenOffscreen: boolean
   readonly environment?: Partial<TerminalFitEnvironment>
   readonly scrollbarWidth: number
+  opening(): boolean
   elements(): TerminalElements | undefined
   readonly padding?: TerminalElementPaddingInput
   applyFit(result: TerminalFitResult): void
@@ -58,6 +60,7 @@ export class TerminalHostSurface {
   private located = false
   private layoutIdentity = 0
   private workerPadding?: TerminalElementPadding
+  private workerRatio?: number
   private reobserve?: () => void
 
   constructor(
@@ -284,28 +287,30 @@ export class TerminalHostSurface {
   measure(elements: TerminalElements) {
     // A new pixel ratio must round the requested padding, not the last submitted padding.
     this.workerPadding ??= elements.padding
-    return workerLayout(
+    const layout = workerLayout(
       elements,
       ++this.layoutIdentity,
       this.workerPadding,
       this.host.scrollbarWidth,
       this.host.autoFit,
+      this.host.opening(),
       this.host.environment,
     )
+    this.workerRatio = layout.pixelRatio
+    return layout
   }
 
   private observeLayout(elements: TerminalElements, worker: WorkerTerminalExecution) {
-    return this.trackSize(
-      observeWorkerLayout(
-        elements,
-        () => {
-          const layout = this.measure(elements)
-          this.host.flush()
-          void worker.layout(layout).catch((cause: unknown) => this.host.report(cause, 'layout'))
-        },
-        this.host.environment,
-      ),
-    )
+    const { autoFit, environment } = this.host
+    const update = () => {
+      const layout = this.measure(elements)
+      this.host.flush()
+      void worker.layout(layout).catch((cause: unknown) => this.host.report(cause, 'layout'))
+    }
+    const dispose = this.trackSize(observeWorkerLayout(elements, update, environment))
+    // The display can change while the worker opens, before the subscription exists.
+    if (!autoFit && terminalPixelRatio(elements.root, environment) !== this.workerRatio) update()
+    return dispose
   }
 
   prepare(): SurfacePreparation | Promise<SurfacePreparation> {

@@ -15,6 +15,7 @@ async function mount(
   width: number,
   options: Pick<WorkerTerminalOptions, 'autoFit' | 'padding' | 'scrollbar' | 'fitEnvironment'> = {},
   grid: Partial<TerminalGrid> = { columns: 7, rows: 3 },
+  opened: (terminal: Terminal | WorkerTerminal) => void = () => {},
 ) {
   if (mode !== 'page') await requireWorkerWebGl()
   const host = document.createElement('div')
@@ -39,6 +40,7 @@ async function mount(
           pool,
         })
   onTestFinished(() => terminal.dispose())
+  terminal.on('open', () => opened(terminal))
   await terminal.open(host)
   await expect.poll(() => terminal.submittedFrame).toBeDefined()
   return { host, terminal }
@@ -224,6 +226,105 @@ it.each(fixedModes)('%s preserves explicit fixed cells on open and preparation',
     pixelRatio: 2,
   })
 })
+
+const openingChanges = fixedModes.flatMap((mode) =>
+  (['open', 'subscribe'] as const).map((when) => ({ mode, when })),
+)
+
+it.each(openingChanges)(
+  '$mode keeps explicit fixed cells when DPR changes during $when',
+  async ({ mode, when }) => {
+    let ratio = 1
+    let reads = 0
+    let notify = () => {}
+    const cells = { cellWidth: 18, cellHeight: 31, pixelRatio: 1 }
+    const { terminal } = await mount(
+      mode,
+      420,
+      {
+        autoFit: false,
+        fitEnvironment: {
+          getPixelRatio() {
+            reads += 1
+            // The opening measurement sees 1. Every later read sees the new display.
+            if (when === 'open' && reads === 2) ratio = 2
+            return ratio
+          },
+          subscribePixelRatio(callback) {
+            notify = callback
+            if (when === 'subscribe') {
+              ratio = 2
+              callback()
+            }
+            return () => {}
+          },
+        },
+      },
+      { ...fixedGrid, ...cells },
+    )
+    await expect.poll(() => terminal.submittedFrame?.grid.pixelRatio).toBe(2)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(terminal.appearance.grid).toEqual({ ...fixedGrid, ...cells })
+
+    // Moving to another display after opening still measures the cells afresh.
+    ratio = 3
+    notify()
+    await expect.poll(() => terminal.submittedFrame?.grid.pixelRatio).toBe(3)
+    const { font } = terminal.submittedFrame!
+    expect(terminal.appearance.grid).toEqual({
+      ...fixedGrid,
+      cellWidth: font.cssCellWidth,
+      cellHeight: font.cssCellHeight,
+      pixelRatio: 3,
+    })
+  },
+)
+
+it.each(fixedModes)('%s measures cells for a font set as soon as it opens', async (mode) => {
+  const grid = { ...fixedGrid, cellWidth: 18, cellHeight: 31, pixelRatio: 1 }
+  const { terminal } = await mount(mode, 420, fixedAtDoubleScale, grid, (view) => {
+    void view.setFont({ size: 22 })
+  })
+  await expect.poll(() => terminal.submittedFrame?.font.settings.size).toBe(22)
+  const { font } = terminal.submittedFrame!
+  expect(terminal.appearance.grid).toEqual({
+    ...fixedGrid,
+    cellWidth: font.cssCellWidth,
+    cellHeight: font.cssCellHeight,
+    pixelRatio: 2,
+  })
+})
+
+it.each(fixedModes)(
+  '%s measures only omitted fixed cells when DPR changes on open',
+  async (mode) => {
+    let ratio = 1
+    const { terminal } = await mount(
+      mode,
+      420,
+      {
+        autoFit: false,
+        fitEnvironment: {
+          getPixelRatio: () => ratio,
+          subscribePixelRatio(callback) {
+            ratio = 2
+            callback()
+            return () => {}
+          },
+        },
+      },
+      { ...fixedGrid, cellWidth: 18 },
+    )
+    await expect.poll(() => terminal.submittedFrame?.grid.pixelRatio).toBe(2)
+    const { font } = terminal.submittedFrame!
+    expect(terminal.appearance.grid).toEqual({
+      ...fixedGrid,
+      cellWidth: 18,
+      cellHeight: font.cssCellHeight,
+      pixelRatio: 2,
+    })
+  },
+)
 
 it.each(fixedModes)('%s reports a fixed width in device pixels after zoom', async (mode) => {
   const { terminal } = await mount(mode, 420, fixedAtDoubleScale, fixedGrid)
