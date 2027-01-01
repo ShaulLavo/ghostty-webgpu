@@ -13,7 +13,6 @@ import {
   type DisplayedFrameOptions,
 } from '../render/shared/displayed-frame.js'
 import { copiedFrameRow } from '../render/shared/frame-row.js'
-import type { NativeDisplayedFrame } from '../core/displayed-frame.js'
 import type { TerminalSelectionFormatOptions } from '../core/types.js'
 import type {
   RendererFrameSnapshot,
@@ -182,13 +181,27 @@ function refreshedFrame(
   )
 }
 
-/** The same image read from its native copy. The renderer's rows hold its canvas and document. */
-function detachedFrame(frame: SubmittedTextFrame, native: NativeDisplayedFrame) {
-  const detached: SubmittedTextFrame = Object.defineProperties({} as SubmittedTextFrame, {
-    ...Object.getOwnPropertyDescriptors(frame),
-    rows: { enumerable: true, get: () => native.readTextRows() },
+/**
+ * The same image without the renderer's canvas and document, which its rows hold. Even a copy made
+ * by spreading holds them in V8, through the hidden class it shares with the renderer's frame.
+ */
+function detachedFrame(frame: SubmittedTextFrame): SubmittedTextFrame {
+  const native = frame.nativeFrame
+  const image = {
+    [capturedSubmission]: frame[capturedSubmission],
+    [displayedRows]: frame[displayedRows],
+    renderHeld: frame.renderHeld,
+    cursor: frame.cursor,
+    paintedCursor: frame.paintedCursor,
+    nativeFrame: native,
+  }
+  if (!native) return Object.freeze({ ...image, rows: frame.rows })
+  return Object.freeze({
+    ...image,
+    get rows() {
+      return native.readTextRows()
+    },
   })
-  return Object.freeze(detached)
 }
 
 function detachedSummary(summary: TerminalSubmittedSnapshot, frame: SubmittedTextFrame) {
@@ -689,9 +702,8 @@ export class LocalTerminalExecution {
 
   /** The document may be closing. The last image stays readable without holding on to it. */
   retireRenderer(): void {
-    const frame = this.lastFrame
-    if (frame?.nativeFrame) {
-      this.lastFrame = detachedFrame(frame, frame.nativeFrame)
+    if (this.lastFrame) {
+      this.lastFrame = detachedFrame(this.lastFrame)
       if (this.summaryValue) this.summaryValue = detachedSummary(this.summaryValue, this.lastFrame)
     }
     this.detachRenderer()?.dispose()
