@@ -569,8 +569,9 @@ class PointerRoutingController implements TerminalPointerController {
     if (!this.eventAllowed(event)) return
     const layout = this.getLayout()
     if (!layout) return
-    const projection = projectPointerPosition(event, layout)
     const owner: WheelOwner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
+    if (owner === WheelOwner.viewport && isSidewaysWheel(event)) return
+    const projection = projectPointerPosition(event, layout)
     this.alignActiveOwnerForWheel(owner)
     const horizontal = isSidewaysWheel(event)
     this.prepareWheelOwner(owner, layout, horizontal)

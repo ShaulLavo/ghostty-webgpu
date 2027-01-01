@@ -287,7 +287,7 @@ class OwnedTerminalScrollbar implements TerminalScrollbarController {
   }
 
   consumeWheel(event: WheelEvent): boolean {
-    if (this.disposed || !this.hitTest(event)) return false
+    if (this.disposed || event.deltaY === 0 || !this.hitTest(event)) return false
     consumeEvent(event)
     this.notifyActivity()
     const rows = this.wheelRows(event)
