@@ -1,6 +1,6 @@
 import type { TerminalFittedFont } from '../../../term/types.js'
 import { copyFittedFont } from '../config.js'
-import { resourceIdentity, scratchFontResources } from '../font-identity.js'
+import { canvasDocument, fontResources, resourceIdentity } from '../font-identity.js'
 import { CanvasGlyphRasterizer } from './canvas-rasterizer.js'
 
 interface SharedEntry<T> {
@@ -41,24 +41,31 @@ export class SharedPool<T extends object> {
   }
 }
 
-// WebGL contexts cannot share textures, but terminals in one realm can share rasterized bitmaps.
+// WebGL contexts cannot share textures, but terminals in one document can share rasterized bitmaps.
 const rasterizers = new SharedPool<CanvasGlyphRasterizer>()
 
-// The scratch canvas is created in this realm, so this realm's faces are the ones it draws with.
-function drawingFaces(): string {
-  const resources = scratchFontResources()
+function drawingFaces(resources: FontFaceSet | undefined): string {
   return resources ? resourceIdentity(resources) : ''
 }
 
 /** Shares bitmaps only between terminals that draw the same fitted font with the same loaded faces. */
-export function acquireGlyphRasterizer(font: TerminalFittedFont): CanvasGlyphRasterizer {
+export function acquireGlyphRasterizer(
+  font: TerminalFittedFont,
+  canvas: HTMLCanvasElement | OffscreenCanvas,
+): CanvasGlyphRasterizer {
   const copy = copyFittedFont(font)
-  const faces = drawingFaces()
+  const resources = fontResources(canvas)
+  const faces = drawingFaces(resources)
   const key = JSON.stringify(copy) + '\u0000' + faces
   // A miss drawn after the faces changed belongs to another key, so it is drawn but not kept.
   return rasterizers.acquire(
     key,
-    () => new CanvasGlyphRasterizer({ font: copy, canCache: () => drawingFaces() === faces }),
+    () =>
+      new CanvasGlyphRasterizer({
+        font: copy,
+        document: canvasDocument(canvas),
+        canCache: () => drawingFaces(resources) === faces,
+      }),
   )
 }
 

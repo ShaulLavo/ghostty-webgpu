@@ -39,8 +39,9 @@ export class SharedGlyphAtlas {
   constructor(
     readonly key: string,
     private readonly font: TerminalFittedFont,
+    private readonly document?: Document,
   ) {
-    this.rasterizer = new CanvasGlyphRasterizer({ font })
+    this.rasterizer = new CanvasGlyphRasterizer({ font, document })
   }
 
   get ownerCount(): number {
@@ -119,7 +120,7 @@ export class SharedGlyphAtlas {
 
   invalidate(): void {
     this.atlas.invalidateAll()
-    this.rasterizer = new CanvasGlyphRasterizer({ font: this.font })
+    this.rasterizer = new CanvasGlyphRasterizer({ font: this.font, document: this.document })
     for (const [device, entry] of this.devices) {
       const previous = entry.textures
       const replacement = this.createTextures(device)
