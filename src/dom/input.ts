@@ -771,23 +771,40 @@ class BrowserInputController implements DomInputController {
   }
 
   private updateModifierTracking(event: KeyboardEvent): void {
-    const definition = modifierDefinition(event.code)
-    if (definition) this.trackModifierKey(event)
-    for (const candidate of modifierDefinitions) {
-      if (event.getModifierState(candidate.state)) continue
-      this.pressedModifierCodes.delete(candidate.left)
-      this.pressedModifierCodes.delete(candidate.right)
-    }
+    let changed = false
+    if (modifierAndLockCodes.has(event.code)) changed = this.trackModifierKey(event)
+    if (this.pressedModifierCodes.size > 0 && this.dropReleasedModifiers(event)) changed = true
+    if (changed) this.updateHeldPresses(event)
   }
 
-  private trackModifierKey(event: KeyboardEvent): void {
-    if (event.type === 'keydown') this.pressedModifierCodes.add(event.code)
+  private trackModifierKey(event: KeyboardEvent): boolean {
     if (event.type === 'keyup') this.pressedModifierCodes.delete(event.code)
-    if (event.repeat || this.forwardedKeyPresses.size === 0) return
-    // A release on blur has no event of its own to read the modifiers from.
+    if (event.type === 'keydown' && modifierDefinition(event.code))
+      this.pressedModifierCodes.add(event.code)
+    return !event.repeat
+  }
+
+  /** Forgets modifiers this event no longer has, whose own release the browser never sent. */
+  private dropReleasedModifiers(event: KeyboardEvent): boolean {
+    let dropped = false
+    for (const { left, right, state } of modifierDefinitions) {
+      if (event.getModifierState(state)) continue
+      if (this.pressedModifierCodes.delete(left)) dropped = true
+      if (this.pressedModifierCodes.delete(right)) dropped = true
+    }
+    return dropped
+  }
+
+  /** A release on blur has no event of its own to read the modifiers from. */
+  private updateHeldPresses(event: KeyboardEvent): void {
+    if (this.forwardedKeyPresses.size === 0) return
     const modifiers = activeModifiers(event, this.pressedModifierCodes)
-    for (const press of this.forwardedKeyPresses.values())
-      press.input = { ...press.input, modifiers }
+    const altGraph = this.platform === 'windows' && event.getModifierState('AltGraph')
+    for (const press of this.forwardedKeyPresses.values()) {
+      const typesAltGraph = altGraph && press.input.text.length > 0
+      const held = typesAltGraph ? withoutAltGraph(modifiers) : modifiers
+      press.input = { ...press.input, modifiers: held }
+    }
   }
 
   private consumeSuppressedShortcut(event: KeyboardEvent): boolean {

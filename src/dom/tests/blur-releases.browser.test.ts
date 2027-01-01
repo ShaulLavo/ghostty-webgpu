@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
+import type { InputPlatform } from '../input.js'
 import { inputFixture } from './input-fixture.js'
 
 let runtime: GhosttyRuntime
@@ -11,11 +12,14 @@ afterAll(() => runtime.dispose())
 const control = { code: 'ControlLeft', key: 'Control' }
 const rightControl = { code: 'ControlRight', key: 'Control' }
 const shift = { code: 'ShiftLeft', key: 'Shift' }
+const capsLock = { code: 'CapsLock', key: 'CapsLock' }
 const a = { code: 'KeyA', key: 'a' }
+const altGraph = { ctrlKey: true, altKey: true, modifierAltGraph: true }
 
 type KeyStep = readonly ['keydown' | 'keyup', KeyboardEventInit]
 const cases: readonly {
   readonly name: string
+  readonly platform?: InputPlatform
   readonly steps: readonly KeyStep[]
   readonly released: readonly string[]
 }[] = [
@@ -63,11 +67,40 @@ const cases: readonly {
     steps: [['keydown', { ...shift, ctrlKey: true, shiftKey: true }]],
     released: ['\x1b[57441;5:3u'],
   },
+  {
+    name: 'a key under a modifier that went up unseen',
+    steps: [
+      ['keydown', { ...control, ctrlKey: true }],
+      ['keydown', { ...a, ctrlKey: true }],
+      ['keydown', { code: 'KeyB', key: 'b' }],
+    ],
+    released: ['\x1b[97;1:3u', '\x1b[98;1:3u', '\x1b[57442;1:3u'],
+  },
+  {
+    name: 'a key held while Caps Lock was switched on',
+    steps: [
+      ['keydown', a],
+      ['keydown', { ...capsLock, modifierCapsLock: true }],
+      ['keyup', { ...capsLock, modifierCapsLock: true }],
+    ],
+    released: ['\x1b[97;65:3u'],
+  },
+  {
+    name: 'AltGr text with Shift added',
+    platform: 'windows',
+    steps: [
+      ['keydown', { ...control, ctrlKey: true }],
+      ['keydown', { code: 'AltRight', key: 'AltGraph', ...altGraph }],
+      ['keydown', { code: 'KeyQ', key: '@', ...altGraph }],
+      ['keydown', { ...shift, ...altGraph, shiftKey: true }],
+    ],
+    released: ['\x1b[64;2:3u', '\x1b[57442;4:3u', '\x1b[57449;2:3u', '\x1b[57441;1:3u'],
+  },
 ]
 
 describe.each([false, true])('worker %s', (worker) => {
-  it.each(cases)('releases $name on blur', async ({ steps, released }) => {
-    using input = await inputFixture(runtime, 'linux', {}, { worker })
+  it.each(cases)('releases $name on blur', async ({ platform = 'linux', steps, released }) => {
+    using input = await inputFixture(runtime, platform, {}, { worker })
     input.session.write('\x1b[>11u')
     for (const [type, init] of steps) input.key(type, init)
     input.output.length = 0
