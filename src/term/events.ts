@@ -23,10 +23,16 @@ function observeRejection(result: unknown, onRejected: (cause: unknown) => void)
 
 function ignoreError(): void {}
 
+/** Shared with every subscription, so it must not lead back to the emitter or its owner. */
+interface Registry<T> {
+  readonly listeners: Map<symbol, EventListener<T>>
+  snapshot?: readonly EventListener<T>[]
+}
+
 export class EventEmitter<T> {
-  private disposed = false
+  protected disposed = false
   private errorSink?: EventErrorSink
-  private readonly listeners = new Map<symbol, EventListener<T>>()
+  private readonly registry: Registry<T> = { listeners: new Map(), snapshot: undefined }
 
   constructor(errorSink?: EventErrorSink) {
     if (errorSink !== undefined && typeof errorSink !== 'function') {
@@ -36,12 +42,12 @@ export class EventEmitter<T> {
   }
 
   get hasListeners(): boolean {
-    return !this.disposed && this.listeners.size > 0
+    return !this.disposed && this.registry.listeners.size > 0
   }
 
   readonly emit = (event: T, readCurrent?: () => T): void => {
     if (this.disposed) return
-    const listeners = Array.from(this.listeners.values())
+    const listeners = this.currentListeners()
     let first = true
     for (const listener of listeners) {
       const current = first || !readCurrent ? event : readCurrent()
@@ -56,14 +62,16 @@ export class EventEmitter<T> {
       throw new TypeError('EventEmitter listener must be a function')
     }
     const token = Symbol('event-listener')
-    const listeners = this.listeners
-    listeners.set(token, listener)
+    const registry = this.registry
+    registry.listeners.set(token, listener)
+    registry.snapshot = undefined
     let subscribed = true
     return Object.freeze({
       dispose: () => {
         if (!subscribed) return
         subscribed = false
-        listeners.delete(token)
+        registry.listeners.delete(token)
+        registry.snapshot = undefined
       },
     })
   }
@@ -71,7 +79,8 @@ export class EventEmitter<T> {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.listeners.clear()
+    this.registry.listeners.clear()
+    this.registry.snapshot = undefined
     this.errorSink = undefined
   }
 
@@ -80,7 +89,12 @@ export class EventEmitter<T> {
     throw new Error(`EventEmitter.${operation} called after disposal`)
   }
 
-  private invoke(listener: EventListener<T>, event: T): void {
+  /** Listeners as of now. A delivery keeps its array when the subscriptions change. */
+  protected currentListeners(): readonly EventListener<T>[] {
+    return (this.registry.snapshot ??= Array.from(this.registry.listeners.values()))
+  }
+
+  protected invoke(listener: EventListener<T>, event: T): void {
     try {
       const result = listener(event)
       observeRejection(result, this.reportError)

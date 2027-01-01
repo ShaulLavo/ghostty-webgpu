@@ -187,6 +187,8 @@ class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
 }
 
 export interface ExtensionDispatch {
+  /** Separate handlers, so the terminal can keep bytes in order across all of its listeners. */
+  data?: readonly EventHandler[]
   input?: (event: TerminalInputEvent) => boolean
   readonly events: Partial<Record<EventType, (event: unknown, readCurrent?: () => unknown) => void>>
 }
@@ -440,25 +442,48 @@ export class ExtensionManager {
     })
   }
 
+  private publishDataHandlers(list: HookList<EventHandler>): void {
+    const handlers: EventHandler[] = []
+    for (let node = list.first; node; node = node.next) handlers.push(this.dataHandler(node))
+    this.dispatch.data = handlers.length > 0 ? handlers : undefined
+  }
+
+  private dataHandler(node: HookNode<EventHandler>): EventHandler {
+    return (event) => {
+      if (!node.active) return
+      try {
+        observeResult(node.handler(event), this.reportError, 'extension.event')
+      } catch (cause) {
+        this.reportError(cause, 'extension.event')
+      }
+    }
+  }
+
   private registerEvent(attachment: Attachment, type: EventType, handler: EventHandler): void {
     let list = this.events.get(type)
     if (!list) {
       list = new HookList<EventHandler>()
       this.events.set(type, list)
-      const interested = list
-      this.dispatch.events[type] = (event, readCurrent) => {
-        if (!readCurrent)
-          return dispatch(interested, event, invokeHandler, this.reportError, 'extension.event')
-        dispatch(interested, readCurrent, invokeCurrent, this.reportError, 'extension.event')
-      }
+      if (type !== 'data') this.publishEvent(type, list)
     }
-    const remove = list.append(handler)
+    const interested = list
+    const remove = interested.append(handler)
+    if (type === 'data') this.publishDataHandlers(interested)
     attachment.register(() => {
       remove()
-      if (list.first) return
+      if (type === 'data') this.publishDataHandlers(interested)
+      if (interested.first) return
       this.events.delete(type)
       delete this.dispatch.events[type]
     })
+  }
+
+  private publishEvent(type: EventType, list: HookList<EventHandler>): void {
+    this.dispatch.events[type] = (event, readCurrent) => {
+      if (!readCurrent)
+        return dispatch(list, event, invokeHandler, this.reportError, 'extension.event')
+      dispatch(list, readCurrent, invokeCurrent, this.reportError, 'extension.event')
+    }
   }
 }
 
