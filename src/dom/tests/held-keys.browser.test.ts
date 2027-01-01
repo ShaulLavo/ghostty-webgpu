@@ -1,0 +1,203 @@
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { GhosttyRuntime } from '../../core/runtime.js'
+import { InputDecision } from '../../extensions/types.js'
+import { RendererMode } from '../../render/shared/types.js'
+import type { InputPlatform } from '../input.js'
+import { Terminal } from '../terminal.js'
+import { inputFixture } from './input-fixture.js'
+
+let runtime: GhosttyRuntime
+beforeAll(async () => {
+  runtime = await GhosttyRuntime.create()
+})
+afterAll(() => runtime.dispose())
+
+const a = { code: 'KeyA', key: 'a' }
+const s = { code: 'KeyS', key: 's' }
+const shift = { code: 'ShiftLeft', key: 'Shift', shiftKey: true }
+const command = { code: 'MetaLeft', key: 'Meta' }
+const altGraph = { ctrlKey: true, altKey: true, modifierAltGraph: true }
+/** What browsers can report for any key while an input method is active. */
+const hidden = { key: 'Process', keyCode: 229 }
+const separator = { code: 'NumpadDecimal', key: ',' }
+
+type Press = readonly [down: KeyboardEventInit, up: KeyboardEventInit]
+const pairs: readonly {
+  readonly name: string
+  readonly platform?: InputPlatform
+  readonly flags?: number
+  readonly key: Press
+  readonly shifted?: boolean
+  readonly pressed: string
+  readonly released: string
+}[] = [
+  {
+    name: 'keypad Left that Shift turned into 4',
+    key: [
+      { code: 'Numpad4', key: 'ArrowLeft' },
+      { code: 'Numpad4', key: '4', shiftKey: true },
+    ],
+    shifted: true,
+    pressed: '\x1b[57417u',
+    released: '\x1b[57417;2:3u',
+  },
+  {
+    name: 'keypad Left that Shift turned into 4, with alternate keys reported',
+    flags: 31,
+    key: [
+      { code: 'Numpad4', key: 'ArrowLeft' },
+      { code: 'Numpad4', key: '4', shiftKey: true },
+    ],
+    shifted: true,
+    pressed: '\x1b[57417u',
+    released: '\x1b[57417;2:3u',
+  },
+  {
+    name: 'keypad Left with its name hidden',
+    key: [
+      { code: 'Numpad4', key: 'ArrowLeft' },
+      { code: 'Numpad4', ...hidden },
+    ],
+    pressed: '\x1b[57417u',
+    released: '\x1b[57417;1:3u',
+  },
+  {
+    name: 'a W position remapped to Backspace, with its name hidden',
+    key: [
+      { code: 'KeyW', key: 'Backspace' },
+      { code: 'KeyW', ...hidden },
+    ],
+    pressed: '\x1b[127u',
+    released: '\x1b[127;1:3u',
+  },
+  {
+    name: 'a W position that stopped being Backspace',
+    key: [
+      { code: 'KeyW', key: 'Backspace' },
+      { code: 'KeyW', key: 'w' },
+    ],
+    pressed: '\x1b[127u',
+    released: '\x1b[127;1:3u',
+  },
+  {
+    name: 'a keypad comma',
+    key: [separator, separator],
+    pressed: '\x1b[57416u',
+    released: '\x1b[57416;1:3u',
+  },
+  {
+    name: 'a keypad comma with its name hidden',
+    key: [separator, { ...separator, ...hidden }],
+    pressed: '\x1b[57416u',
+    released: '\x1b[57416;1:3u',
+  },
+  {
+    name: 'AltGr text with its name hidden',
+    platform: 'windows',
+    key: [
+      { code: 'KeyQ', key: '@', ...altGraph },
+      { code: 'KeyQ', ...hidden, ...altGraph },
+    ],
+    pressed: '\x1b[64u',
+    released: '\x1b[64;1:3u',
+  },
+]
+
+const endings = ['a key up', 'a key up while composing', 'blur'] as const
+
+describe.each([false, true])('worker %s', (worker) => {
+  describe.each(endings)('on %s', (ending) => {
+    it.each(pairs)('releases $name as the key it was', async (pair) => {
+      const { platform = 'linux', flags = 11, key, shifted, pressed, released } = pair
+      using input = await inputFixture(runtime, platform, {}, { worker })
+      input.session.write(`\x1b[>${flags}u`)
+      input.key('keydown', key[0])
+      expect(input.output).toEqual([pressed])
+      if (shifted) input.key('keydown', shift)
+      const composing = ending === 'a key up while composing'
+      if (composing) input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+      input.output.length = 0
+      if (ending === 'blur') input.controller.interrupt()
+      else input.key('keyup', { ...key[1], isComposing: composing })
+      expect(input.output[0]).toBe(released)
+    })
+  })
+
+  it('releases a key macOS hid the release of before its next press', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.session.write('\x1b[>11u')
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true })
+    input.key('keyup', command)
+    input.output.length = 0
+    input.key('keydown', s)
+    input.key('keyup', s)
+    input.controller.interrupt()
+    expect(input.output).toEqual(['\x1b[115;1:3u', '\x1b[115u', '\x1b[115;1:3u'])
+  })
+
+  it('releases a key macOS hid the release of when its next press composes', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.session.write('\x1b[>11u')
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true })
+    input.key('keyup', command)
+    input.output.length = 0
+    input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.key('keydown', { ...s, isComposing: true })
+    input.key('keyup', { ...s, isComposing: true })
+    expect(input.output).toEqual(['\x1b[115;1:3u'])
+  })
+
+  it.each(['a key up', 'blur'])('releases a key first seen repeating, on %s', async (ending) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.session.write('\x1b[>11u')
+    input.key('keydown', { ...a, repeat: true })
+    input.key('keydown', { ...a, repeat: true })
+    if (ending === 'blur') input.controller.interrupt()
+    else input.key('keyup', a)
+    expect(input.output).toEqual(['\x1b[97;1:2u', '\x1b[97;1:2u', '\x1b[97;1:3u'])
+  })
+
+  it('releases a key whose press moved focus away and back', async () => {
+    let interrupt: (() => void) | undefined
+    const claimKey = () => {
+      interrupt?.()
+      return false
+    }
+    using input = await inputFixture(runtime, 'linux', {}, { worker, claimKey })
+    input.session.write('\x1b[>11u')
+    interrupt = () => input.controller.interrupt()
+    input.key('keydown', { ...a, ctrlKey: true })
+    interrupt = undefined
+    input.controller.interrupt()
+    expect(input.output).toEqual(['\x1b[97;5u', '\x1b[97;5:3u'])
+  })
+})
+
+it('releases a key after its input owner moved focus away and back', async () => {
+  const host = document.createElement('div')
+  host.style.cssText = 'width:360px;height:180px'
+  document.body.append(host)
+  const terminal = await Terminal.create({
+    runtime: { kind: 'borrowed', runtime },
+    rendererMode: RendererMode.canvas2dFillText,
+  })
+  onTestFinished(() => {
+    terminal.dispose()
+    host.remove()
+  })
+  await terminal.open(host)
+  const output: string[] = []
+  terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+  terminal.connectInput(() => {
+    terminal.blur()
+    terminal.focus()
+    return InputDecision.pass
+  })
+  terminal.write('\x1b[>11u')
+  terminal.focus()
+  terminal.textarea!.dispatchEvent(new KeyboardEvent('keydown', { ...a, cancelable: true }))
+  terminal.blur()
+  expect(output).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+})

@@ -5,7 +5,6 @@ import type { TerminalSession } from '../term/session.js'
 import type {
   TerminalInputData,
   TerminalInputResult,
-  TerminalKeyAction,
   TerminalKeyInput,
   TerminalModifierSide,
   TerminalModifiers,
@@ -190,12 +189,6 @@ function isComposingKey(event: KeyboardEvent, locallyComposing: boolean): boolea
   return event.keyCode === composingKeyCode
 }
 
-function keyAction(event: KeyboardEvent): TerminalKeyAction {
-  if (event.type === 'keyup') return 'release'
-  if (event.repeat) return 'repeat'
-  return 'press'
-}
-
 /** Windows holds Control and Alt for AltGr, so beside AltGr text they are not the user's. */
 function withoutAltGraph(modifiers: TerminalModifiers): TerminalModifiers {
   const { alt: _alt, control: _control, ...rest } = modifiers
@@ -213,9 +206,7 @@ function normalizedKeyInput(
 ): TerminalKeyInput {
   const isApplePlatform = platform === 'mac'
   const optionActsAsMeta = isApplePlatform && macOptionIsMeta && event.altKey
-  // Only a release whose press was sent gets here, and the program waits for it.
-  const release = event.type === 'keyup'
-  const composing = !release && !optionActsAsMeta && isComposingKey(event, locallyComposing)
+  const composing = !optionActsAsMeta && isComposingKey(event, locallyComposing)
   const optionText = optionActsAsMeta ? textWithoutOption(event) : undefined
   const text = optionText ?? browserKeyText(event, composing)
   const altGraphText =
@@ -223,7 +214,7 @@ function normalizedKeyInput(
   const active = activeModifiers(event, pressedCodes)
   const modifiers = altGraphText ? withoutAltGraph(active) : active
   const input: TerminalKeyInput = {
-    action: keyAction(event),
+    action: event.repeat ? 'repeat' : 'press',
     code: terminalKeyCode(event),
     composing,
     consumedModifiers: consumedModifiers(event, modifiers, text, isApplePlatform, macOptionIsMeta),
@@ -702,9 +693,11 @@ class BrowserInputController implements DomInputController {
     if (this.sendMacEditingKey(event)) return
     if (this.keepMacCommandKey(event)) return
     if (this.deferMacCommandPress(event)) return
-    // Releases belong to physical presses this native input owner previously forwarded.
-    if (event.type === 'keyup' && !this.forwardedKeyPresses.has(event.code)) return
-    this.forwardDeferredMacCommandPresses(event)
+    if (event.type === 'keyup') {
+      this.releaseKey(event)
+      return
+    }
+    this.forwardDeferredMacCommandPresses()
     this.encodeKey(event)
   }
 
@@ -866,8 +859,7 @@ class BrowserInputController implements DomInputController {
     return false
   }
 
-  private forwardDeferredMacCommandPresses(event: KeyboardEvent): void {
-    if (event.type !== 'keydown') return
+  private forwardDeferredMacCommandPresses(): void {
     // macOS hides host-owned chord keys, so publish Command only with a terminal-owned key.
     for (const [code, press] of this.deferredMacCommandPresses) {
       this.deferredMacCommandPresses.delete(code)
@@ -1024,6 +1016,12 @@ class BrowserInputController implements DomInputController {
     const admission = this.encodingGeneration
     if (!this.beforeUserInput()) return
     try {
+      const held = this.forwardedKeyPresses.get(event.code)
+      // macOS hides the release of a key under Command, so a second press is the first sign of it.
+      if (held && !event.repeat) {
+        this.forwardedKeyPresses.delete(event.code)
+        this.sendRelease(this.heldRelease(held.input, event))
+      }
       const input = normalizedKeyInput(
         event,
         this.pressedModifierCodes,
@@ -1031,26 +1029,15 @@ class BrowserInputController implements DomInputController {
         this.platform,
         this.options.hooks?.macOptionIsMeta?.() === true,
         this.layout,
-        event.repeat || event.type === 'keyup'
-          ? this.forwardedKeyPresses.get(event.code)?.input.unshiftedText
-          : undefined,
+        event.repeat ? held?.input.unshiftedText : undefined,
       )
       if (admission !== this.encodingGeneration) return
-      if (event.type === 'keydown' && !event.repeat) {
-        // What is reported while composing needs its release too. A remap can change the key.
-        const composing = input.composing && !modifierAndLockCodes.has(input.code)
-        if (composing) this.composingKeyPresses.set(event.code, event.isComposing)
-        if (!composing) {
-          this.composingKeyPresses.delete(event.code)
-          this.forwardedKeyPresses.set(event.code, { event, input })
-        }
-      }
+      if (!event.repeat || !held) this.recordPress(event, input)
       const encoding = this.options.encoding
       if (encoding) {
         if (!input.composing && !this.leavesBrowserDefault(event, input)) event.preventDefault()
         this.keyEchoes = this.echoesForScreenReader(event, input)
-        // Ownership follows forwarding; an older acknowledgement cannot clear a newer press.
-        if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
+        // An older acknowledgement cannot clear a newer press.
         const generation = this.encodingGeneration
         void encoding
           .key(input)
@@ -1063,16 +1050,53 @@ class BrowserInputController implements DomInputController {
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
         return
       }
-      if (event.type === 'keyup' && !this.forwardedKeyPresses.delete(event.code)) return
       const bytes = this.publishKey(event, input)
       if (bytes.length === 0) return
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
       event.preventDefault()
     } catch (cause) {
-      if (event.type === 'keyup') this.forwardedKeyPresses.delete(event.code)
       this.options.onError(cause, 'key')
     }
+  }
+
+  /** Remembers what the program was sent, for the release that has to follow. */
+  private recordPress(event: KeyboardEvent, input: TerminalKeyInput): void {
+    // What is reported while composing needs its release too. A remap can change the key.
+    if (!input.composing || modifierAndLockCodes.has(input.code)) {
+      this.composingKeyPresses.delete(event.code)
+      this.forwardedKeyPresses.set(event.code, { event, input })
+      return
+    }
+    if (!event.repeat) this.composingKeyPresses.set(event.code, event.isComposing)
+  }
+
+  /** Releases belong to presses this input owner forwarded. */
+  private releaseKey(event: KeyboardEvent): void {
+    if (!this.forwardedKeyPresses.has(event.code) || !this.beforeUserInput()) return
+    const held = this.forwardedKeyPresses.get(event.code)
+    if (!held) return
+    this.forwardedKeyPresses.delete(event.code)
+    const release = this.heldRelease(held.input, event)
+    if (this.options.encoding) {
+      event.preventDefault()
+      this.sendRelease(release)
+      return
+    }
+    try {
+      if (this.publishKey(event, release).length > 0) event.preventDefault()
+    } catch (cause) {
+      this.options.onError(cause, 'key')
+    }
+  }
+
+  /** A key goes up as what it went down as. By then its event can name another key or none. */
+  private heldRelease(press: TerminalKeyInput, latest: KeyboardEvent): TerminalKeyInput {
+    const active = activeModifiers(latest, this.pressedModifierCodes)
+    const altGraphText =
+      this.platform === 'windows' && press.text.length > 0 && latest.getModifierState('AltGraph')
+    const modifiers = altGraphText ? withoutAltGraph(active) : active
+    return { ...press, action: 'release', composing: false, modifiers }
   }
 
   private publishKey(event: KeyboardEvent, input: TerminalKeyInput) {
@@ -1127,9 +1151,7 @@ class BrowserInputController implements DomInputController {
   /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
     const outgoing = this.composition
-    const latest = this.latestKeyEvent
-    const releases =
-      latest && this.forwardedKeyPresses.size ? this.heldKeyReleases(latest) : undefined
+    const releases = this.forwardedKeyPresses.size ? this.heldKeyReleases() : undefined
     this.resetTransientState()
     if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
@@ -1148,25 +1170,23 @@ class BrowserInputController implements DomInputController {
   }
 
   /** Releases held keys before their modifiers, as Ghostty does when it loses focus. */
-  private heldKeyReleases(latest: KeyboardEvent): TerminalKeyInput[] {
-    const active = activeModifiers(latest, this.pressedModifierCodes)
-    const altGraph = this.platform === 'windows' && latest.getModifierState('AltGraph')
+  private heldKeyReleases(): TerminalKeyInput[] {
     const keys: TerminalKeyInput[] = []
     const modifiers: TerminalKeyInput[] = []
     const heldCodes = new Set(this.pressedModifierCodes)
     const released = new Set<ModifierName>()
-    for (const [code, { input }] of this.forwardedKeyPresses) {
-      const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
+    for (const [code, { event, input }] of this.forwardedKeyPresses) {
+      // A focus change inside the press's own handling forgets the latest event.
+      const release = this.heldRelease(input, this.latestKeyEvent ?? event)
       const definition = modifierDefinition(code)
       if (!definition) {
-        const typesAltGraph = altGraph && input.text.length > 0
-        keys.push({ ...release, modifiers: typesAltGraph ? withoutAltGraph(active) : active })
+        keys.push(release)
         continue
       }
       heldCodes.delete(code)
       if (!heldCodes.has(definition.left) && !heldCodes.has(definition.right))
         released.add(definition.name)
-      modifiers.push({ ...release, modifiers: withoutModifiers(active, released) })
+      modifiers.push({ ...release, modifiers: withoutModifiers(release.modifiers, released) })
     }
     return keys.concat(modifiers)
   }
