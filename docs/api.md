@@ -481,6 +481,13 @@ and [undershoot test](https://github.com/ghostty-org/ghostty/blob/7b11f3dca034d8
 define this retention behavior. A line budget describes that native policy; `lineCount()` supplies
 the available row count.
 
+### Wheel input
+
+A vertical wheel scrolls history, or sends arrow keys on the alternate screen when alternate
+scrolling is on. A sideways wheel does neither, as in Ghostty. A program that reads the mouse gets
+wheel buttons for both directions. Hold Shift to scroll history past such a program. Some browsers
+turn that wheel sideways, so with Shift held either axis scrolls history.
+
 ## DOM frame sizing
 
 The DOM renderer owns the frame's inline width and height, calculated from the terminal grid
