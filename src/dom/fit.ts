@@ -422,8 +422,9 @@ export class TerminalFitController {
     if (this.fitNow()) this.options.onMeasure?.()
   }
 
-  fitNow(): boolean {
+  fitNow(fontResourcesChanged = false): boolean {
     if (this.disposed) return false
+    this.fontResourcesChanged ||= fontResourcesChanged
     const result = this.calculateFit()
     if (!result) return false
     if (this.lastResult && fitResultEquals(this.lastResult, result)) return true
