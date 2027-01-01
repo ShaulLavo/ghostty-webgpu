@@ -1,5 +1,13 @@
 # ghostty-webgpu
 
+## 0.3.57
+
+### Patch Changes
+
+- Text you compose with an input method now shifts left to fit at the right edge of the terminal. Text that fits on a row keeps the row's reading order. If it is wider than the row and ends in a right-to-left script, the preview uses right-to-left order to keep the last letters visible.
+- Programs that ask for key releases through the Kitty keyboard protocol now get a release when you let go of a held key during composition. If Shift turns keypad Left into 4, the release follows the last key that repeated. When the terminal loses focus, it releases held keys with the modifiers from the latest key event.
+- On WebGPU, a screen rebuilt from `onText` row patches now keeps every changed line when a listener draws again at the same size. Text callbacks can run before the caret, links and scrollbar update.
+
 ## 0.3.56
 
 ### Patch Changes
