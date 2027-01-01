@@ -23,9 +23,10 @@ export class OrderedEventEmitter<T> extends EventEmitter<T> {
 
   override readonly emit = (event: T): void => {
     if (this.disposed) return
-    this.begin(event)
+    const delivery = this.begin(event)
     try {
-      for (const earlier of this.unfinished) this.finish(earlier)
+      if (this.unfinished.length > 1) this.finishEarlier(delivery)
+      this.finish(delivery)
     } finally {
       // Nested events have removed themselves, so this one is last again.
       this.unfinished.pop()
@@ -46,6 +47,13 @@ export class OrderedEventEmitter<T> extends EventEmitter<T> {
     const delivery: Delivery<T> = { event, listeners: undefined, next: 0 }
     this.unfinished.push(delivery)
     return delivery
+  }
+
+  private finishEarlier(last: Delivery<T>): void {
+    for (const earlier of this.unfinished) {
+      if (earlier === last) return
+      this.finish(earlier)
+    }
   }
 
   private finish(delivery: Delivery<T>): void {
