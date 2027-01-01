@@ -4,7 +4,7 @@ import { canonicalRendererTheme } from '../render/shared/config.js'
 import { renderCursorState } from '../render/shared/cursor.js'
 import type { RendererTheme } from '../render/shared/instances/types.js'
 import type { TerminalFontSettings } from '../term/types.js'
-import { applyGridBoxStyles } from './elements.js'
+import { applyCanvasBoxStyles, applyGridBoxStyles } from './elements.js'
 import {
   decodeTerminalViewport,
   encodeTerminalViewport,
@@ -103,8 +103,7 @@ export function paintTerminalViewport(
   canvas.height = saved.rows.length * saved.font.deviceCellHeight
   canvas.style.width = `${canvas.width / saved.font.pixelRatio}px`
   canvas.style.height = `${canvas.height / saved.font.pixelRatio}px`
-  canvas.style.padding = `${saved.padding.top}px ${saved.padding.right}px ${saved.padding.bottom}px ${saved.padding.left}px`
-  canvas.style.display = 'block'
+  applyCanvasBoxStyles(canvas, saved.padding)
   canvas.setAttribute('aria-hidden', 'true')
   const context = canvas.getContext('2d')
   if (!context) return undefined
