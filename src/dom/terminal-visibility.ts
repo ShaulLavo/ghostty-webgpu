@@ -79,3 +79,11 @@ export function observeTerminalVisibility(
     },
   }
 }
+
+export function openAbortError(parent: HTMLElement): Error {
+  const DomException = parent.ownerDocument.defaultView?.DOMException
+  if (DomException) return new DomException('Terminal open was cancelled', 'AbortError')
+  const error = new Error('Terminal open was cancelled')
+  error.name = 'AbortError'
+  return error
+}

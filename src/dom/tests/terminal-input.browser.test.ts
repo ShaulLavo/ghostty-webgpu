@@ -2116,6 +2116,26 @@ describe('Terminal DOM host', () => {
     })
   })
 
+  it('keeps queued startup data in its place among other events', async () => {
+    const session = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
+    session.write('\u001b[?2048h')
+    const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+      fitEnvironment: { getPixelRatio: () => 1 },
+      inputHooks: { inputReady: () => session.write('\u001b]2;name\u0007\u001b[5n') },
+      rendererFactory: recordingRendererFactory({}),
+      scrollbar: false,
+    })
+    terminals.push(terminal)
+    const events: string[] = []
+    terminal.on('open', () => events.push('open'))
+    terminal.on('resize', () => events.push('resize'))
+    terminal.on('title', () => events.push('title'))
+    terminal.onData(({ bytes }) => events.push(bytes.length > 4 ? 'size' : 'status'))
+
+    await terminal.open(trackedHost(320, 120))
+    expect(events).toEqual(['open', 'size', 'resize', 'title', 'status'])
+  })
+
   it('restores the fitted grid when inputReady resizes a caller-supplied session', async () => {
     const session = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
     let fittedColumns = 0

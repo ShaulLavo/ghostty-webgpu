@@ -91,6 +91,16 @@ test('holds the real font response until release and removes the gate', async (c
   expect((await fixture.control('success', 'DELETE')).status).toBe(204)
 })
 
+test('serves a font with ligatures for a joining key', async (context) => {
+  const fixture = await start(context)
+  await fixture.control('joining-held', 'POST')
+  const held = await fixture.held('joining-held')
+  await fixture.control('joining-held', 'DELETE')
+  const bytes = await held.finished
+  expect(bytes.subarray(0, 4).toString()).toBe('wOF2')
+  expect(bytes.equals(font)).toBe(false)
+})
+
 test('reports whether the font request has reached an armed gate', async (context) => {
   const fixture = await start(context)
   const waiting = async () => (await fixture.send(`${prefix}status?waiting`)).bytes.toString()
