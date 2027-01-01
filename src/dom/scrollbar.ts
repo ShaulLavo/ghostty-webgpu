@@ -56,6 +56,12 @@ const defaultFadeDelayMs = 1_000
 const defaultMinThumbSize = 20
 const defaultWidth = 12
 
+export function scrollbarWidth(value: number | undefined): number {
+  if (value === undefined) return defaultWidth
+  if (Number.isFinite(value) && value > 0) return value
+  throw new RangeError('scrollbarWidth must be a finite positive number')
+}
+
 function nonNegativeFinite(name: string, value: number): number {
   if (Number.isFinite(value) && value >= 0) return value
   throw new RangeError(`${name} must be a finite non-negative number`)

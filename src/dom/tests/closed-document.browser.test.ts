@@ -139,19 +139,33 @@ it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)',
   expect(Object.keys(last.rows[0]!)).toEqual(['y', 'text'])
 })
 
-// Only WebGPU draws inside a listener, and only for new text after a new size.
-it('publishes newer text when a link lookup draws again', async () => {
-  let drawn = 0
-  const { texts } = await failLinkLookup(RendererMode.webgpu, (_, terminal) => {
-    const before = terminal.submittedFrame!.frame
-    terminal.element!.parentElement!.style.width = '300px'
-    void terminal.prepareSurface()
-    terminal.write('\r\nmore')
-    void terminal.prepareSurface()
-    drawn = terminal.submittedFrame!.frame - before
-  })
-  expect(drawn).toBeGreaterThan(0)
-  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done', 'more'])
-  const frames = texts.map((entry) => entry.frame)
-  expect(frames).toEqual(frames.toSorted((left, right) => left - right))
-})
+/** Draws again inside a listener. Only WebGPU does, and only for new text after a new size. */
+function drawNewerFrame(terminal: Terminal) {
+  const before = terminal.submittedFrame!.frame
+  terminal.element!.parentElement!.style.width = '300px'
+  void terminal.prepareSurface()
+  terminal.write('\r\nmore')
+  void terminal.prepareSurface()
+  expect(terminal.submittedFrame!.frame).toBeGreaterThan(before)
+}
+
+it.each([false, true])(
+  'publishes newer text once when a link lookup draws again (closing: %s)',
+  async (closing) => {
+    let drew = false
+    const { terminal, texts } = await failLinkLookup(RendererMode.webgpu, (iframe, terminal) => {
+      drawNewerFrame(terminal)
+      drew = true
+      if (closing) iframe.remove()
+    })
+    expect(drew).toBe(true)
+    if (closing) await expect.poll(() => terminal.element).toBeUndefined()
+    await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done', 'more'])
+    const frames = texts.map(({ frame }) => frame)
+    expect(frames).toEqual(frames.toSorted((left, right) => left - right))
+    expect(new Set(frames).size).toBe(frames.length)
+    expect(text(texts.at(-1)?.rowPatches)).toEqual(['done', 'more'])
+    for (const row of texts.flatMap(({ rows }) => rows))
+      expect(Object.keys(row)).toEqual(['y', 'text'])
+  },
+)
