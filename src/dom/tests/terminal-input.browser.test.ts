@@ -644,7 +644,7 @@ describe('Terminal DOM host', () => {
         mouse: (input) => session.mouse(input),
         mouseTracking: () => session.mouseTracking,
         resetMouseTracking: () => session.resetMouseTracking(),
-        scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+        scrollWheel: (delta) => session.scrollWheel(delta),
       } satisfies TerminalPointerSession,
     })
     try {
@@ -2081,6 +2081,37 @@ describe('Terminal DOM host', () => {
     await terminal.open(host)
     expect(sizes).toEqual([{ cols: 19, rows: 7 }])
     expect(appearanceGrids).toEqual([{ cols: 19, rows: 7 }])
+  })
+
+  it('replays queued startup scroll and selection with the state an open listener left', async () => {
+    const session = await TerminalSession.create<Event>({ runtime: { kind: 'borrowed', runtime } })
+    session.write('selected')
+    const terminal = createGhosttyWebGpuTerminalFromSession(session, {
+      fitEnvironment: { getPixelRatio: () => 1 },
+      inputHooks: { inputReady: () => session.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 }) },
+      rendererFactory: recordingRendererFactory({}),
+      scrollbar: false,
+    })
+    terminals.push(terminal)
+    const offsets: number[] = []
+    const selections: boolean[] = []
+    terminal.on('scroll', ({ scrollbar }) => offsets.push(scrollbar.offset))
+    terminal.on('selection', ({ hasSelection }) => selections.push(hasSelection))
+    let replayed = { scroll: 0, selection: 0 }
+    terminal.on('open', () => {
+      terminal.write('line\r\n'.repeat(60))
+      terminal.clearSelection()
+      replayed = { scroll: offsets.length, selection: selections.length }
+    })
+
+    await terminal.open(trackedHost(320, 120))
+    expect(offsets.length).toBeGreaterThan(replayed.scroll)
+    expect(selections.length).toBeGreaterThan(replayed.selection)
+    expect(session.scrollbar.offset).toBeGreaterThan(0)
+    expect({ offset: offsets.at(-1), hasSelection: selections.at(-1) }).toEqual({
+      offset: session.scrollbar.offset,
+      hasSelection: false,
+    })
   })
 
   it('restores the fitted grid when inputReady resizes a caller-supplied session', async () => {

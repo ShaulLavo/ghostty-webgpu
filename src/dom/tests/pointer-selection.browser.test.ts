@@ -192,7 +192,7 @@ async function createHarness(
         mouse: (input) => session.mouse(input),
         mouseTracking: () => session.mouseTracking,
         resetMouseTracking: () => session.resetMouseTracking(),
-        scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+        scrollWheel: (delta) => session.scrollWheel(delta),
       } satisfies TerminalPointerSession),
   })
   const data: string[] = []
@@ -531,7 +531,7 @@ describe('native mouse routing', () => {
           },
           mouseTracking: () => session.mouseTracking,
           resetMouseTracking: () => session.resetMouseTracking(),
-          scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+          scrollWheel: (delta) => session.scrollWheel(delta),
         }),
       },
     )
