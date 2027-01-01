@@ -1082,6 +1082,59 @@ describe('public extension activation', () => {
     expect(publicErrors[0]).toBe(clipboardFailure)
     expect(publicErrors.at(-1)).toBe('extension error handler failure')
   })
+
+  it('gives later listeners the current state after an earlier one changes it', async () => {
+    const terminal = await openTerminal({
+      autoFit: false,
+      appearance: { grid: { columns: 16, rows: 3 } },
+    })
+    const seen: Record<'selection' | 'resize' | 'appearance', unknown[]> = {
+      selection: [],
+      resize: [],
+      appearance: [],
+    }
+    terminal.on('selection', ({ hasSelection }) => {
+      if (hasSelection) terminal.clearSelection()
+    })
+    terminal.on('resize', ({ cols }) => {
+      if (cols === 20) terminal.setAppearance({ grid: { columns: 24 } })
+    })
+    terminal.on('appearance', ({ font }) => {
+      if (font.size === 18) terminal.setFont({ size: 20 })
+    })
+    const observe = (events: typeof seen) => ({
+      selection: (event: { hasSelection: boolean }) =>
+        events.selection.push([event.hasSelection, terminal.getSelection()]),
+      resize: (event: { cols: number }) => events.resize.push(event.cols),
+      appearance: (event: { font: { size: number } }) => events.appearance.push(event.font.size),
+    })
+    const listeners = observe(seen)
+    terminal.on('selection', listeners.selection)
+    terminal.on('resize', listeners.resize)
+    terminal.on('appearance', listeners.appearance)
+    const extended: typeof seen = { selection: [], resize: [], appearance: [] }
+    terminal.use({ name: 'state', setup: () => ({ events: observe(extended) }) })
+
+    terminal.write('abcdef')
+    terminal.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })
+    const cleared = [
+      [false, undefined],
+      [false, undefined],
+    ]
+    expect({ listener: seen.selection, extension: extended.selection }).toEqual({
+      listener: cleared,
+      extension: cleared,
+    })
+    terminal.setAppearance({ grid: { columns: 20 } })
+    expect({ listener: seen.resize, extension: extended.resize }).toEqual({
+      listener: [24, 24],
+      extension: [24, 24],
+    })
+    seen.appearance.length = 0
+    extended.appearance.length = 0
+    terminal.setFont({ size: 18 })
+    expect(new Set(seen.appearance.concat(extended.appearance))).toEqual(new Set([20]))
+  })
 })
 
 describe('interested frame delivery', () => {

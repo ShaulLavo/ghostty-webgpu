@@ -1488,7 +1488,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const root = this.elementsValue?.root
     if (root) applyRootBackground(root, appearance)
     if (this.execution.kind === 'async') {
-      this.events.emit('appearance', appearance)
+      this.events.emitState('appearance', appearance)
       return
     }
     const renderer = this.renderer
@@ -1496,9 +1496,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (!this.autoFit) {
       this.runUiOperation('appearance.font', () => this.remeasureFixedFont(appearance.font))
     }
-    renderer?.setCursorBlinkEnabled(appearance.cursor.blink)
-    renderer?.setTheme(appearance.rendererTheme)
-    this.events.emit('appearance', appearance)
+    // Remeasuring can publish a newer appearance before this one is forwarded.
+    const current = this.execution.appearance
+    renderer?.setCursorBlinkEnabled(current.cursor.blink)
+    renderer?.setTheme(current.rendererTheme)
+    this.events.emitState('appearance', current)
   }
 
   private handleResize(grid: TerminalGrid): void {
@@ -1506,7 +1508,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer.invalidateLinks()
     this.renderer?.resize({ columns: grid.columns, rows: grid.rows })
     this.updateScrollbar()
-    this.events.emit('resize', { cols: grid.columns, rows: grid.rows })
+    this.events.emitState('resize', { cols: grid.columns, rows: grid.rows })
   }
 
   private handleScroll(scroll: GhosttyWebGpuTerminalEventMap['scroll']): void {
@@ -1519,7 +1521,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private handleSelection(selection: GhosttyWebGpuTerminalEventMap['selection']): void {
     this.renderer?.notifySelectionChange()
-    this.events.emit('selection', selection)
+    this.events.emitState('selection', selection)
   }
 
   private handleFocused(focused: boolean): void {

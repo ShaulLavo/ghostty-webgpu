@@ -22,6 +22,10 @@ On the main thread, `write()` parses synchronously and emits a query reply throu
 that `write()` returns. Observers can therefore reenter terminal operations. Worker calls
 return promises, but the worker's native session applies the same origin labels.
 
+A main-thread listener can change the state it was told about. When a `selection`, `resize` or
+`appearance` listener does so, the listeners and extension handlers after it receive the new
+state, not the one that started the round. They also ran once for the nested change.
+
 `key()` encodes a physical key and its action, modifiers, and text in the current terminal mode.
 `sendInput()` sends text or bytes, and `paste()` applies the current bracketed paste mode. The
 main and worker entries apply queued output before encoding programmatic input.
