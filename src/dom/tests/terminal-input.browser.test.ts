@@ -644,7 +644,7 @@ describe('Terminal DOM host', () => {
         mouse: (input) => session.mouse(input),
         mouseTracking: () => session.mouseTracking,
         resetMouseTracking: () => session.resetMouseTracking(),
-        scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+        scrollWheel: (delta) => session.scrollWheel(delta),
       } satisfies TerminalPointerSession,
     })
     try {

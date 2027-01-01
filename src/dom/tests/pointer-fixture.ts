@@ -39,7 +39,7 @@ export async function pointerFixture() {
       mouse: (input) => session.mouse(input),
       mouseTracking: () => session.mouseTracking,
       resetMouseTracking: () => session.resetMouseTracking(),
-      scrollWheel: (delta, horizontal) => session.scrollWheel(delta, horizontal),
+      scrollWheel: (delta) => session.scrollWheel(delta),
     },
   })
   /** One string per report, with one character per byte. */
