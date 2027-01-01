@@ -90,7 +90,11 @@ it.each(modes)('lets go of a closed document and shows its screen elsewhere (%s)
   expect(terminal.submittedFrame!.frame).toBeGreaterThan(metadata.frame)
 })
 
-it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)', async (mode) => {
+/** Draws `start`, then replaces it while a failing link lookup calls `onFailure` mid-frame. */
+async function failLinkLookup(
+  mode: (typeof modes)[number],
+  onFailure: (iframe: HTMLIFrameElement, terminal: Terminal) => void,
+) {
   const { iframe, terminal } = await setup(mode)
   const texts: TerminalSubmittedText[] = []
   let failing = false
@@ -102,7 +106,9 @@ it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)',
     },
   })
   terminal.on('error', ({ operation }) => {
-    if (operation === 'link.provide') iframe.remove()
+    if (operation !== 'link.provide' || !failing) return
+    failing = false
+    onFailure(iframe, terminal)
   })
   await terminal.open(container(iframe.contentDocument!))
   terminal.write('start')
@@ -120,9 +126,29 @@ it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)',
   await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['start'])
   failing = true
   terminal.write('\rdone\x1b[K')
+  await expect.poll(() => failing).toBe(false)
+  return { terminal, texts }
+}
+
+it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)', async (mode) => {
+  const { terminal, texts } = await failLinkLookup(mode, (iframe) => iframe.remove())
   await expect.poll(() => terminal.element).toBeUndefined()
   const last = texts.at(-1)!
   expect(last.rowPatches.map(({ y, text }) => [y, text.trimEnd()])).toEqual([[0, 'done']])
   expect(text(last.rows)).toEqual(['done'])
   expect(Object.keys(last.rows[0]!)).toEqual(['y', 'text'])
+})
+
+it.each(modes)('publishes newer text when a link lookup draws again (%s)', async (mode) => {
+  let drawn = 0
+  const { texts } = await failLinkLookup(mode, (_, terminal) => {
+    const before = terminal.submittedFrame!.frame
+    terminal.element!.parentElement!.style.width = '300px'
+    void terminal.prepareSurface()
+    drawn = terminal.submittedFrame!.frame - before
+  })
+  expect(drawn).toBe(1)
+  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done'])
+  const frames = texts.map((entry) => entry.frame)
+  expect(frames).toEqual(frames.toSorted((left, right) => left - right))
 })

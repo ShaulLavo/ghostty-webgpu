@@ -1573,17 +1573,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       return
     if (!snapshot.renderHeld) this.noteDrawn()
     const frame = this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot
-    // A listener can close the document during the update, and that replaces the current summary.
     const accepted = this.execution.submittedFrame
     this.updateFrameUi(frame)
-    this.events.publishText(accepted)
+    // A listener can draw a newer frame, or close the document, which empties this one's patches.
+    const latest = this.execution.submittedFrame
+    const summary = latest?.frame === accepted?.frame ? accepted : latest
+    this.events.publishText(summary)
     this.accessibility.schedule()
     if (
       this.execution.kind === 'async' &&
       (this.events.hasListeners('frame') || this.extensionDispatch.events.frame)
     )
       this.events.emit('frame', {
-        rows: accepted?.rowPatches.map((row) => row.y) ?? [],
+        rows: summary?.rowPatches.map((row) => row.y) ?? [],
       })
   }
 
