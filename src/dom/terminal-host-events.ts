@@ -67,6 +67,8 @@ export class TerminalHostEvents {
   )
   private readonly pendingText: TerminalSubmittedText[] = []
   private deliveringText = false
+  private pendingData?: GhosttyWebGpuTerminalEventMap['data'][]
+  private deliveringData = false
   private readonly currentState: Partial<Pick<GhosttyWebGpuTerminalEventMap, StateEventType>> = {}
   private readonly pendingEvents: (() => void)[] = []
   private pendingAppearance?: GhosttyWebGpuTerminalEventMap['appearance']
@@ -119,6 +121,7 @@ export class TerminalHostEvents {
     this.pendingResize = undefined
     this.pendingResizeToken += 1
     this.pendingText.length = 0
+    this.pendingData = undefined
   }
 
   disposeText(): void {
@@ -156,6 +159,32 @@ export class TerminalHostEvents {
     } finally {
       this.deliveringText = false
       this.pendingText.length = 0
+    }
+  }
+
+  /** Bytes for the program stay behind any that were queued while the terminal opened. */
+  emitData(event: GhosttyWebGpuTerminalEventMap['data']): void {
+    const lifecycle = this.source.lifecycle()
+    if (!this.pendingData) {
+      if (lifecycle !== TerminalLifecycle.opening) return this.emit('data', event)
+      this.pendingData = []
+      this.pendingEvents.push(() => this.deliverData())
+    }
+    this.pendingData.push(event)
+    if (lifecycle === TerminalLifecycle.open) this.deliverData()
+  }
+
+  private deliverData(): void {
+    const pending = this.pendingData
+    if (!pending || this.deliveringData) return
+    this.deliveringData = true
+    try {
+      while (pending.length > 0 && this.source.lifecycle() === TerminalLifecycle.open) {
+        this.emit('data', pending.shift()!)
+      }
+    } finally {
+      this.deliveringData = false
+      this.pendingData = undefined
     }
   }
 
