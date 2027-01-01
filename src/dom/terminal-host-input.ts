@@ -13,7 +13,11 @@ import {
 } from './input.js'
 import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
 
-function leadingCursorColumn(snapshot: RendererTextFrameSnapshot): number | undefined {
+const preeditRoom = '--ghostty-preedit-room'
+
+function leadingCursorColumn(
+  snapshot: Pick<RendererTextFrameSnapshot, 'cursor' | 'paintedCursor'>,
+): number | undefined {
   // BiDi rows paint the cursor away from its logical column.
   if (snapshot.paintedCursor) return snapshot.paintedCursor.x
   const viewport = snapshot.cursor.viewport
@@ -31,15 +35,16 @@ function applyPreeditAppearance(
   font: TerminalFittedFont,
   theme: TerminalRendererTheme,
 ): void {
-  element.style.backgroundColor = cssRgb(theme.background)
-  element.style.color = cssRgb(theme.foreground)
-  element.style.fontFamily = font.settings.family
-  element.style.fontSize = `${font.settings.size}px`
-  element.style.fontWeight = `${font.settings.weight}`
-  element.style.letterSpacing = `${font.settings.letterSpacing}px`
-  element.style.lineHeight = `${font.cssCellHeight}px`
-  element.style.minHeight = `${font.cssCellHeight}px`
-  element.style.minWidth = `${font.cssCellWidth}px`
+  const style = element.style
+  style.backgroundColor = cssRgb(theme.background)
+  style.color = cssRgb(theme.foreground)
+  style.fontFamily = font.settings.family
+  style.fontSize = `${font.settings.size}px`
+  style.fontWeight = `${font.settings.weight}`
+  style.letterSpacing = `${font.settings.letterSpacing}px`
+  style.lineHeight = `${font.cssCellHeight}px`
+  style.minHeight = `${font.cssCellHeight}px`
+  style.minWidth = `${font.cssCellWidth}px`
 }
 
 type HostInputOptions = Pick<
@@ -66,6 +71,7 @@ export class TerminalHostInput {
   private input?: DomInputController
   private lifecycle?: DomInputLifecycleController
   private preeditActive = false
+  private preeditBounds?: { view: HTMLElement; width: number; room: number }
   private inputFocused = false
   private compositionActive = false
 
@@ -184,6 +190,7 @@ export class TerminalHostInput {
       this.inputFocused = false
       this.compositionActive = false
       this.preeditActive = false
+      this.preeditBounds = undefined
     }
   }
 
@@ -237,6 +244,7 @@ export class TerminalHostInput {
 
   private updatePreedit(value: string): void {
     this.preeditActive = value.length > 0
+    if (!this.preeditActive) this.preeditBounds = undefined
     const compositionView = this.source.elements()?.compositionView
     if (!compositionView) return
     if (this.preeditActive) {
@@ -254,7 +262,29 @@ export class TerminalHostInput {
     const summary = this.source.execution.submittedFrame
     // Scrolled away from the caret, the overlay would cover unrelated text.
     const offscreen = summary !== undefined && !summary.cursor.viewport
-    compositionView.hidden = !this.preeditActive || offscreen
+    const hidden = !this.preeditActive || offscreen
+    const bounds = this.preeditBounds
+    if (compositionView.hidden !== hidden || bounds?.view !== compositionView) {
+      compositionView.hidden = hidden
+      // An inline display would override the hidden attribute while the caret is offscreen.
+      compositionView.style.display = hidden ? '' : 'flex'
+    }
+    if (hidden || !summary) return
+    const column = leadingCursorColumn(summary)
+    if (column === undefined) return
+    const { columns, cellWidth } = summary.grid
+    const width = columns * cellWidth
+    const room = (columns - column) * cellWidth
+    if (bounds?.view !== compositionView || bounds.width !== width) {
+      compositionView.style.maxWidth = `${width}px`
+      // Resolve the text width in CSS, including fallback fonts. Only the room changes on a move.
+      compositionView.style.translate = `min(0px, var(${preeditRoom}) - 100%)`
+      this.preeditBounds = { view: compositionView, width, room }
+    } else {
+      if (bounds.room === room) return
+      bounds.room = room
+    }
+    compositionView.style.setProperty(preeditRoom, `${room}px`)
   }
 
   updatePreeditAppearance(
@@ -263,7 +293,10 @@ export class TerminalHostInput {
   ): void {
     if (!this.preeditActive || !font) return
     const compositionView = this.source.elements()?.compositionView
-    if (!compositionView) return
+    if (!compositionView) {
+      this.preeditBounds = undefined
+      return
+    }
     applyPreeditAppearance(compositionView, font, theme)
     this.updatePreeditVisibility(compositionView)
   }
