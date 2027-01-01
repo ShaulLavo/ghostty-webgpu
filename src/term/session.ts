@@ -64,6 +64,7 @@ import {
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
+import { isModifierKey } from './key-codes.js'
 import { normalizeTerminalKeyInput, normalizeTerminalMouseInput } from './session-input.js'
 import {
   captureNativeLinkSnapshot,
@@ -813,9 +814,12 @@ export class TerminalSession<TEvent = unknown> {
 
   key(input: TerminalKeyInput, options: TerminalSessionKeyOptions = {}): TerminalInputResult {
     return this.runOperation(() => {
-      const event = normalizeTerminalKeyInput(input, this.terminal.kittyKeyboardFlags !== 0)
+      const kitty = this.terminal.kittyKeyboardFlags !== 0
+      const event = normalizeTerminalKeyInput(input, kitty)
       const bytes = this.keyEncoder.encode(event)
       if (bytes.length > 0) options.onEncoded?.(Uint8Array.from(bytes))
+      // Kitty programs can ask to see modifiers, but like Ghostty we don't count them as typing.
+      if (kitty && isModifierKey(event.key)) return this.publishInput(bytes, false)
       return this.publishUserInput(bytes, true)
     })
   }
