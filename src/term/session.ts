@@ -73,6 +73,7 @@ import {
   type NativeLinkRequest,
   type NativeLinkDiscoveryRequest,
 } from './link-snapshot.js'
+import { EffectQueue } from './effect-queue.js'
 import {
   LinkResolver,
   type LinkDiscoveryCell,
@@ -146,7 +147,7 @@ type ReadyEffect =
 
 interface EffectState {
   readonly effects: TerminalEffects
-  readonly pending: PendingEffect[]
+  pending: PendingEffect[]
   clipboardWrite?: TerminalClipboardWritePolicy
   vtWriteActive: boolean
 }
@@ -426,13 +427,22 @@ function appendLineEnding(data: TerminalInputData): TerminalInputData {
   return result
 }
 
-function coalesceTitleEffects(effects: readonly PendingEffect[]): readonly PendingEffect[] {
+function readyEffects(
+  effects: readonly PendingEffect[],
+  readTitle: () => ReadyEffect,
+): readonly ReadyEffect[] {
   let lastTitle = -1
   for (let index = 0; index < effects.length; index += 1) {
     if (effects[index]!.type === EffectType.title) lastTitle = index
   }
-  if (lastTitle < 0) return effects
-  return effects.filter((effect, index) => effect.type !== EffectType.title || index === lastTitle)
+  if (lastTitle < 0) return effects as readonly ReadyEffect[]
+  const title = readTitle()
+  const ready: ReadyEffect[] = []
+  for (const [index, effect] of effects.entries()) {
+    if (effect.type !== EffectType.title) ready.push(effect)
+    else if (index === lastTitle) ready.push(title)
+  }
+  return ready
 }
 
 function reportLinkError<TEvent>(
@@ -488,6 +498,10 @@ export class TerminalSession<TEvent = unknown> {
   private disposed = false
   private readonly effectState: EffectState
   private readonly emitters: SessionEmitters
+  private readonly effects = new EffectQueue<ReadyEffect>(
+    (effect) => effect.type === EffectType.data,
+    (effect) => this.flushEffect(effect),
+  )
   private focusedValue = false
   private readonly keyEncoder: GhosttyKeyEncoder
   private readonly links: LinkResolver<TEvent>
@@ -758,6 +772,11 @@ export class TerminalSession<TEvent = unknown> {
       this.emitRenderRequest()
       return geometry
     })
+  }
+
+  /** @internal The state carried by scroll events, for a relay that reads it again later. */
+  get scrollState(): TerminalScrollEvent {
+    return this.scrollValue
   }
 
   get viewportActive(): boolean {
@@ -1467,7 +1486,7 @@ export class TerminalSession<TEvent = unknown> {
     // Resize listeners can paint synchronously; commit viewport and revision before notifying.
     if (scrollChanged) this.scrollValue = nextScroll
     this.revisionValue += 1
-    if (this.effectState.pending.length) this.flushEffects()
+    this.flushEffects()
     if (gridChanged)
       this.emitState(this.emitters.resize, () => ({ grid: this.appearanceValue.grid }))
     if (selectionChanged) this.emitSelection()
@@ -1578,14 +1597,13 @@ export class TerminalSession<TEvent = unknown> {
   }
 
   private flushEffects(): void {
-    const effects = this.effectState.pending.splice(0)
-    const coalesced = coalesceTitleEffects(effects)
-    const ready = coalesced.map((effect) => this.materializeEffect(effect))
-    for (const effect of ready) this.flushEffect(effect)
+    const effects = this.effectState.pending
+    if (effects.length === 0) return
+    this.effectState.pending = []
+    this.effects.flush(readyEffects(effects, () => this.readTitleEffect()))
   }
 
-  private materializeEffect(effect: PendingEffect): ReadyEffect {
-    if (effect.type !== EffectType.title) return effect
+  private readTitleEffect(): ReadyEffect {
     try {
       return { title: this.terminal.title.slice(), type: EffectType.title }
     } catch (cause) {

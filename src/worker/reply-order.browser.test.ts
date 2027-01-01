@@ -1,0 +1,52 @@
+import { expect, it, onTestFinished } from 'vitest'
+import { Terminal } from '../../dist/index.js'
+import { Terminal as WorkerTerminal, TerminalWorkerPool } from '../../dist/worker/index.js'
+import { requireWorkerWebGl } from '../render/tests/worker-webgl-capability.js'
+import { testFontUrl } from '../tests/fonts.js'
+
+const family = 'ReplyOrderMono'
+const decoder = new TextDecoder()
+
+async function create(mode: 'page' | 'worker' | 'pooled') {
+  const common = {
+    appearance: {
+      colorScheme: 'light',
+      font: { family, size: 14 },
+      grid: { columns: 20, rows: 4, cellWidth: 8, cellHeight: 16, pixelRatio: 1 },
+    },
+    autoFit: false,
+  } as const
+  if (mode === 'page') return Terminal.create({ ...common, rendererMode: 'canvas2d-fill-text' })
+  await requireWorkerWebGl()
+  const pool = mode === 'pooled' ? new TerminalWorkerPool({ workers: 1 }) : undefined
+  const fonts = [{ family, source: { url: testFontUrl } }]
+  return WorkerTerminal.create({ ...common, backend: 'webgl', fonts, pool })
+}
+
+it.each(['page', 'worker', 'pooled'] as const)(
+  '%s answers older queries before reports caused by a title listener',
+  async (mode) => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width:200px;height:100px'
+    document.body.append(host)
+    onTestFinished(() => host.remove())
+    const terminal = await create(mode)
+    onTestFinished(() => terminal.dispose())
+    await terminal.open(host)
+    await terminal.write('\x1b[?2031h\x1b[?2048h')
+
+    const replies: string[] = []
+    terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+    terminal.on('title', () => {
+      void terminal.setAppearance({ colorScheme: 'dark', grid: { columns: 30 } })
+    })
+    await terminal.write('\x1b]0;go\x07\x1b[?996n\x1b[18t')
+    await expect.poll(() => replies).toHaveLength(4)
+    expect(replies).toEqual([
+      '\x1b[?997;2n',
+      '\x1b[8;4;20t',
+      '\x1b[48;4;30;64;240t',
+      '\x1b[?997;1n',
+    ])
+  },
+)
