@@ -49,7 +49,7 @@ export interface TerminalPointerSession {
   mouse(input: TerminalMouseInput): Uint8Array | PromiseLike<Uint8Array>
   mouseTracking(): boolean
   resetMouseTracking(): void | PromiseLike<void>
-  scrollWheel(delta: number, horizontal: boolean): unknown
+  scrollWheel(delta: number): unknown
 }
 
 export interface TerminalPointerControllerOptions {
@@ -892,7 +892,7 @@ class PointerRoutingController implements TerminalPointerController {
     horizontal: boolean,
   ): void {
     if (owner === WheelOwner.viewport) {
-      this.observe(this.session.scrollWheel(lines, horizontal), 'pointer.scroll')
+      this.observe(this.session.scrollWheel(lines), 'pointer.scroll')
       return
     }
     const button = wheelButton(lines, horizontal)
