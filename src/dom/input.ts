@@ -328,6 +328,19 @@ type CompositionState =
       readonly value: string
     }
 
+interface HeldPress {
+  readonly event: KeyboardEvent
+  readonly input: TerminalKeyInput
+  /** A repeat of a press that sent nothing, so it may send nothing either. */
+  readonly afterSilence: boolean
+  /** The press is known to have sent bytes. A worker terminal only learns this later. */
+  sent: boolean
+}
+
+function owesRelease(held: HeldPress): boolean {
+  return held.sent || !held.afterSilence
+}
+
 class BrowserInputController implements DomInputController {
   private readonly abortController = new AbortController()
   private claimedSoftInput = false
@@ -366,10 +379,7 @@ class BrowserInputController implements DomInputController {
   private readonly forwardedMacCommandPresses = new Set<string>()
   private readonly platform: InputPlatform
   private readonly layout: KeyboardLayout
-  private readonly forwardedKeyPresses = new Map<
-    string,
-    { event: KeyboardEvent; input: TerminalKeyInput }
-  >()
+  private readonly forwardedKeyPresses = new Map<string, HeldPress>()
   private readonly pressedModifierCodes = new Set<string>()
   /** A release on blur has no event of its own to read the modifiers from. */
   private latestKeyEvent: KeyboardEvent | undefined
@@ -1018,7 +1028,7 @@ class BrowserInputController implements DomInputController {
     try {
       const held = this.forwardedKeyPresses.get(event.code)
       // macOS hides the release of a key under Command, so a second press is the first sign of it.
-      if (held && !event.repeat && this.platform === 'mac') this.releaseHeld(held.input, event)
+      if (held && !event.repeat && this.platform === 'mac') this.releaseHeld(held, event)
       const input = normalizedKeyInput(
         event,
         this.pressedModifierCodes,
@@ -1029,10 +1039,11 @@ class BrowserInputController implements DomInputController {
         event.repeat ? held?.input.unshiftedText : undefined,
       )
       // Shift turns a held keypad arrow into a digit, and its repeats are then another key's.
-      if (held && !input.composing && input.code !== held.input.code)
-        this.releaseHeld(held.input, event)
+      if (held && !input.composing && input.code !== held.input.code) this.releaseHeld(held, event)
       if (admission !== this.encodingGeneration) return
-      if (!this.forwardedKeyPresses.has(event.code)) this.recordPress(event, input)
+      const replaces = !event.repeat && !held?.sent
+      if (replaces || !this.forwardedKeyPresses.has(event.code))
+        this.recordPress(event, input, event.repeat && !held)
       const encoding = this.options.encoding
       if (encoding) {
         if (!input.composing && !this.leavesBrowserDefault(event, input)) event.preventDefault()
@@ -1044,16 +1055,14 @@ class BrowserInputController implements DomInputController {
           .then((bytes) => {
             if (this.disposed || generation !== this.encodingGeneration) return
             this.notifyKey(event, bytes)
-            if (bytes.length === 0) this.forgetSilentPress(event)
+            this.settlePress(event, bytes)
           })
           .catch((cause: unknown) => this.options.onError(cause, 'key'))
         return
       }
       const bytes = this.publishKey(event, input)
-      if (bytes.length === 0) {
-        this.forgetSilentPress(event)
-        return
-      }
+      this.settlePress(event, bytes)
+      if (bytes.length === 0) return
       this.keyEchoes = this.echoesForScreenReader(event, input)
       if (this.screenReaderUsesBrowserDefault(event)) return
       event.preventDefault()
@@ -1063,25 +1072,28 @@ class BrowserInputController implements DomInputController {
   }
 
   /** Remembers what the program was sent, for the release that has to follow. */
-  private recordPress(event: KeyboardEvent, input: TerminalKeyInput): void {
+  private recordPress(event: KeyboardEvent, input: TerminalKeyInput, afterSilence: boolean): void {
     // What is reported while composing needs its release too. A remap can change the key.
     if (!input.composing || modifierAndLockCodes.has(input.code)) {
       this.composingKeyPresses.delete(event.code)
-      this.forwardedKeyPresses.set(event.code, { event, input })
+      this.forwardedKeyPresses.set(event.code, { event, input, afterSilence, sent: false })
       return
     }
     if (!event.repeat) this.composingKeyPresses.set(event.code, event.isComposing)
   }
 
   /** A press that sent nothing owes no release, even if the program starts asking for them. */
-  private forgetSilentPress(event: KeyboardEvent): void {
-    if (this.forwardedKeyPresses.get(event.code)?.event !== event) return
-    this.forwardedKeyPresses.delete(event.code)
+  private settlePress(event: KeyboardEvent, bytes: TerminalInputResult): void {
+    const held = this.forwardedKeyPresses.get(event.code)
+    if (held?.event !== event) return
+    if (bytes.length === 0) this.forwardedKeyPresses.delete(event.code)
+    else held.sent = true
   }
 
-  private releaseHeld(press: TerminalKeyInput, event: KeyboardEvent): void {
-    if (!this.forwardedKeyPresses.delete(event.code)) return
-    this.sendRelease(this.heldRelease(press, event))
+  /** Adds a release the browser did not report, unless the press may have sent nothing. */
+  private releaseHeld(held: HeldPress, event: KeyboardEvent): void {
+    if (!held.sent || !this.forwardedKeyPresses.delete(event.code)) return
+    this.sendRelease(this.heldRelease(held.input, event))
   }
 
   /** Releases belong to presses this input owner forwarded. */
@@ -1090,6 +1102,7 @@ class BrowserInputController implements DomInputController {
     const held = this.forwardedKeyPresses.get(event.code)
     if (!held) return
     this.forwardedKeyPresses.delete(event.code)
+    if (!owesRelease(held)) return
     const typed = this.typedOnRelease(held.input, event)
     const release = this.heldRelease(held.input, event, typed)
     if (this.options.encoding) {
@@ -1205,7 +1218,9 @@ class BrowserInputController implements DomInputController {
     const modifiers: TerminalKeyInput[] = []
     const heldCodes = new Set(this.pressedModifierCodes)
     const released = new Set<ModifierName>()
-    for (const [code, { event, input }] of this.forwardedKeyPresses) {
+    for (const [code, held] of this.forwardedKeyPresses) {
+      if (!owesRelease(held)) continue
+      const { event, input } = held
       // A focus change inside the press's own handling forgets the latest event.
       const release = this.heldRelease(input, this.latestKeyEvent ?? event)
       const definition = modifierDefinition(code)

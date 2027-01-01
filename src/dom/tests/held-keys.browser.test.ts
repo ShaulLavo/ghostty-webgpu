@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import { InputDecision } from '../../extensions/types.js'
 import { RendererMode } from '../../render/shared/types.js'
+import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
+import { testFontUrl } from '../../tests/fonts.js'
+import type { TerminalOutputReady } from '../../worker/protocol.js'
 import type { InputPlatform } from '../input.js'
 import { Terminal } from '../terminal.js'
 import { inputFixture } from './input-fixture.js'
@@ -132,6 +136,7 @@ describe.each([false, true])('worker %s', (worker) => {
     input.key('keydown', { ...command, metaKey: true })
     input.key('keydown', { ...s, metaKey: true })
     input.key('keyup', command)
+    await acknowledged()
     input.output.length = 0
     input.key('keydown', s)
     input.key('keyup', s)
@@ -145,6 +150,7 @@ describe.each([false, true])('worker %s', (worker) => {
     input.key('keydown', { ...command, metaKey: true })
     input.key('keydown', { ...s, metaKey: true })
     input.key('keyup', command)
+    await acknowledged()
     input.output.length = 0
     input.textarea.dispatchEvent(new CompositionEvent('compositionstart'))
     input.key('keydown', { ...s, isComposing: true })
@@ -157,6 +163,7 @@ describe.each([false, true])('worker %s', (worker) => {
     input.session.write('\x1b[>11u')
     input.key('keydown', { ...a, repeat: true })
     input.key('keydown', { ...a, repeat: true })
+    await acknowledged()
     if (ending === 'blur') input.controller.interrupt()
     else input.key('keyup', a)
     expect(input.output).toEqual(['\x1b[97;1:2u', '\x1b[97;1:2u', '\x1b[97;1:3u'])
@@ -169,6 +176,7 @@ describe.each([false, true])('worker %s', (worker) => {
     input.key('keydown', { code: 'Numpad4', key: 'ArrowLeft' })
     input.key('keydown', { code: 'Numpad4', key: 'ArrowLeft', repeat: true })
     input.key('keydown', shift)
+    await acknowledged()
     input.output.length = 0
     input.key('keydown', { ...four, repeat: true })
     input.key('keydown', { ...four, repeat: true })
@@ -191,6 +199,32 @@ describe.each([false, true])('worker %s', (worker) => {
     input.key('keydown', s)
     input.key('keyup', s)
     expect(input.output).toEqual(['\x1b[115u', '\x1b[115;1:3u'])
+  })
+
+  it('sends no release for a silent key whose repeats become another key', async () => {
+    using input = await inputFixture(runtime, 'mac', {}, { worker })
+    input.key('keydown', { ...command, metaKey: true })
+    input.key('keydown', { ...s, metaKey: true })
+    input.key('keyup', command)
+    input.session.write('\x1b[>11u')
+    // A worker terminal has not answered yet.
+    input.key('keydown', { code: 'KeyS', key: 'Backspace', repeat: true })
+    await acknowledged()
+    input.key('keydown', { code: 'KeyS', key: 'Backspace', repeat: true })
+    await acknowledged()
+    input.key('keyup', { code: 'KeyS', key: 'Backspace' })
+    expect(input.output).toEqual(['\x1b[127;1:2u', '\x1b[127;1:2u', '\x1b[127;1:3u'])
+  })
+
+  it.each(['a key up', 'blur'])('owes no release for a silent repeat, on %s', async (ending) => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    input.key('keydown', shift)
+    await acknowledged()
+    input.key('keydown', { ...shift, repeat: true })
+    input.session.write('\x1b[>11u')
+    if (ending === 'blur') input.controller.interrupt()
+    else input.key('keyup', { ...shift, shiftKey: false })
+    expect(input.output).toEqual([])
   })
 
   it.each(['a key up', 'blur'])('owes no release for a silent Shift, on %s', async (ending) => {
@@ -222,6 +256,7 @@ describe.each([false, true])('worker %s', (worker) => {
     await acknowledged()
     input.session.write('\x1b[>11u')
     input.key('keydown', { ...s, metaKey: true, repeat: true })
+    await acknowledged()
     input.key('keyup', { ...s, metaKey: true })
     expect(input.output).toEqual(['\x1b[115;9:2u', '\x1b[115;9:3u'])
   })
@@ -306,4 +341,55 @@ it('releases a key after its input owner moved focus away and back', async () =>
   terminal.textarea!.dispatchEvent(new KeyboardEvent('keydown', { ...a, cancelable: true }))
   terminal.blur()
   expect(output).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
+})
+
+it('sends no release for a silent Command key before a late worker answers', async () => {
+  await requireWorkerWebGl()
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  const host = document.createElement('div')
+  host.style.cssText = 'width:360px;height:180px'
+  document.body.append(host)
+  const terminal = await WorkerTerminal.create({
+    assets: {
+      bridge: new URL('../../../bridge.wasm', import.meta.url).href,
+      wasm: new URL('../../../ghostty-vt.wasm', import.meta.url).href,
+    },
+    fonts: [{ family: 'HeldKeysTest', source: { url: testFontUrl } }],
+    workerUrl: new URL('../../../dist/worker/entry.js', import.meta.url),
+  })
+  const { port1, port2 } = new MessageChannel()
+  onTestFinished(async () => {
+    port1.close()
+    await terminal.dispose()
+    host.remove()
+    platform.mockRestore()
+  })
+  await terminal.open(host)
+  const output: string[] = []
+  terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+  const ready = new Promise<TerminalOutputReady>((resolve) => {
+    port1.onmessage = ({ data }: MessageEvent<TerminalOutputReady>) => {
+      if (data.type === 'ready') resolve(data)
+    }
+  })
+  await terminal.attachOutputPort(port2)
+  const identity = await ready
+  const textarea = host.querySelector('textarea')!
+  const key = (type: string, init: KeyboardEventInit) =>
+    textarea.dispatchEvent(new KeyboardEvent(type, { cancelable: true, ...init }))
+
+  // The worker handles nothing after the fence until output 1 arrives.
+  const fence = terminal.fenceOutput(1)
+  key('keydown', { ...command, metaKey: true })
+  key('keydown', { ...s, metaKey: true })
+  key('keyup', command)
+  const reporting = terminal.write('\x1b[>11u')
+  key('keydown', s)
+  port1.postMessage({ ...identity, type: 'output', sequence: 1, data: new Uint8Array([120]) })
+  await fence
+  await reporting
+  await terminal.readLines(0, 1)
+  key('keyup', s)
+  await terminal.readLines(0, 1)
+  expect(output).toEqual(['\x1b[115u', '\x1b[115;1:3u'])
 })
