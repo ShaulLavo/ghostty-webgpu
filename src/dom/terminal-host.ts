@@ -1575,9 +1575,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const frame = this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot
     const accepted = this.execution.submittedFrame
     this.updateFrameUi(frame)
-    // A listener can draw a newer frame, or close the document, which empties this one's patches.
-    const latest = this.execution.submittedFrame
-    const summary = latest?.frame === accepted?.frame ? accepted : latest
+    const summary = this.frame.reported(accepted, this.execution.submittedFrame)
     this.events.publishText(summary)
     this.accessibility.schedule()
     if (

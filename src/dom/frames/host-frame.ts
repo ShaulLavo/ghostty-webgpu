@@ -59,6 +59,17 @@ export class HostFrame {
     }
   }
 
+  /**
+   * What to report once listeners ran during a frame. They can draw a newer one, or close the
+   * document, which replaces the summary by one without row patches.
+   */
+  reported(
+    accepted: TerminalSubmittedSnapshot | undefined,
+    latest: TerminalSubmittedSnapshot | undefined,
+  ): TerminalSubmittedSnapshot | undefined {
+    return latest?.frame === accepted?.frame ? accepted : latest
+  }
+
   search(
     event: TerminalSearchEvent,
     elements: TerminalElements | undefined,
