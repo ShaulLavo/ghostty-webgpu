@@ -12,48 +12,65 @@ interface Delivery<T> {
  * that causes another event first lets the others hear the earlier ones.
  */
 export class OrderedEventEmitter<T> extends EventEmitter<T> {
-  private readonly unfinished: Delivery<T>[] = []
+  private unfinished: Delivery<T>[] = []
 
   constructor(
     errorSink?: EventErrorSink,
-    private readonly extraListeners?: () => readonly EventListener<T>[] | undefined,
+    private extraListeners?: () => readonly EventListener<T>[] | undefined,
   ) {
     super(errorSink)
   }
 
   override readonly emit = (event: T): void => {
     if (this.disposed) return
-    const delivery = this.begin(event)
+    // Finishing the earlier events can dispose this emitter, so the listeners are taken first.
+    const delivery = this.begin(event, this.currentListeners())
     try {
       if (this.unfinished.length > 1) this.finishEarlier(delivery)
       this.finish(delivery)
     } finally {
-      // Nested events have removed themselves, so this one is last again.
-      this.unfinished.pop()
+      // Nested events have removed themselves, and one of them may have finished this one too.
+      if (this.unfinished.at(-1) === delivery) this.unfinished.pop()
     }
   }
 
   /** Keeps the event back until the returned function runs, or until a later event has to follow it. */
   hold(event: T): () => void {
     const delivery = this.begin(event)
-    return () => {
-      this.finish(delivery)
-      // Held events are released in the order they were held.
-      this.unfinished.shift()
-    }
+    return () => this.finishFirst(delivery)
   }
 
-  private begin(event: T): Delivery<T> {
-    const delivery: Delivery<T> = { event, listeners: undefined, next: 0 }
+  override dispose(): void {
+    if (this.disposed) return
+    // Only a running emit takes its listeners up front. It still delivers the events before it.
+    if (this.unfinished.at(-1)?.listeners) this.keepListeners()
+    this.unfinished = this.unfinished.filter((delivery) => delivery.listeners)
+    this.extraListeners = undefined
+    super.dispose()
+  }
+
+  private keepListeners(): void {
+    const listeners = this.currentListeners()
+    for (const delivery of this.unfinished) delivery.listeners ??= listeners
+  }
+
+  private begin(event: T, listeners?: readonly EventListener<T>[]): Delivery<T> {
+    const delivery: Delivery<T> = { event, listeners, next: 0 }
     this.unfinished.push(delivery)
     return delivery
   }
 
   private finishEarlier(last: Delivery<T>): void {
-    for (const earlier of this.unfinished) {
-      if (earlier === last) return
-      this.finish(earlier)
+    let earlier = this.unfinished[0]
+    while (earlier && earlier !== last) {
+      this.finishFirst(earlier)
+      earlier = this.unfinished[0]
     }
+  }
+
+  private finishFirst(delivery: Delivery<T>): void {
+    this.finish(delivery)
+    if (this.unfinished[0] === delivery) this.unfinished.shift()
   }
 
   private finish(delivery: Delivery<T>): void {

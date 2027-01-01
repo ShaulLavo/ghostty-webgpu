@@ -23,11 +23,16 @@ function observeRejection(result: unknown, onRejected: (cause: unknown) => void)
 
 function ignoreError(): void {}
 
+/** Shared with every subscription, so it must not lead back to the emitter or its owner. */
+interface Registry<T> {
+  readonly listeners: Map<symbol, EventListener<T>>
+  snapshot?: readonly EventListener<T>[]
+}
+
 export class EventEmitter<T> {
   protected disposed = false
   private errorSink?: EventErrorSink
-  private readonly listeners = new Map<symbol, EventListener<T>>()
-  private snapshot?: readonly EventListener<T>[]
+  private readonly registry: Registry<T> = { listeners: new Map(), snapshot: undefined }
 
   constructor(errorSink?: EventErrorSink) {
     if (errorSink !== undefined && typeof errorSink !== 'function') {
@@ -37,7 +42,7 @@ export class EventEmitter<T> {
   }
 
   get hasListeners(): boolean {
-    return !this.disposed && this.listeners.size > 0
+    return !this.disposed && this.registry.listeners.size > 0
   }
 
   readonly emit = (event: T, readCurrent?: () => T): void => {
@@ -57,16 +62,16 @@ export class EventEmitter<T> {
       throw new TypeError('EventEmitter listener must be a function')
     }
     const token = Symbol('event-listener')
-    const listeners = this.listeners
-    listeners.set(token, listener)
-    this.snapshot = undefined
+    const registry = this.registry
+    registry.listeners.set(token, listener)
+    registry.snapshot = undefined
     let subscribed = true
     return Object.freeze({
       dispose: () => {
         if (!subscribed) return
         subscribed = false
-        listeners.delete(token)
-        this.snapshot = undefined
+        registry.listeners.delete(token)
+        registry.snapshot = undefined
       },
     })
   }
@@ -74,8 +79,8 @@ export class EventEmitter<T> {
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
-    this.listeners.clear()
-    this.snapshot = undefined
+    this.registry.listeners.clear()
+    this.registry.snapshot = undefined
     this.errorSink = undefined
   }
 
@@ -86,7 +91,7 @@ export class EventEmitter<T> {
 
   /** Listeners as of now. A delivery keeps its array when the subscriptions change. */
   protected currentListeners(): readonly EventListener<T>[] {
-    return (this.snapshot ??= Array.from(this.listeners.values()))
+    return (this.registry.snapshot ??= Array.from(this.registry.listeners.values()))
   }
 
   protected invoke(listener: EventListener<T>, event: T): void {

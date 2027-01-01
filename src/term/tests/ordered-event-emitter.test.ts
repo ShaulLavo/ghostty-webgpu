@@ -45,7 +45,11 @@ it('lets a listener added or removed by another one join or leave between two ev
   emitter.subscribe((event) => event === 'a' && leaving.dispose())
   const leaving = record(emitter, removed)
   emitter.emit('a')
-  expect({ first, removed, added }).toEqual({ first: ['a', 'b'], removed: ['a'], added: ['b'] })
+  expect({ first, removed, added }).toEqual({
+    first: ['a', 'b'],
+    removed: ['a', 'b'],
+    added: ['b'],
+  })
 })
 
 it('keeps the order past a listener that throws', () => {
@@ -75,4 +79,26 @@ it('sends held events before a later one and then only once', () => {
   for (const release of releases) release()
   emitter.emit('d')
   expect(heard).toEqual(['a', 'b', 'c', 'd'])
+})
+
+it('delivers every event before a running one when a listener disposes the emitter', () => {
+  const emitter = new OrderedEventEmitter<string>()
+  const heard: string[][] = [[], []]
+  record(emitter, heard[0]!, (event) => event === 'a' && emitter.dispose())
+  record(emitter, heard[1]!)
+  const releases = [emitter.hold('a'), emitter.hold('b')]
+  emitter.emit('c')
+  for (const release of releases) release()
+  const all = ['a', 'b', 'c']
+  expect(heard).toEqual([all, all])
+})
+
+it('drops held events that nothing delivers when it is disposed', () => {
+  const emitter = new OrderedEventEmitter<string>()
+  const heard: string[][] = [[], []]
+  record(emitter, heard[0]!, (event) => event === 'a' && emitter.dispose())
+  record(emitter, heard[1]!)
+  const releases = [emitter.hold('a'), emitter.hold('b')]
+  for (const release of releases) release()
+  expect(heard).toEqual([['a'], ['a']])
 })
