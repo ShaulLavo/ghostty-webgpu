@@ -109,6 +109,7 @@ function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalM
   const { event, state } = input
   const local = state.geometry
   const { cellWidth, cellHeight } = nativeGrid(grid)
+  if (cellWidth === local.cellWidth && cellHeight === local.cellHeight) return input
   const x = Math.floor(((event.x - local.paddingLeft) * cellWidth) / local.cellWidth)
   const y = Math.floor(((event.y - local.paddingTop) * cellHeight) / local.cellHeight)
   const geometry = {
@@ -275,7 +276,11 @@ export class LocalTerminalExecution {
   get selectionIdentity(): SelectionIdentity | undefined {
     const summary = this.summaryValue
     if (!summary) return undefined
-    return { generation: this.generation, layout: summary.layout, revision: summary.nativeRevision }
+    return {
+      generation: this.generation,
+      layout: summary.layout,
+      revision: summary.nativeRevision,
+    }
   }
 
   get linkProjection(): LinkProjection | undefined {
@@ -288,7 +293,11 @@ export class LocalTerminalExecution {
       summary.nativeRevision !== this.session.revision
     )
       return undefined
-    return { generation: this.generation, layout: summary.layout, revision: summary.nativeRevision }
+    return {
+      generation: this.generation,
+      layout: summary.layout,
+      revision: summary.nativeRevision,
+    }
   }
 
   resolveLinkSnapshot(request: NativeLinkRequest) {
@@ -309,7 +318,7 @@ export class LocalTerminalExecution {
       (expected.generation !== this.generation || expected.layout !== (this.layout?.identity ?? 0))
     )
       throw createGhosttyError('mouse.identity', 'Mouse layout identity changed')
-    return this.session.mouse(input)
+    return this.pointer.mouse(input)
   }
 
   selectionSnapshot(options?: TerminalSelectionFormatOptions, expected?: SelectionIdentity) {
@@ -347,17 +356,11 @@ export class LocalTerminalExecution {
   }
   readonly focus = { setFocused: (focused: boolean) => this.session.setFocused(focused) }
   readonly pointer = {
-    mouse: (input: TerminalMouseInput) => this.session.mouse(input),
+    mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
     mouseTracking: () => this.session.mouseTracking,
     resetMouseTracking: () => this.session.resetMouseTracking(),
     scrollWheel: (delta: number, horizontal: boolean) =>
       this.session.scrollWheel(delta, horizontal),
-  }
-  controlledPointer() {
-    return {
-      ...this.pointer,
-      mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
-    }
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),

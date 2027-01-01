@@ -244,8 +244,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer = new TerminalHostPointer(
       {
         execution,
-        pointer:
-          propose && execution.kind === 'sync' ? execution.controlledPointer() : execution.pointer,
+        pointer: execution.pointer,
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),

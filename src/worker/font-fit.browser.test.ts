@@ -270,3 +270,37 @@ it.each(fixedModes)('%s keeps repeated fixed cell values until zoom can commit',
     pixelRatio: 2,
   })
 })
+
+it.each(fixedModes)('%s keeps pixel mouse reports inside explicit fixed cells', async (mode) => {
+  const cells = { ...fixedGrid, cellWidth: 7, cellHeight: 15, pixelRatio: 1 }
+  const { terminal } = await mount(mode, 420, { ...fixedAtDoubleScale, padding: 0 }, cells)
+  const data: string[] = []
+  terminal.onData(({ bytes }) => data.push(decoder.decode(bytes)))
+  await terminal.write('\x1b[?1000h\x1b[?1016h\x1b[14t\x1b[16t')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  await expect.poll(() => data).toEqual(['\x1b[4;60;140t', '\x1b[6;15;7t'])
+  data.length = 0
+  const click = (column: number, row: number) => {
+    const canvas = terminal.canvas!
+    const bounds = canvas.getBoundingClientRect()
+    const { cellWidth, cellHeight } = terminal.submittedFrame!.grid
+    for (const type of ['pointerdown', 'pointerup'])
+      canvas.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          pointerType: 'mouse',
+          button: 0,
+          buttons: type === 'pointerdown' ? 1 : 0,
+          clientX: bounds.left + column * cellWidth,
+          clientY: bounds.top + row * cellHeight,
+        }),
+      )
+  }
+  click(19.25, 3.5)
+  await expect.poll(() => data).toEqual(['\x1b[<0;134;52M', '\x1b[<0;134;52m'])
+  data.length = 0
+  await terminal.write('\x1b[?1006h')
+  click(19.25, 3.5)
+  await expect.poll(() => data).toEqual(['\x1b[<0;20;4M', '\x1b[<0;20;4m'])
+})
