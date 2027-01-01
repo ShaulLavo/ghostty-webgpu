@@ -134,8 +134,10 @@ function applyCompositionStyles(compositionView: HTMLDivElement): void {
   compositionView.style.boxSizing = 'content-box'
   compositionView.style.left = '0'
   compositionView.style.margin = '0'
-  compositionView.style.overflow = 'clip'
-  compositionView.style.justifyContent = 'flex-end'
+  // Accents and marks can reach above and below a tight line height.
+  compositionView.style.overflowX = 'clip'
+  // Right, not flex-end, which is the left side on a right-to-left page.
+  compositionView.style.justifyContent = 'right'
   compositionView.style.width = 'max-content'
   compositionView.style.padding = '0'
   compositionView.style.pointerEvents = 'none'
