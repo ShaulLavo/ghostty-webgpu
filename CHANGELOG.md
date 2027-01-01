@@ -1,5 +1,40 @@
 # ghostty-webgpu
 
+## 0.3.56
+
+### Patch Changes
+
+- A terminal in a same-origin iframe or popup now draws with the fonts of its own document. A family that only the parent page loaded falls back to another font there, so load it in the iframe as well.
+- Programs that enable mode 2031 are told when `setColorScheme()` or `setAppearance()` switches between dark and light. The notice reaches `onData` as a reply. Write only data with `origin: 'input'` back to the terminal, because a listener that writes every reply back can loop forever.
+- In `ghostty-webgpu/core`, `TerminalSession.scrollWheel(delta)` no longer takes a second argument for sideways motion. Skip the call for a sideways wheel.
+- The terminal's root element sets `direction: ltr`, and a `direction` rule in your stylesheet for `.ghostty-webgpu` no longer applies. `paintTerminalViewport` now wraps its canvas in a `div`, so the canvas is no longer a direct child of the host.
+- Pasting during composition no longer leaves unfinished text on screen or stops the arrow keys, Backspace and Enter.
+- With `bidi`, composed text and the input method's window follow the cursor you see. Composed text hides while the cursor is scrolled out of view.
+- Programs that ask for key releases through the Kitty keyboard protocol now get them for Shift, Control, Alt, Super, Caps Lock and Num Lock during composition. When the terminal loses focus, held keys are released with the modifiers that are still down.
+- Pressing Shift, Control, Alt or Super alone in a Kitty program no longer clears the selection or jumps to the bottom, so Ctrl+Shift+C works there.
+- A sideways wheel or swipe no longer scrolls history. With Shift held, either direction still does.
+- Programs that read the mouse get both directions of a diagonal wheel movement, a second button pressed while the first is held, and the back and forward buttons as buttons 8 and 9. Back and forward used to arrive as wheel up and down.
+- On a fixed grid with its own cell size, mouse positions in pixels stay inside the terminal.
+- Clicks reach the last column of a fixed terminal that is exactly as wide as its host while there is no history to scroll.
+- Ctrl+Shift+C copies a selection made in a worker terminal while its surface is released.
+- `autoFit` keeps the last column and row when the cells fit the host exactly, also at fractional browser zoom.
+- Page terminals with a fixed grid redraw at the right resolution when the display scale changes.
+- Worker terminals with a fixed grid use the cell width, height and pixel ratio you set, even if the display scale changes while they open. A later font or scale change still measures the cells again.
+- Changing the font size of a worker terminal with a fixed grid no longer shows half-written synchronized output.
+- Programs that ask for size reports get them before your `resize` listeners run. In `ghostty-webgpu/core`, size queries and saved state stay correct when a callback throws during a resize.
+- In right-to-left pages the grid starts at the left edge, in line with the input field, links and search marks.
+- File names keep their working directory after a program switches between 80 and 132 columns or clears the alternate screen.
+- On pages that set `box-sizing: border-box` on every element, a screen painted with `paintTerminalViewport` now has the same size as the live terminal. With padding, it used to be smaller and changed size when the terminal opened.
+- On the page, `ligatures: true` checks the fonts of the terminal's own document. It checks again after `moveTo` and when a matching font finishes loading. The browser does not announce a font that was already loaded when you added it, so add it before the first `prepareSurface()` or call `clearTextureAtlas()` afterwards.
+- Worker terminals join ligatures in a family split by `unicodeRange`, whatever the order of its files. If several files of a family can draw ASCII, they now use the built-in list of about 70 ligatures instead of the first file's own table.
+- In WebKit, a loaded font added between `open()` and the first `prepareSurface()` gets the right cell size.
+- When a `selection`, `scroll`, `resize` or `appearance` listener changes that state again, the listeners and extension handlers after it receive the current state. They can hear the same value twice, but never an old one last.
+- `scroll` and `selection` events held back until the terminal opens carry the current state.
+- On the page, replies to earlier queries go out before replies that a title or bell listener causes, so a program no longer ends up with an old color scheme or size.
+- All `data` listeners and extensions hear bytes in the order they were produced, even when one of them writes or sends input from its handler. On the page, replies still arrive before `write()` returns. If a listener disposes a page terminal while an earlier listener is inside `write()`, only the first reply to that write arrives, and extensions no longer hear it.
+- A terminal whose iframe or popup was closed no longer keeps that document in memory. Its last frame stays readable, and `moveTo` can show it elsewhere.
+- Worker terminals release the font buffers you passed in once they are set up.
+
 ## 0.3.55
 
 ### Patch Changes
