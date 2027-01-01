@@ -413,7 +413,8 @@ visible cursor draws per cell, whatever the cursor's blink phase, so typing insi
 both characters. Ligature ranges come from the regular face; bold and italic runs reuse them.
 Changing the font family after `open()` keeps the table read at open.
 In the main entry with `ligatures: true`, `moveTo` into another document checks again with the
-terminal's current font in that document.
+terminal's current font in that document. When a matching font finishes loading, the terminal checks
+again and repaints.
 
 With `bidi: true` as well, BiDi applies first. Ligature ranges are still found on the logical
 text, but a run joins only if its cells appear on screen at consecutive columns in logical order

@@ -70,6 +70,7 @@ import { TerminalHostAccessibility } from './terminal-host-accessibility.js'
 import { createDomClipboardPolicyAdapter } from './clipboard.js'
 import { CleanupStack, invokeCleanup, type Cleanup } from './cleanup.js'
 import {
+  applyRootBackground,
   createTerminalElements,
   type TerminalElements,
   type TerminalElementsOptions,
@@ -120,12 +121,6 @@ function openAbortError(parent: HTMLElement): Error {
   const error = new Error('Terminal open was cancelled')
   error.name = 'AbortError'
   return error
-}
-
-// Renderers leave default cells transparent; the root fills the grid, padding and fit remainder.
-function applyRootBackground(root: HTMLElement, appearance: TerminalAppearance): void {
-  const { r, g, b } = appearance.rendererTheme.background
-  root.style.backgroundColor = `rgb(${r} ${g} ${b} / ${appearance.backgroundOpacity})`
 }
 
 function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup {
@@ -299,7 +294,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         const initial = this.stateValue === TerminalLifecycle.opening ? initialGrid : undefined
         this.commitFixedFont(font, initial)
       },
-      clearAtlas: () => this.renderer?.clearTextureAtlas?.(),
+      clearAtlas: () => this.clearGlyphs(),
       measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
       flush: () => this.writeQueue.flush(),
       visibilityChanged: (visible) => this.outputTimingTracker?.visibilityChanged(visible),
@@ -632,6 +627,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = undefined
     this.frame.detach()
     this.layoutCommitted = false
+    this.ligatures.retire()
     this.execution.detachRenderer()?.dispose()
   }
 
@@ -935,8 +931,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   clearTextureAtlas(): TerminalResult<Mode, void> {
     this.ensureOpen()
     if (this.execution.kind === 'async') return this.result(this.execution.clearTextureAtlas())
-    this.renderer?.clearTextureAtlas?.()
+    this.clearGlyphs()
     return this.result(undefined)
+  }
+
+  private clearGlyphs(): void {
+    this.ligatures.fontsChanged()
+    this.renderer?.clearTextureAtlas?.()
   }
 
   search(query: string): TerminalResult<Mode, void> {
@@ -1106,6 +1107,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = undefined
     this.frame.detach()
     this.layoutCommitted = false
+    this.ligatures.dispose()
     this.renderer = undefined
     this.scrollbar = undefined
     this.elementsValue = undefined

@@ -1,12 +1,15 @@
 /// <reference types="vite/client" />
 import tableUrl from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff?url'
 import plainUrl from '../../../bench/fixtures/correctness/NotoSansMono-Regular.ttf?url'
-import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
 import type { TerminalLigatures } from '../../render/shared/ligatures/finder.js'
+import { TerminalLigatureOwner } from '../../render/shared/ligatures/terminal-ligatures.js'
 import { RendererMode } from '../../render/shared/types.js'
+import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { Terminal } from '../terminal.js'
+import { addFont, container, iframeDocument } from './font-documents.js'
 
 // JetBrains Mono joins `=>`; Noto Sans Mono does not.
 const joining = testFontUrl
@@ -17,34 +20,17 @@ const family = 'Iframe Ligature Test'
 const joiningReference = 'Iframe Ligature Joining'
 const plainReference = 'Iframe Ligature Plain'
 
+type RendererModeName = (typeof RendererMode)[keyof typeof RendererMode]
+
 let runtime: GhosttyRuntime
 beforeAll(async () => {
   runtime = await GhosttyRuntime.create()
 })
 afterAll(() => runtime.dispose())
 
-async function addFont(doc: Document, name: string, url: string) {
-  const { FontFace } = doc.defaultView as Window & typeof globalThis
-  const face = new FontFace(name, `url(${url})`)
-  doc.fonts.add(await face.load())
-  onTestFinished(() => void doc.fonts.delete(face))
-}
-
-function container(doc: Document) {
-  const host = doc.createElement('div')
-  host.style.cssText = 'width:360px;height:160px'
-  doc.body.append(host)
-  onTestFinished(() => host.remove())
-  return host
-}
-
 /** An iframe whose font of the shared family name differs from the page's. */
 async function fontDocuments(pageFont: string, frameFont: string) {
-  const iframe = document.createElement('iframe')
-  iframe.style.cssText = 'width:400px;height:200px'
-  document.body.append(iframe)
-  onTestFinished(() => iframe.remove())
-  const frame = iframe.contentDocument!
+  const frame = iframeDocument()
   await addFont(document, family, pageFont)
   await addFont(frame, family, frameFont)
   await addFont(document, joiningReference, joining)
@@ -52,10 +38,15 @@ async function fontDocuments(pageFont: string, frameFont: string) {
   return frame
 }
 
-async function open(host: HTMLElement, name: string, ligatures: TerminalLigatures) {
+async function open(
+  host: HTMLElement,
+  name: string,
+  ligatures: TerminalLigatures,
+  rendererMode: RendererModeName = RendererMode.canvas2dFillText,
+) {
   const terminal = await Terminal.create({
     runtime: { kind: 'borrowed', runtime },
-    rendererMode: RendererMode.canvas2dFillText,
+    rendererMode,
     presentation: 'immediate',
     accessibility: false,
     scrollbar: false,
@@ -121,4 +112,144 @@ it('keeps the table of a named font through a move', async () => {
   await terminal.moveTo(container(frame))
   expect(await terminal.prepareSurface()).toBe('ready')
   expect(pixels(terminal)).toEqual(joined)
+})
+
+const lateModes = [
+  RendererMode.canvas2dFillText,
+  RendererMode.canvas2dPixels,
+  RendererMode.webgl2,
+  RendererMode.webgpu,
+] as const
+
+/** A joining font that starts to load when text first needs it and waits for `arrive`. */
+async function lateFont(doc: Document) {
+  const { FontFace } = doc.defaultView as Window & typeof globalThis
+  const url = new URL(
+    `/__ghostty_font_loading__/joining-${crypto.randomUUID()}`,
+    window.location.href,
+  ).href
+  const release = () => fetch(`${url}?control`, { method: 'DELETE' })
+  expect((await fetch(`${url}?control`, { method: 'POST' })).ok).toBe(true)
+  const face = new FontFace(family, `url("${url}")`)
+  doc.fonts.add(face)
+  onTestFinished(async () => {
+    doc.fonts.delete(face)
+    await release()
+  })
+  return async function arrive() {
+    await expect.poll(async () => (await fetch(`${url}?waiting`)).json()).toBe(true)
+    expect(face.status).toBe('loading')
+    await release()
+    await face.loaded
+    await doc.fonts.ready
+  }
+}
+
+// WebGL and WebGPU only keep a canvas readable while the frame that drew it is being reported.
+function framePixels(terminal: Terminal) {
+  return new Promise<Uint8ClampedArray>((resolve) => {
+    const subscription = terminal.on('frame', () => {
+      subscription.dispose()
+      resolve(pixels(terminal))
+    })
+    terminal.refresh(0, terminal.geometry().rows - 1)
+  })
+}
+
+async function lateReference(rendererMode: RendererModeName) {
+  await addFont(document, joiningReference, joining)
+  const joined = await framePixels(
+    await open(container(document), joiningReference, true, rendererMode),
+  )
+  const separate = await framePixels(
+    await open(container(document), joiningReference, false, rendererMode),
+  )
+  expect(joined).not.toEqual(separate)
+  return joined
+}
+
+it.each(lateModes)('joins once a font loads after the move (%s)', async (rendererMode) => {
+  if (rendererMode === RendererMode.webgpu) requireWebGpu()
+  const joined = await lateReference(rendererMode)
+  const frame = iframeDocument()
+  const arrive = await lateFont(frame)
+  const terminal = await open(container(document), family, true, rendererMode)
+  await terminal.moveTo(container(frame))
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(await framePixels(terminal)).not.toEqual(joined)
+  await arrive()
+  await expect.poll(() => framePixels(terminal)).toEqual(joined)
+})
+
+it.each(lateModes)(
+  'joins when a font loads between the move and its first preparation (%s)',
+  async (rendererMode) => {
+    if (rendererMode === RendererMode.webgpu) requireWebGpu()
+    const joined = await lateReference(rendererMode)
+    const frame = iframeDocument()
+    const arrive = await lateFont(frame)
+    const terminal = await open(container(document), family, true, rendererMode)
+    await terminal.moveTo(container(frame))
+    await arrive()
+    expect(await terminal.prepareSurface()).toBe('ready')
+    await expect.poll(() => framePixels(terminal)).toEqual(joined)
+  },
+)
+
+it.each(lateModes.flatMap((mode) => [[mode, 'the page'] as const, [mode, 'an iframe'] as const]))(
+  'joins when a terminal opens while its font loads (%s in %s)',
+  async (rendererMode, place) => {
+    if (rendererMode === RendererMode.webgpu) requireWebGpu()
+    const joined = await lateReference(rendererMode)
+    const doc = place === 'the page' ? document : iframeDocument()
+    const arrive = await lateFont(doc)
+    const terminal = await open(container(doc), family, true, rendererMode)
+    expect(await framePixels(terminal)).not.toEqual(joined)
+    await arrive()
+    await expect.poll(() => framePixels(terminal)).toEqual(joined)
+  },
+)
+
+it('keeps its joins when a move is aborted', async () => {
+  const frame = await fontDocuments(joining, plain)
+  const joined = await reference(joiningReference, true)
+  const separate = await reference(plainReference, true)
+  const terminal = await open(container(document), family, true)
+  const abort = new AbortController()
+  const destination = container(frame)
+  // The move has chosen the iframe's check by the time its elements are reported.
+  const observer = new MutationObserver(() => abort.abort())
+  observer.observe(destination, { childList: true })
+  onTestFinished(() => observer.disconnect())
+  await expect(terminal.moveTo(destination, { signal: abort.signal })).rejects.toThrow()
+  expect(abort.signal.aborted).toBe(true)
+  terminal.clearTextureAtlas()
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(pixels(terminal)).toEqual(joined)
+  await terminal.moveTo(container(frame))
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(pixels(terminal)).toEqual(separate)
+})
+
+it('drops the check of a document that closes', async () => {
+  const retire = vi.spyOn(TerminalLigatureOwner.prototype, 'retire')
+  onTestFinished(() => retire.mockRestore())
+  const frame = await fontDocuments(plain, joining)
+  const separate = await reference(plainReference, true)
+  const terminal = await open(container(frame), family, true)
+  expect(retire).not.toHaveBeenCalled()
+  frame.defaultView!.frameElement!.remove()
+  await expect.poll(() => retire.mock.calls.length).toBe(1)
+  await terminal.moveTo(container(document))
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(pixels(terminal)).toEqual(separate)
+})
+
+it('drops the check when the terminal is disposed', async () => {
+  const dispose = vi.spyOn(TerminalLigatureOwner.prototype, 'dispose')
+  onTestFinished(() => dispose.mockRestore())
+  const terminal = await open(container(document), family, true)
+  expect(dispose).not.toHaveBeenCalled()
+  terminal.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
 })

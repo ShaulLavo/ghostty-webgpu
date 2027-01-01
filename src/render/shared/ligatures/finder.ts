@@ -7,6 +7,8 @@ export type { LigatureRange } from './gsub.js'
 /** Finds joined ranges in one style-uniform segment of single-code-point cells. */
 export interface LigatureFinder {
   find(codepoints: readonly number[]): readonly LigatureRange[]
+  /** Forgets answers found by drawing. A font's own table never changes. */
+  reset?(): void
 }
 
 export type LigatureFontSource = string | URL | ArrayBuffer | ArrayBufferView
@@ -26,7 +28,16 @@ function segmentKey(codepoints: readonly number[]): string {
 class CachedFinder implements LigatureFinder {
   private readonly cache = new Map<string, readonly LigatureRange[]>()
 
-  constructor(private readonly compute: (codepoints: readonly number[]) => LigatureRange[]) {}
+  constructor(
+    private readonly compute: (codepoints: readonly number[]) => LigatureRange[],
+    private readonly forget?: () => void,
+  ) {}
+
+  reset(): void {
+    if (!this.forget) return
+    this.cache.clear()
+    this.forget()
+  }
 
   find(codepoints: readonly number[]): readonly LigatureRange[] {
     if (codepoints.length < 2) return noRanges
@@ -166,14 +177,18 @@ export function createProbeLigatureFinder(
   const context = probeContext(owner)
   if (!context) return new CachedFinder(() => [])
   const size = Math.max(8, Math.round(font.settings.size * 2))
-  context.canvas.width = size * 8
-  context.canvas.height = size * 3
-  context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
-  context.textAlign = 'left'
-  context.textBaseline = 'alphabetic'
-  context.fillStyle = '#ffffff'
+  // Sizing the canvas clears its state, so WebKit resolves the same font string again.
+  const configure = () => {
+    context.canvas.width = size * 8
+    context.canvas.height = size * 3
+    context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
+    context.textAlign = 'left'
+    context.textBaseline = 'alphabetic'
+    context.fillStyle = '#ffffff'
+  }
   const verdicts = new Map<string, boolean>()
   const joins = (token: string) => {
+    if (verdicts.size === 0) configure()
     let verdict = verdicts.get(token)
     if (verdict === undefined) {
       verdict = shapesTogether(context, token, size)
@@ -181,7 +196,7 @@ export function createProbeLigatureFinder(
     }
     return verdict
   }
-  return new CachedFinder((codepoints) => {
+  const compute = (codepoints: readonly number[]) => {
     // One code unit per code point keeps string offsets equal to cell offsets.
     const text = codepoints
       .map((point) => (point < 128 ? String.fromCharCode(point) : '\u0000'))
@@ -199,7 +214,8 @@ export function createProbeLigatureFinder(
       index += token.length
     }
     return ranges
-  })
+  }
+  return new CachedFinder(compute, () => verdicts.clear())
 }
 
 /** `true` joins with the font's own tables when the host knows its bytes, else the probe list. */

@@ -172,6 +172,8 @@ export class TerminalHostSurface {
       },
       { once: true },
     )
+    // The first frame is already drawn, and a font can load before the surface is prepared.
+    this.observeFonts(elements)
   }
 
   received(elements: TerminalElements, install: () => void): void {
@@ -197,13 +199,9 @@ export class TerminalHostSurface {
     return true
   }
 
-  installFit(
-    elements: TerminalElements,
-    initialResult?: TerminalFitResult,
-    initialPadding?: TerminalElementPaddingInput,
-  ): () => void {
+  private observeFonts(elements: TerminalElements): void {
     const { execution, host } = this
-    if (execution.kind === 'async') return this.observeLayout(elements, execution)
+    if (execution.kind === 'async') return
     observeFontResources({
       fonts: elements.root.ownerDocument.fonts,
       family: () => execution.appearance.font.family,
@@ -219,6 +217,16 @@ export class TerminalHostSurface {
       },
       signal: elements.signal,
     })
+  }
+
+  installFit(
+    elements: TerminalElements,
+    initialResult?: TerminalFitResult,
+    initialPadding?: TerminalElementPaddingInput,
+  ): () => void {
+    const { execution, host } = this
+    if (execution.kind === 'async') return this.observeLayout(elements, execution)
+    if (this.covered !== elements) this.observeFonts(elements)
     if (!host.autoFit) {
       host.syncFixedRatio()
       const change = () => {

@@ -15,30 +15,48 @@ export interface LigatureMove {
 
 /**
  * One finder survives renderer restores and fallbacks. With `true` it is checked by drawing, so it
- * holds only for the fonts of one document. The table of a named font moves along.
+ * holds only for the loaded fonts of one document. The table of a named font moves along.
  */
 export class TerminalLigatureOwner {
-  private current?: Promise<DocumentFinder>
+  private current?: DocumentFinder
+  private disposed = false
 
   constructor(private readonly option: TerminalLigatures | undefined) {}
 
   async open(document: Document, font: TerminalFittedFont): Promise<LigatureFinder | undefined> {
-    this.current ??= this.create(document, font)
-    return (await this.current).finder
+    const opened = await this.create(document, font)
+    if (!this.disposed) this.current = opened
+    return opened.finder
   }
 
   async prepareMove(document: Document): Promise<LigatureMove> {
-    const current = await this.current
-    if (this.option !== true || current?.document === document)
-      return { select: () => current?.finder, commit: () => {} }
-    const { createProbeLigatureFinder } = await import('./finder.js')
-    let finder: LigatureFinder | undefined
-    return {
-      select: (font) => (finder = createProbeLigatureFinder(font, document)),
-      commit: () => {
-        this.current = Promise.resolve({ document, finder })
-      },
+    let next = this.current
+    const commit = () => {
+      this.current = next
     }
+    if (this.option !== true || next?.document === document)
+      return { select: () => next?.finder, commit }
+    const { createProbeLigatureFinder } = await import('./finder.js')
+    const select = (font: TerminalFittedFont) => {
+      next = { document, finder: createProbeLigatureFinder(font, document) }
+      return next.finder
+    }
+    return { select, commit }
+  }
+
+  /** Checks again after a font loaded. The caller repaints. */
+  fontsChanged(): void {
+    this.current?.finder?.reset?.()
+  }
+
+  /** The presentation is gone. A check holds on to its document, a font's table does not. */
+  retire(): void {
+    if (this.option === true) this.current = undefined
+  }
+
+  dispose(): void {
+    this.disposed = true
+    this.current = undefined
   }
 
   // The font reader loads only when ligatures are on.
