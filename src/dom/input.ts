@@ -104,9 +104,13 @@ const modifierDefinitions: readonly ModifierDefinition[] = Object.freeze([
   { left: 'MetaLeft', name: 'super', right: 'MetaRight', state: 'Meta' },
 ])
 
+const modifierCodes: ReadonlySet<string> = new Set(
+  modifierDefinitions.flatMap(({ left, right }) => [left, right]),
+)
+
 /** The modifier keys and the two locks key reports carry. Ghostty reports these while composing. */
 const modifierAndLockCodes: ReadonlySet<string> = new Set(
-  modifierDefinitions.flatMap(({ left, right }) => [left, right]).concat('CapsLock', 'NumLock'),
+  Array.from(modifierCodes).concat('CapsLock', 'NumLock'),
 )
 
 export type InputPlatform = 'mac' | 'linux' | 'windows'
@@ -374,6 +378,8 @@ class BrowserInputController implements DomInputController {
     { event: KeyboardEvent; input: TerminalKeyInput }
   >()
   private readonly pressedModifierCodes = new Set<string>()
+  /** A release on blur has no event of its own to read the modifiers from. */
+  private latestKeyEvent: KeyboardEvent | undefined
   private readonly suppressedShortcuts = new Map<string, SuppressedShortcutPolicy>()
   private readonly text: TakenText
 
@@ -771,39 +777,22 @@ class BrowserInputController implements DomInputController {
   }
 
   private updateModifierTracking(event: KeyboardEvent): void {
-    let changed = false
-    if (modifierAndLockCodes.has(event.code)) changed = this.trackModifierKey(event)
-    if (this.pressedModifierCodes.size > 0 && this.dropReleasedModifiers(event)) changed = true
-    if (changed) this.updateHeldPresses(event)
+    this.latestKeyEvent = event
+    if (modifierCodes.has(event.code)) this.trackModifierKey(event)
+    if (this.pressedModifierCodes.size > 0) this.dropReleasedModifiers(event)
   }
 
-  private trackModifierKey(event: KeyboardEvent): boolean {
+  private trackModifierKey(event: KeyboardEvent): void {
+    if (event.type === 'keydown') this.pressedModifierCodes.add(event.code)
     if (event.type === 'keyup') this.pressedModifierCodes.delete(event.code)
-    if (event.type === 'keydown' && modifierDefinition(event.code))
-      this.pressedModifierCodes.add(event.code)
-    return !event.repeat
   }
 
   /** Forgets modifiers this event no longer has, whose own release the browser never sent. */
-  private dropReleasedModifiers(event: KeyboardEvent): boolean {
-    let dropped = false
+  private dropReleasedModifiers(event: KeyboardEvent): void {
     for (const { left, right, state } of modifierDefinitions) {
       if (event.getModifierState(state)) continue
-      if (this.pressedModifierCodes.delete(left)) dropped = true
-      if (this.pressedModifierCodes.delete(right)) dropped = true
-    }
-    return dropped
-  }
-
-  /** A release on blur has no event of its own to read the modifiers from. */
-  private updateHeldPresses(event: KeyboardEvent): void {
-    if (this.forwardedKeyPresses.size === 0) return
-    const modifiers = activeModifiers(event, this.pressedModifierCodes)
-    const altGraph = this.platform === 'windows' && event.getModifierState('AltGraph')
-    for (const press of this.forwardedKeyPresses.values()) {
-      const typesAltGraph = altGraph && press.input.text.length > 0
-      const held = typesAltGraph ? withoutAltGraph(modifiers) : modifiers
-      press.input = { ...press.input, modifiers: held }
+      this.pressedModifierCodes.delete(left)
+      this.pressedModifierCodes.delete(right)
     }
   }
 
@@ -1136,7 +1125,9 @@ class BrowserInputController implements DomInputController {
   /** Clear the outgoing edit before its claim can synchronously start another one. */
   interrupt(): void {
     const outgoing = this.composition
-    const releases = this.forwardedKeyPresses.size ? this.heldKeyReleases() : undefined
+    const latest = this.latestKeyEvent
+    const releases =
+      latest && this.forwardedKeyPresses.size ? this.heldKeyReleases(latest) : undefined
     this.resetTransientState()
     if (outgoing.phase !== CompositionPhase.idle)
       this.composition = { phase: CompositionPhase.interrupted }
@@ -1155,7 +1146,9 @@ class BrowserInputController implements DomInputController {
   }
 
   /** Releases held keys before their modifiers, as Ghostty does when it loses focus. */
-  private heldKeyReleases(): TerminalKeyInput[] {
+  private heldKeyReleases(latest: KeyboardEvent): TerminalKeyInput[] {
+    const active = activeModifiers(latest, this.pressedModifierCodes)
+    const altGraph = this.platform === 'windows' && latest.getModifierState('AltGraph')
     const keys: TerminalKeyInput[] = []
     const modifiers: TerminalKeyInput[] = []
     const heldCodes = new Set(this.pressedModifierCodes)
@@ -1164,13 +1157,14 @@ class BrowserInputController implements DomInputController {
       const release: TerminalKeyInput = { ...input, action: 'release', text: '' }
       const definition = modifierDefinition(code)
       if (!definition) {
-        keys.push(release)
+        const typesAltGraph = altGraph && input.text.length > 0
+        keys.push({ ...release, modifiers: typesAltGraph ? withoutAltGraph(active) : active })
         continue
       }
       heldCodes.delete(code)
       if (!heldCodes.has(definition.left) && !heldCodes.has(definition.right))
         released.add(definition.name)
-      modifiers.push({ ...release, modifiers: withoutModifiers(input.modifiers, released) })
+      modifiers.push({ ...release, modifiers: withoutModifiers(active, released) })
     }
     return keys.concat(modifiers)
   }
@@ -1207,6 +1201,7 @@ class BrowserInputController implements DomInputController {
     this.deferredMacCommandPresses.clear()
     this.forwardedMacCommandPresses.clear()
     this.pressedModifierCodes.clear()
+    this.latestKeyEvent = undefined
     this.forwardedKeyPresses.clear()
     this.suppressedShortcuts.clear()
     this.text.empty()
