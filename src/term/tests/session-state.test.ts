@@ -36,6 +36,11 @@ describe('TerminalSession state', () => {
     },
   )
 
+  it('keeps the state it relays for scroll events off its public members', async () => {
+    const session = await createSession()
+    expect('scrollState' in session).toBe(false)
+  })
+
   it('restores a serialized session with its grid and stays silent', async () => {
     const source = await createSession({ appearance: { grid: { columns: 30, rows: 5 } } })
     source.write('history\r\n\u001b[c\u001b[?1049h\u001b[>3ualternate')
