@@ -15,15 +15,21 @@ import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
 
 const preeditRoom = '--ghostty-preedit-room'
 
-function preeditDirection(document: Document, value: string): string {
-  if (!value) return 'auto'
-  // dir=auto uses the first strong character. Reverse only the probe so flex-end follows the last.
-  const probe = document.createElement('span')
-  probe.dir = 'auto'
+function rtlEnding(document: Document, value: string): HTMLSpanElement | undefined {
+  if (!value || !document.defaultView?.CSS.supports('selector(:dir(rtl))')) return undefined
+  // dir=auto uses the first strong character. Probe in reverse before inserting the original text.
+  const text = document.createElement('span')
+  text.dir = 'auto'
   const characters = Array.from(value)
   characters.reverse()
-  probe.textContent = characters.join('')
-  return probe.matches(':dir(rtl)') ? 'rtl' : 'ltr'
+  text.textContent = characters.join('')
+  if (!text.matches(':dir(rtl)')) return undefined
+
+  // Inherit the row direction and keep the intrinsic width even when the flex container clips it.
+  text.removeAttribute('dir')
+  text.style.flex = 'none'
+  text.textContent = value
+  return text
 }
 
 function leadingCursorColumn(
@@ -83,6 +89,7 @@ export class TerminalHostInput {
   private lifecycle?: DomInputLifecycleController
   private preeditActive = false
   private preeditBounds?: { view: HTMLElement; width: number; room: number }
+  private rtlPreedit?: { observer: ResizeObserver; width: number }
   private inputFocused = false
   private compositionActive = false
 
@@ -202,6 +209,7 @@ export class TerminalHostInput {
       this.compositionActive = false
       this.preeditActive = false
       this.preeditBounds = undefined
+      this.clearPreeditMeasurement()
     }
   }
 
@@ -253,7 +261,41 @@ export class TerminalHostInput {
     })
   }
 
+  private clearPreeditMeasurement(): void {
+    this.rtlPreedit?.observer.disconnect()
+    this.rtlPreedit = undefined
+  }
+
+  private alignPreedit(): void {
+    const bounds = this.preeditBounds
+    if (!bounds) return
+    const direction = (this.rtlPreedit?.width ?? 0) > bounds.width ? 'rtl' : 'ltr'
+    if (bounds.view.dir !== direction) bounds.view.dir = direction
+  }
+
+  private setPreeditText(view: HTMLElement, value: string): void {
+    const text = rtlEnding(view.ownerDocument, value)
+    if (!text) {
+      view.textContent = value
+      if (view.dir !== 'ltr') view.dir = 'ltr'
+      return
+    }
+    const window = view.ownerDocument.defaultView!
+    view.replaceChildren(text)
+    const observer = new window.ResizeObserver(([entry]) => {
+      if (!entry || this.rtlPreedit?.observer !== observer) return
+      this.rtlPreedit.width = entry.contentRect.width
+      this.alignPreedit()
+    })
+    // Resolve the first edit synchronously. Font changes arrive before paint via the observer.
+    const width = Number.parseFloat(window.getComputedStyle(text).width)
+    this.rtlPreedit = { observer, width }
+    observer.observe(text)
+    this.alignPreedit()
+  }
+
   private updatePreedit(value: string): void {
+    this.clearPreeditMeasurement()
     this.preeditActive = value.length > 0
     if (!this.preeditActive) this.preeditBounds = undefined
     const compositionView = this.source.elements()?.compositionView
@@ -264,8 +306,7 @@ export class TerminalHostInput {
       const font = summary?.font ?? this.source.font()
       this.updatePreeditAppearance(font, summary?.theme ?? appearance.rendererTheme)
     }
-    compositionView.dir = preeditDirection(compositionView.ownerDocument, value)
-    compositionView.textContent = value
+    this.setPreeditText(compositionView, value)
     compositionView.classList.toggle('active', this.preeditActive)
     this.updatePreeditVisibility(compositionView)
   }
@@ -292,6 +333,7 @@ export class TerminalHostInput {
       // Resolve the text width in CSS, including fallback fonts. Only the room changes on a move.
       compositionView.style.translate = `min(0px, var(${preeditRoom}) - 100%)`
       this.preeditBounds = { view: compositionView, width, room }
+      this.alignPreedit()
     } else {
       if (bounds.room === room) return
       bounds.room = room
@@ -306,6 +348,7 @@ export class TerminalHostInput {
     if (!this.preeditActive || !font) return
     const compositionView = this.source.elements()?.compositionView
     if (!compositionView) {
+      this.clearPreeditMeasurement()
       this.preeditBounds = undefined
       return
     }

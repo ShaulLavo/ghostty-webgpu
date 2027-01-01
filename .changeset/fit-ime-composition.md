@@ -2,4 +2,4 @@
 'ghostty-webgpu': patch
 ---
 
-Text you compose with an input method now shifts left to fit at the right edge of the terminal. If the text is wider than the row, the last letters stay visible even when you switch between languages that read in opposite directions.
+Text you compose with an input method now shifts left to fit at the right edge of the terminal. Text that fits on a row keeps the row's reading order. If it is wider than the row and ends in a right-to-left script, the preview uses right-to-left order to keep the last letters visible.
