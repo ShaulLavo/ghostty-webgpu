@@ -343,9 +343,9 @@ it('releases a key after its input owner moved focus away and back', async () =>
   expect(output).toEqual(['\x1b[97u', '\x1b[97;1:3u'])
 })
 
-it('sends no release for a silent Command key before a late worker answers', async () => {
+async function fencedWorker(platformName: 'MacIntel' | 'Linux x86_64') {
   await requireWorkerWebGl()
-  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel')
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platformName)
   const host = document.createElement('div')
   host.style.cssText = 'width:360px;height:180px'
   document.body.append(host)
@@ -380,16 +380,37 @@ it('sends no release for a silent Command key before a late worker answers', asy
 
   // The worker handles nothing after the fence until output 1 arrives.
   const fence = terminal.fenceOutput(1)
+  const resume = async (reporting: Promise<unknown>) => {
+    port1.postMessage({ ...identity, type: 'output', sequence: 1, data: new Uint8Array([120]) })
+    await fence
+    await reporting
+    await terminal.readLines(0, 1)
+  }
+  return { terminal, key, output, resume }
+}
+
+it('sends no release for a silent Command key before a late worker answers', async () => {
+  const { terminal, key, output, resume } = await fencedWorker('MacIntel')
   key('keydown', { ...command, metaKey: true })
   key('keydown', { ...s, metaKey: true })
   key('keyup', command)
   const reporting = terminal.write('\x1b[>11u')
   key('keydown', s)
-  port1.postMessage({ ...identity, type: 'output', sequence: 1, data: new Uint8Array([120]) })
-  await fence
-  await reporting
-  await terminal.readLines(0, 1)
+  await resume(reporting)
   key('keyup', s)
   await terminal.readLines(0, 1)
   expect(output).toEqual(['\x1b[115u', '\x1b[115;1:3u'])
+})
+
+it('releases 4 when keypad Left became 4 before the worker answered', async () => {
+  const { terminal, key, output, resume } = await fencedWorker('Linux x86_64')
+  const four = { code: 'Numpad4', key: '4', shiftKey: true }
+  key('keydown', { code: 'Numpad4', key: 'ArrowLeft' })
+  const reporting = terminal.write('\x1b[>11u')
+  key('keydown', shift)
+  key('keydown', { ...four, repeat: true })
+  await resume(reporting)
+  key('keyup', four)
+  await terminal.readLines(0, 1)
+  expect(output).toEqual(['\x1b[D', '\x1b[57441;2u', '\x1b[57403;2:2u', '\x1b[57403;2:3u'])
 })

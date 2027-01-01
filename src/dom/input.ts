@@ -1039,9 +1039,10 @@ class BrowserInputController implements DomInputController {
         event.repeat ? held?.input.unshiftedText : undefined,
       )
       // Shift turns a held keypad arrow into a digit, and its repeats are then another key's.
-      if (held && !input.composing && input.code !== held.input.code) this.releaseHeld(held, event)
+      const changed = held && !input.composing && input.code !== held.input.code
+      if (changed) this.releaseHeld(held, event)
       if (admission !== this.encodingGeneration) return
-      const replaces = !event.repeat && !held?.sent
+      const replaces = (!event.repeat || changed) && !held?.sent
       if (replaces || !this.forwardedKeyPresses.has(event.code))
         this.recordPress(event, input, event.repeat && !held)
       const encoding = this.options.encoding
