@@ -80,6 +80,8 @@ function paddingEquals(left: TerminalElementPadding, right: TerminalElementPaddi
 }
 
 function applyRootStyles(root: HTMLDivElement): void {
+  // Overlays are placed from the left, and canvas text takes its direction from here.
+  root.style.direction = 'ltr'
   root.style.height = '100%'
   root.style.overflow = 'hidden'
   root.style.position = 'relative'

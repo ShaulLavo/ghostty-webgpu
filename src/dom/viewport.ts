@@ -102,9 +102,13 @@ export function paintTerminalViewport(
   canvas.style.padding = `${saved.padding.top}px ${saved.padding.right}px ${saved.padding.bottom}px ${saved.padding.left}px`
   canvas.style.pointerEvents = 'none'
   canvas.style.display = 'block'
+  canvas.style.direction = 'ltr'
   canvas.setAttribute('aria-hidden', 'true')
   const context = canvas.getContext('2d')
   if (!context) return undefined
+  // A right-to-left host would move the canvas away from the grid that replaces it.
+  if (host.ownerDocument.defaultView.getComputedStyle(host).direction === 'rtl')
+    canvas.style.marginRight = 'auto'
   // WebKit resolves generic fonts against the document only for a connected canvas.
   host.append(canvas)
   try {
