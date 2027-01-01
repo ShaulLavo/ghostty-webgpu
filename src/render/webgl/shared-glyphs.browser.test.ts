@@ -72,18 +72,21 @@ it('does not keep a glyph drawn with a swapped face under the restored face', as
   expect((await paint('W8 Swap', 'C')).pixels).toEqual(expected)
 })
 
-it('keys shared glyphs on the faces that draw them, not the canvas document', async () => {
+it("keys shared glyphs on the canvas document's faces, which draw them", async () => {
   const iframe = document.createElement('iframe')
   document.body.append(iframe)
   disposables.push(() => iframe.remove())
   const frame = iframe.contentDocument!
-  const before = await face('W8 Frame', mono)
-  addFace(before)
-  await paint('W8 Frame', 'C', frame)
-  // The iframe's own face set stays unchanged while the drawing realm's face is replaced.
-  document.fonts.delete(before)
-  addFace(await face('W8 Frame', blocks))
+  const view = frame.defaultView as Window & typeof globalThis
+  const frameFace = (url: string) => new view.FontFace('W8 Frame', loaded.get(url)!).load()
+  addFace(await face('W8 Frame', mono))
   addFace(await face('W8 Frame Reference', blocks))
+  const before = await frameFace(mono)
+  frame.fonts.add(before)
+  await paint('W8 Frame', 'C', frame)
+  // The page's own face set stays unchanged while the iframe's face is replaced.
+  frame.fonts.delete(before)
+  frame.fonts.add(await frameFace(blocks))
   const expected = (await paint('W8 Frame Reference', 'C')).pixels
   expect((await paint('W8 Frame', 'C', frame)).pixels).toEqual(expected)
 })

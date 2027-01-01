@@ -98,16 +98,20 @@ const WheelOwner = {
 } as const
 type WheelOwner = (typeof WheelOwner)[keyof typeof WheelOwner]
 
+/** `PointerEvent.button` on a move that changes no button. */
+const noChangedButton = -1
+
 const buttonByDomButton: readonly TerminalMouseButton[] = [
   'left',
   'middle',
   'right',
-  'four',
-  'five',
-  'six',
-  'seven',
+  // Back and forward. From here on the order matches Ghostty's for macOS.
   'eight',
   'nine',
+  'six',
+  'seven',
+  'four',
+  'five',
   'ten',
   'eleven',
 ]
@@ -128,10 +132,10 @@ const heldButtonPriority: readonly TerminalMouseButton[] = [
 ]
 
 const domButtonsMask: Readonly<Partial<Record<TerminalMouseButton, number>>> = Object.freeze({
-  five: 16,
-  four: 8,
+  eight: 8,
   left: 1,
   middle: 4,
+  nine: 16,
   right: 2,
 })
 
@@ -268,6 +272,11 @@ function wheelLineDelta(event: WheelEvent, layout: CommittedPointerLayout): numb
   if (event.deltaMode === 1) return axis
   if (event.deltaMode === 2) return axis * layout.grid.rows
   return axis / layout.grid.cellHeight
+}
+
+function isSidewaysWheel(event: WheelEvent): boolean {
+  // Browsers can deliver a vertical wheel held with Shift as horizontal motion.
+  return event.deltaY === 0 && !event.shiftKey
 }
 
 function wheelLayoutSignature(layout: CommittedPointerLayout): string {
@@ -563,12 +572,13 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = projectPointerPosition(event, layout)
     const owner: WheelOwner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
     this.alignActiveOwnerForWheel(owner)
-    this.prepareWheelOwner(owner, layout, event.deltaY === 0)
+    const horizontal = isSidewaysWheel(event)
+    this.prepareWheelOwner(owner, layout, horizontal)
     const total = this.wheelResidualValue + wheelLineDelta(event, layout)
     const lines = wholeWheelLines(total)
     this.wheelResidualValue = total - lines
     if (lines !== 0)
-      this.routeWheelLines(lines, owner, projection, terminalModifiers(event), event.deltaY === 0)
+      this.routeWheelLines(lines, owner, projection, terminalModifiers(event), horizontal)
     event.preventDefault()
   }
 
@@ -646,6 +656,7 @@ class PointerRoutingController implements TerminalPointerController {
       return
     }
     if (this.releaseMissingMouseButtons(event, projection)) return
+    if (this.pressAddedMouseButton(event, projection)) return
     const modifiers = terminalModifiers(event)
     this.emitMouse('motion', heldButton(this.pressedButtons), projection, modifiers)
   }
@@ -699,6 +710,19 @@ class PointerRoutingController implements TerminalPointerController {
     this.setOwner(TerminalPointerOwner.none)
   }
 
+  /** Browsers report another button pressed during a hold as a move that names it. */
+  private pressAddedMouseButton(
+    event: PointerEvent,
+    projection: TerminalPointerProjection,
+  ): boolean {
+    if (event.button === noChangedButton) return false
+    const button = terminalButton(event.button)
+    if (this.pressedButtons.has(button) || !pressedInButtons(button, event.buttons)) return false
+    this.pressedButtons.add(button)
+    this.emitMouse('press', button, projection, terminalModifiers(event))
+    return true
+  }
+
   private releaseMissingMouseButtons(
     event: PointerEvent,
     projection: TerminalPointerProjection,
@@ -709,7 +733,8 @@ class PointerRoutingController implements TerminalPointerController {
     if (missing.length === 0) return false
     const modifiers = terminalModifiers(event)
     for (const button of missing) this.releaseTrackedButton(button, projection, modifiers)
-    if (this.pressedButtons.size > 0) return false
+    // A move that names a button reports only that change, not a drag.
+    if (this.pressedButtons.size > 0) return event.button !== noChangedButton
     this.finishPointer(event.pointerId)
     return true
   }

@@ -76,6 +76,7 @@ function lookup(
 export class WorkingDirectoryHistory {
   private readonly primary: Anchor[] = []
   private currentDirectory?: TerminalWorkingDirectory
+  private reportedColumns = 0
 
   constructor(
     private readonly handle: number,
@@ -101,6 +102,7 @@ export class WorkingDirectoryHistory {
     if (screen !== TerminalScreen.Primary || columns < 2) return
     if (!directory && this.primary.length === 0) return
 
+    this.reportedColumns = columns
     const after = cursor.pendingWrap
     const x = cursor.x + Number(after)
     const next =
@@ -193,6 +195,11 @@ export class WorkingDirectoryHistory {
   reset(): void {
     this.currentDirectory = undefined
     this.resetPositions()
+  }
+
+  /** Positions reported at the new width survive, as after DECCOLM and a matching resize. */
+  resized(columns: number): void {
+    if (columns !== this.reportedColumns) this.resetPositions()
   }
 
   resetPositions(): void {

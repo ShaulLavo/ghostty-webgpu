@@ -18,9 +18,16 @@ forwarding to a PTY. The origin identifies what produced the bytes.
 - `input` covers typing, pasting, mouse reports and `sendInput`.
 - `reply` covers focus reports and answers to terminal queries such as a device-status request.
 
+A program that enables mode 2031 gets one `reply` each time `setColorScheme()` or `setAppearance()`
+changes the color scheme. Setting the same scheme again sends nothing.
+
 On the main thread, `write()` parses synchronously and emits a query reply through `onData` before
 that `write()` returns. Observers can therefore reenter terminal operations. Worker calls
 return promises, but the worker's native session applies the same origin labels.
+
+A main-thread listener can change the state it was told about. When a `selection`, `resize` or
+`appearance` listener does so, the listeners and extension handlers after it receive the new
+state, not the one that started the round. They also ran once for the nested change.
 
 `key()` encodes a physical key and its action, modifiers, and text in the current terminal mode.
 `sendInput()` sends text or bytes, and `paste()` applies the current bracketed paste mode. The
@@ -384,7 +391,9 @@ in the main-thread or worker `Terminal.create` options to opt in:
   rejects `open()`. While painting, nested lookups stop at depth 8, and a segment that exhausts
   its work budget draws per cell.
 - `ligatures: true` in the worker entry reads the same table from the matching regular face in
-  `fonts`. Without usable bytes, and always in the main entry, it uses the probe fallback.
+  `fonts`. In a family split by `unicodeRange`, that is the face that draws ASCII. Without usable
+  bytes, when several faces can draw ASCII, and always in the main entry, it uses the probe
+  fallback.
 - The probe fallback checks a fixed list of about 70 common programming ligatures. It keeps a
   sequence only when the browser draws it differently from its separate characters in the
   regular face. Fonts with other contextual alternates draw them per cell.
@@ -482,6 +491,13 @@ The shipped native artifact uses the pinned official Ghostty source without patc
 and [undershoot test](https://github.com/ghostty-org/ghostty/blob/7b11f3dca034d8d24369ad3856afe57946d7902a/src/terminal/PageList.zig#L11258-L11303)
 define this retention behavior. A line budget describes that native policy; `lineCount()` supplies
 the available row count.
+
+### Wheel input
+
+A vertical wheel scrolls history, or sends arrow keys on the alternate screen when alternate
+scrolling is on. A sideways wheel does neither, as in Ghostty. A program that reads the mouse gets
+wheel buttons for both directions. Hold Shift to scroll history past such a program. Some browsers
+turn that wheel sideways, so with Shift held either axis scrolls history.
 
 ## DOM frame sizing
 

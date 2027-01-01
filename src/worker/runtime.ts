@@ -46,6 +46,7 @@ import {
   workerOperationTimeout,
   workerSurfacePrepared,
 } from './protocol.js'
+import { ligatureFace } from './ligature-face.js'
 import { RowDeltaEncoder } from './frame-codec.js'
 import {
   serializeWorkerFailure,
@@ -380,29 +381,27 @@ export class TerminalWorkerRuntime {
     this.shared.addFaces(faces)
   }
 
-  private measuredFontSettings(settings: TerminalFontSettings): TerminalFontSettings {
-    const matching = this.faces.filter(
+  private matchingFaces(settings: TerminalFontSettings): FontFace[] {
+    return this.faces.filter(
       (face) =>
         face.family === settings.family &&
         face.style === 'normal' &&
         (face.weight === String(settings.weight) ||
           (face.weight === 'normal' && settings.weight === 400)),
     )
-    const [face, ...others] = matching
+  }
+
+  private measuredFontSettings(settings: TerminalFontSettings): TerminalFontSettings {
+    const [face, ...others] = this.matchingFaces(settings)
     if (!face || others.length > 0) return settings
     const metrics = this.faceMetrics.get(face)
     return metrics ? { ...settings, metrics } : settings
   }
 
   private async regularFaceSource(settings: TerminalFontSettings): Promise<LigatureSource> {
-    const index = this.faces.findIndex(
-      (face) =>
-        face.family === settings.family &&
-        face.style === 'normal' &&
-        (face.weight === String(settings.weight) ||
-          (face.weight === 'normal' && settings.weight === 400)),
-    )
-    return (await this.ligatureSources)?.[index]
+    const sources = await this.ligatureSources
+    const face = ligatureFace(this.matchingFaces(settings))
+    return face && sources?.[this.faces.indexOf(face)]
   }
 
   private native(): LocalTerminalExecution {
@@ -467,18 +466,20 @@ export class TerminalWorkerRuntime {
     const deferred = this.deferRendererLayout(font, columns, rows)
     if (!deferred) this.renderer?.setFont(font)
     if (layout.autoFit) execution.commands.resize(grid)
-    else if (fontChanged) {
-      const cells = initial ? this.initialize.appearance?.grid : explicit
-      execution.syncFixedCellSize((cause) => this.fail(cause), cells)
-    }
+    else if (fontChanged) execution.syncFixedCellSize((cause) => this.fail(cause), explicit)
     if (deferred) return
     this.renderer?.resize({ columns, rows })
     this.renderer?.refreshRows?.(0, rows - 1)
   }
 
+  private applyPageLayout(layout: WorkerLayout): void {
+    // The display can change while opening. Cells given at creation survive until it is done.
+    this.applyLayout(layout, false, layout.opening ? this.initialize.appearance?.grid : undefined)
+  }
+
   private async open(canvas: OffscreenCanvas, layout: WorkerLayout): Promise<TerminalFittedFont> {
     if (this.renderer) throw workerError('protocol', 'open', { opened: true })
-    this.applyLayout(layout)
+    this.applyPageLayout(layout)
     const execution = this.native()
     const font = this.fit(layout)
     const option = this.initialize.ligatures
@@ -751,7 +752,7 @@ export class TerminalWorkerRuntime {
       case WorkerCommand.open:
         return this.open(...request.args)
       case WorkerCommand.layout:
-        return this.applyLayout(...request.args)
+        return this.applyPageLayout(...request.args)
       case WorkerCommand.setAppearance: {
         const family = request.args[0].font?.family
         if (family && !this.sharedFaces.some((face) => face.family === family))
@@ -903,7 +904,7 @@ export class TerminalWorkerRuntime {
   private prepareSurface(id: number, layout: WorkerLayout, foreground: boolean): void {
     const execution = this.native()
     this.foreground = foreground
-    this.applyLayout(layout)
+    this.applyPageLayout(layout)
     const prepared = execution.surface.prepare(() => this.canPrepare())
     // A later drain, layout, foreground transition or write may be needed to finish the draw.
     void Promise.resolve(prepared)

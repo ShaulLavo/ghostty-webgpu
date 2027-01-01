@@ -280,6 +280,35 @@ describe.each(['main', 'main-webgl', 'webgl', 'webgpu'])('BiDi %s interactions',
       .toEqual([])
     await assertHighlight(terminal, [])
   })
+  test('keeps the preedit on the painted caret and hides it while the caret is offscreen', async () => {
+    const { terminal, root } = await create(mode, 'ab שלום cd\x1b[1;4H')
+    await expect.poll(() => terminal.submittedFrame?.cursor.viewport?.x).toBe(3)
+    const preedit = root.querySelector<HTMLElement>('.ghostty-webgpu-composition')!
+    const textarea = root.querySelector('textarea')!
+    textarea.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }))
+    textarea.value = 'ni'
+    textarea.dispatchEvent(
+      new InputEvent('input', {
+        data: 'ni',
+        inputType: 'insertCompositionText',
+        isComposing: true,
+      }),
+    )
+    const { grid, padding } = terminal.submittedFrame!
+    const left = padding.left + 6 * grid.cellWidth
+    expect(Number.parseFloat(preedit.style.left)).toBeCloseTo(left, 5)
+    expect(textarea.style.left).toBe(preedit.style.left)
+    expect(preedit.hidden).toBe(false)
+
+    await terminal.write('\r\nplain'.repeat(grid.rows + 2))
+    await expect.poll(() => terminal.submittedFrame?.cursor.viewport?.x).toBe(5)
+    expect(preedit.hidden).toBe(false)
+    await terminal.scrollToTop()
+    await expect.poll(() => preedit.hidden).toBe(true)
+    await terminal.scrollToBottom()
+    await expect.poll(() => preedit.hidden).toBe(false)
+    expect(preedit.textContent).toBe('ni')
+  })
   test('uses logical word boundaries and programmatic ranges', async () => {
     const { terminal } = await create(mode, word)
     pointer(terminal, 'pointerdown', 3, 1)

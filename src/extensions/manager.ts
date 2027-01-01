@@ -184,7 +184,7 @@ class Attachment implements ExtensionScope, ExtensionHandle<unknown> {
 
 export interface ExtensionDispatch {
   input?: (event: TerminalInputEvent) => boolean
-  readonly events: Partial<Record<EventType, (event: unknown) => void>>
+  readonly events: Partial<Record<EventType, (event: unknown, readCurrent?: () => unknown) => void>>
 }
 
 export function createExtensionDispatch(): ExtensionDispatch {
@@ -442,8 +442,12 @@ export class ExtensionManager {
       list = new HookList<EventHandler>()
       this.events.set(type, list)
       const interested = list
-      this.dispatch.events[type] = (event) =>
-        dispatch(interested, event, invokeHandler, this.reportError, 'extension.event')
+      this.dispatch.events[type] = (event, readCurrent) => {
+        const invoke = readCurrent
+          ? (handler: EventHandler) => handler(readCurrent())
+          : invokeHandler
+        dispatch(interested, event, invoke, this.reportError, 'extension.event')
+      }
     }
     const remove = list.append(handler)
     attachment.register(() => {

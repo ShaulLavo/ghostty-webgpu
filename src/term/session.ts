@@ -64,6 +64,7 @@ import {
   themesEqual,
   withScrollbackLimit,
 } from './session-appearance.js'
+import { isModifierKey } from './key-codes.js'
 import { normalizeTerminalKeyInput, normalizeTerminalMouseInput } from './session-input.js'
 import {
   captureNativeLinkSnapshot,
@@ -182,6 +183,10 @@ type SessionEmitters = {
 
 function nativeColorScheme(value: TerminalColorScheme): ColorScheme {
   return value === TerminalColorScheme.dark ? ColorScheme.Dark : ColorScheme.Light
+}
+
+function colorSchemeReport(value: TerminalColorScheme): Uint8Array {
+  return encoder.encode(`\u001b[?997;${value === TerminalColorScheme.dark ? 1 : 2}n`)
 }
 
 function publicClipboardLocation(value: ClipboardLocation): TerminalClipboardLocation {
@@ -809,9 +814,12 @@ export class TerminalSession<TEvent = unknown> {
 
   key(input: TerminalKeyInput, options: TerminalSessionKeyOptions = {}): TerminalInputResult {
     return this.runOperation(() => {
-      const event = normalizeTerminalKeyInput(input, this.terminal.kittyKeyboardFlags !== 0)
+      const kitty = this.terminal.kittyKeyboardFlags !== 0
+      const event = normalizeTerminalKeyInput(input, kitty)
       const bytes = this.keyEncoder.encode(event)
       if (bytes.length > 0) options.onEncoded?.(Uint8Array.from(bytes))
+      // Kitty programs can ask to see modifiers, but like Ghostty we don't count them as typing.
+      if (kitty && isModifierKey(event.key)) return this.publishInput(bytes, false)
       return this.publishUserInput(bytes, true)
     })
   }
@@ -998,12 +1006,12 @@ export class TerminalSession<TEvent = unknown> {
 
   scrollWheel(delta: number, horizontal = false): TerminalMutationResult | TerminalInputResult {
     return this.runOperation(() => {
+      if (horizontal || delta === 0) return this.mutationResult()
       const alternateScroll =
         this.alternateScreen &&
         !this.mouseTracking &&
         this.terminal.isModeEnabled(TerminalMode.MouseAlternateScroll)
       if (!alternateScroll) return this.scroll(() => this.terminal.scrollBy(delta))
-      if (horizontal || delta === 0) return this.mutationResult()
       const prefix = this.terminal.isModeEnabled(TerminalMode.CursorKeys) ? '\u001bO' : '\u001b['
       const direction = delta < 0 ? 'A' : 'B'
       return this.publishInput(
@@ -1444,8 +1452,11 @@ export class TerminalSession<TEvent = unknown> {
       this.promptCursor = undefined
       this.terminal.resize(nativeGrid(next.grid))
     }
-    if (colorSchemeChanged)
+    if (colorSchemeChanged) {
       this.effectState.effects.colorScheme = nativeColorScheme(next.colorScheme)
+      if (this.terminal.isModeEnabled(TerminalMode.ColorSchemeReport))
+        this.effectState.effects.writePty?.(colorSchemeReport(next.colorScheme))
+    }
 
     this.appearanceValue = next
     if (gridChanged || scrollbackChanged) this.invalidateLinks()
@@ -1456,10 +1467,9 @@ export class TerminalSession<TEvent = unknown> {
     // Resize listeners can paint synchronously; commit viewport and revision before notifying.
     if (scrollChanged) this.scrollValue = nextScroll
     this.revisionValue += 1
-    if (gridChanged) {
-      if (this.effectState.pending.length) this.flushEffects()
+    if (this.effectState.pending.length) this.flushEffects()
+    if (gridChanged)
       this.emitState(this.emitters.resize, () => ({ grid: this.appearanceValue.grid }))
-    }
     if (selectionChanged) this.emitSelection()
     if (scrollChanged) this.emitState(this.emitters.scroll, () => this.scrollValue)
     this.emitState(this.emitters.appearance, () => ({ appearance: this.appearanceValue }))

@@ -77,6 +77,49 @@ it('copies on a press, not on the repeats of a key held before the modifiers', a
   await expect.poll(() => copySelection.mock.calls.length).toBe(1)
 })
 
+it('copies with the whole Ctrl+Shift+C chord while a program reads every key', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64')
+  const copySelection = vi.fn()
+  const host = document.createElement('div')
+  host.style.cssText = 'width:480px;height:60px'
+  document.body.append(host)
+  const terminal = await Terminal.create({
+    copySelection,
+    rendererMode: 'canvas2d-fill-text',
+    runtime: { kind: 'borrowed', runtime },
+  })
+  onTestFinished(() => {
+    terminal.dispose()
+    host.remove()
+    vi.restoreAllMocks()
+  })
+  await terminal.open(host)
+  await terminal.write(`copied${'\r\nmore'.repeat(20)}\x1b[>11u`)
+  terminal.scrollToTop()
+  terminal.selectRange({ x: 0, y: 0 }, { x: 5, y: 0 })
+  const scrolled = vi.fn()
+  terminal.on('scroll', scrolled)
+  const output: string[] = []
+  terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+  const key = (type: string, init: KeyboardEventInit) =>
+    terminal.textarea!.dispatchEvent(new KeyboardEvent(type, init))
+
+  const control = { code: 'ControlLeft', key: 'Control' }
+  const shift = { code: 'ShiftLeft', key: 'Shift' }
+  const c = { code: 'KeyC', key: 'C', ctrlKey: true, shiftKey: true }
+  key('keydown', { ...control, ctrlKey: true })
+  key('keydown', { ...shift, ctrlKey: true, shiftKey: true })
+  key('keydown', c)
+  key('keyup', c)
+  key('keyup', { ...shift, ctrlKey: true })
+  key('keyup', control)
+
+  await expect.poll(() => copySelection.mock.calls).toEqual([['copied']])
+  expect(output).toEqual(['\x1b[57442;5u', '\x1b[57441;6u', '\x1b[57441;5:3u', '\x1b[57442;1:3u'])
+  expect(terminal.getSelection()).toBe('copied')
+  expect(scrolled).not.toHaveBeenCalled()
+})
+
 it.each(['d', 'v'])('releases a held %s whose release Command hid', async (letter) => {
   using input = await inputFixture(runtime, 'mac')
   input.session.write('\x1b[>11u')
