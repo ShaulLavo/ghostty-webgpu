@@ -15,6 +15,17 @@ import type { GhosttyWebGpuTerminalFromSessionOptions } from './types.js'
 
 const preeditRoom = '--ghostty-preedit-room'
 
+function preeditDirection(document: Document, value: string): string {
+  if (!value) return 'auto'
+  // dir=auto uses the first strong character. Reverse only the probe so flex-end follows the last.
+  const probe = document.createElement('span')
+  probe.dir = 'auto'
+  const characters = Array.from(value)
+  characters.reverse()
+  probe.textContent = characters.join('')
+  return probe.matches(':dir(rtl)') ? 'rtl' : 'ltr'
+}
+
 function leadingCursorColumn(
   snapshot: Pick<RendererTextFrameSnapshot, 'cursor' | 'paintedCursor'>,
 ): number | undefined {
@@ -253,6 +264,7 @@ export class TerminalHostInput {
       const font = summary?.font ?? this.source.font()
       this.updatePreeditAppearance(font, summary?.theme ?? appearance.rendererTheme)
     }
+    compositionView.dir = preeditDirection(compositionView.ownerDocument, value)
     compositionView.textContent = value
     compositionView.classList.toggle('active', this.preeditActive)
     this.updatePreeditVisibility(compositionView)

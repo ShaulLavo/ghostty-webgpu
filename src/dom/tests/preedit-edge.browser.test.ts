@@ -1,11 +1,21 @@
-import { expect, it, onTestFinished } from 'vitest'
+import { beforeAll, expect, it, onTestFinished } from 'vitest'
 import { page } from 'vitest/browser'
 import { Terminal, type TerminalAppearanceOptions } from '../../../dist/index.js'
 
-const accentFontUrl = new URL(
+const fontUrl = new URL(
   '../../render/shared/atlas/constraint-fixtures/JetBrainsMonoNerdFont-Regular.ttf',
   import.meta.url,
 ).href
+
+// Use whole-pixel Latin advances and a font with an accent that reaches above the tight row.
+const family = 'PreeditTest'
+beforeAll(async () => {
+  const face = await new FontFace(family, `url(${JSON.stringify(fontUrl)})`).load()
+  document.fonts.add(face)
+  return () => {
+    document.fonts.delete(face)
+  }
+})
 
 interface ComposeOptions {
   readonly bidi?: boolean
@@ -14,8 +24,15 @@ interface ComposeOptions {
   readonly line?: number
 }
 
+function updateComposition(textarea: HTMLTextAreaElement, text: string) {
+  textarea.value = text
+  textarea.dispatchEvent(
+    new InputEvent('input', { data: text, inputType: 'insertCompositionText', isComposing: true }),
+  )
+}
+
 async function compose(row: string, column: number, text: string, options: ComposeOptions = {}) {
-  const { bidi = false, direction = 'ltr', font, line = 1 } = options
+  const { bidi = false, direction = 'ltr', font = { family, size: 15 }, line = 1 } = options
   const host = document.createElement('div')
   host.style.cssText = 'width:320px;height:160px'
   host.dir = direction
@@ -34,13 +51,10 @@ async function compose(row: string, column: number, text: string, options: Compo
   await expect.poll(() => terminal.submittedFrame?.cursor.viewport?.x).toBe(column - 1)
   const textarea = terminal.textarea!
   textarea.dispatchEvent(new CompositionEvent('compositionstart'))
-  textarea.value = text
-  textarea.dispatchEvent(
-    new InputEvent('input', { data: text, inputType: 'insertCompositionText', isComposing: true }),
-  )
+  updateComposition(textarea, text)
   const overlay = host.querySelector<HTMLElement>('.ghostty-webgpu-composition')!
   const { padding, grid } = terminal.submittedFrame!
-  const left = terminal.element!.getBoundingClientRect().left + padding.left
+  const left = terminal.canvas!.getBoundingClientRect().left + padding.left
   const right = left + grid.columns * grid.cellWidth
   return { terminal, overlay, textarea, left, right, grid }
 }
@@ -64,6 +78,9 @@ const overflowing = {
   Hebrew: 'באוניברסיטאות',
   'Hebrew then Latin': 'באוניברסיטאות abc',
   Latin: 'internationally',
+  'Hebrew then long Latin': 'א internationally',
+  'Latin then long Hebrew': 'ab באוניברסיטאות',
+  punctuation: '!!!!!!!!!!!!!!!!',
 }
 
 it.each(
@@ -73,29 +90,38 @@ it.each(
 )(
   'shows the last character of overflowing $script on a $direction page',
   async ({ direction, text }) => {
-    const { overlay, left, right } = await compose('', 8, text, { direction })
-    const box = overlay.getBoundingClientRect()
-    expect(box.left).toBeCloseTo(left, 1)
-    expect(box.right).toBeCloseTo(right, 1)
-    const range = new Range()
-    range.selectNodeContents(overlay)
-    expect(range.getBoundingClientRect().width).toBeGreaterThan(box.width)
-    range.setStart(overlay.firstChild!, text.length - 1)
-    const last = range.getBoundingClientRect()
-    expect(last.width).toBeGreaterThan(0)
-    expect(last.left).toBeGreaterThanOrEqual(left - 0.1)
-    expect(last.right).toBeLessThanOrEqual(right + 0.1)
+    expectVisibleEnd(await compose('', 8, text, { direction }))
   },
 )
 
+function expectVisibleEnd({ overlay, textarea, left, right }: Awaited<ReturnType<typeof compose>>) {
+  expect(overlay.textContent).toBe(textarea.value)
+  const box = overlay.getBoundingClientRect()
+  expect(box.left).toBeCloseTo(left, 1)
+  expect(box.right).toBeCloseTo(right, 1)
+  const range = new Range()
+  range.selectNodeContents(overlay)
+  expect(range.getBoundingClientRect().width).toBeGreaterThan(box.width)
+  range.setStart(overlay.firstChild!, textarea.value.length - 1)
+  const last = range.getBoundingClientRect()
+  expect(last.width).toBeGreaterThan(0)
+  expect(last.left).toBeGreaterThanOrEqual(left - 0.1)
+  expect(last.right).toBeLessThanOrEqual(right + 0.1)
+}
+
+it('follows the last run as one composition changes direction at the painted bidi cursor', async () => {
+  const state = await compose('abcdשלום', 5, overflowing.Latin, { bidi: true })
+  expectVisibleEnd(state)
+  const mixed = `${overflowing.Latin} ${overflowing.Hebrew}`
+  updateComposition(state.textarea, mixed)
+  expectVisibleEnd(state)
+  updateComposition(state.textarea, `${mixed}!`)
+  expectVisibleEnd(state)
+  updateComposition(state.textarea, '')
+  expect(state.overlay.hidden).toBe(true)
+})
+
 it('paints accents that reach above a tight line height', async () => {
-  // System monospace fonts differ in how far the accent reaches above the row.
-  const family = 'PreeditAccent'
-  const face = await new FontFace(family, `url(${JSON.stringify(accentFontUrl)})`).load()
-  document.fonts.add(face)
-  onTestFinished(() => {
-    document.fonts.delete(face)
-  })
   const { terminal, overlay } = await compose('', 3, '\u1ebe', {
     font: { family, lineHeight: 0.6, size: 40 },
     line: 2,
@@ -120,6 +146,7 @@ it('paints accents that reach above a tight line height', async () => {
 it('fits preedit at the painted end of a bidi run and follows a moving cursor', async () => {
   const { terminal, overlay, textarea, right, left, grid } = await compose('abcdשלום', 5, 'nihao', {
     bidi: true,
+    direction: 'rtl',
   })
   expect(textarea.getBoundingClientRect().left).toBeCloseTo(right - grid.cellWidth, 1)
   expect(overlay.getBoundingClientRect().right).toBeCloseTo(right, 1)
