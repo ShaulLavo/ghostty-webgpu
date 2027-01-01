@@ -267,11 +267,10 @@ function wheelButton(lines: number, horizontal: boolean): TerminalMouseButton {
   return lines < 0 ? 'four' : 'five'
 }
 
-function wheelLineDelta(event: WheelEvent, layout: CommittedPointerLayout): number {
-  const axis = event.deltaY !== 0 ? event.deltaY : event.deltaX
-  if (event.deltaMode === 1) return axis
-  if (event.deltaMode === 2) return axis * layout.grid.rows
-  return axis / layout.grid.cellHeight
+function wheelSteps(delta: number, mode: number, cell: number, page: number): number {
+  if (mode === WheelEvent.DOM_DELTA_LINE) return delta
+  if (mode === WheelEvent.DOM_DELTA_PAGE) return delta * page
+  return delta / cell
 }
 
 function isSidewaysWheel(event: WheelEvent): boolean {
@@ -280,7 +279,8 @@ function isSidewaysWheel(event: WheelEvent): boolean {
 }
 
 function wheelLayoutSignature(layout: CommittedPointerLayout): string {
-  return `${layout.grid.cellHeight}:${layout.grid.rows}`
+  const { cellHeight, cellWidth, rows, columns } = layout.grid
+  return `${cellHeight}:${rows}:${cellWidth}:${columns}`
 }
 
 class PointerRoutingController implements TerminalPointerController {
@@ -307,6 +307,7 @@ class PointerRoutingController implements TerminalPointerController {
   private wheelLayout = ''
   private wheelOwner: WheelOwner | undefined
   private wheelResidualValue = 0
+  private horizontalResidual = 0
 
   constructor(options: TerminalPointerControllerOptions) {
     this.allowEvent = options.allowEvent
@@ -572,13 +573,24 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = projectPointerPosition(event, layout)
     const owner: WheelOwner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
     this.alignActiveOwnerForWheel(owner)
-    const horizontal = isSidewaysWheel(event)
-    this.prepareWheelOwner(owner, layout, horizontal)
-    const total = this.wheelResidualValue + wheelLineDelta(event, layout)
-    const lines = wholeWheelLines(total)
-    this.wheelResidualValue = total - lines
-    if (lines !== 0)
-      this.routeWheelLines(lines, owner, projection, terminalModifiers(event), horizontal)
+    this.prepareWheelOwner(owner, layout)
+    const { cellHeight, cellWidth, rows, columns } = layout.grid
+    const y = isSidewaysWheel(event) ? 0 : event.deltaY || event.deltaX
+    const vertical = this.wheelResidualValue + wheelSteps(y, event.deltaMode, cellHeight, rows)
+    const lines = wholeWheelLines(vertical)
+    this.wheelResidualValue = vertical - lines
+    let across = 0
+    if (owner === WheelOwner.mouse && event.deltaX !== 0) {
+      const horizontal =
+        this.horizontalResidual + wheelSteps(event.deltaX, event.deltaMode, cellWidth, columns)
+      across = wholeWheelLines(horizontal)
+      this.horizontalResidual = horizontal - across
+    }
+    if (lines !== 0 || across !== 0) {
+      const modifiers = terminalModifiers(event)
+      if (lines !== 0) this.routeWheelLines(lines, owner, projection, modifiers, false)
+      if (across !== 0) this.routeWheelLines(across, owner, projection, modifiers, true)
+    }
     event.preventDefault()
   }
 
@@ -854,21 +866,15 @@ class PointerRoutingController implements TerminalPointerController {
     )
   }
 
-  private prepareWheelOwner(
-    owner: WheelOwner,
-    layout: CommittedPointerLayout,
-    horizontal: boolean,
-  ): void {
-    const signature = `${wheelLayoutSignature(layout)}:${horizontal}`
-    if (this.wheelLayout !== signature) {
-      this.wheelLayout = signature
-      this.wheelResidualValue = 0
-    }
-    if (this.wheelOwner === owner) return
-    if (this.wheelOwner !== undefined)
+  private prepareWheelOwner(owner: WheelOwner, layout: CommittedPointerLayout): void {
+    const signature = wheelLayoutSignature(layout)
+    if (this.wheelLayout === signature && this.wheelOwner === owner) return
+    if (this.wheelOwner !== undefined && this.wheelOwner !== owner)
       this.observe(this.session.resetMouseTracking(), 'pointer.mouseReset')
     this.wheelOwner = owner
+    this.wheelLayout = signature
     this.wheelResidualValue = 0
+    this.horizontalResidual = 0
   }
 
   private alignActiveOwnerForWheel(owner: WheelOwner): void {
@@ -913,6 +919,7 @@ class PointerRoutingController implements TerminalPointerController {
     this.wheelLayout = ''
     this.wheelOwner = undefined
     this.wheelResidualValue = 0
+    this.horizontalResidual = 0
   }
 
   private capture(pointerId: number, target: Element = this.canvas): void {
