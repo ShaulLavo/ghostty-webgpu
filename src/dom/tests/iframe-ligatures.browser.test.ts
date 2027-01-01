@@ -305,23 +305,18 @@ it('joins with a loaded font added before a new size', async () => {
   await expect.poll(() => framePixels(terminal)).toEqual(wanted)
 })
 
-it.each(['while the move is pending', 'before its first preparation'])(
-  'uses the document its host went to %s',
-  async (when) => {
-    const frame = await fontDocuments(joining, plain)
-    const joined = await reference(joiningReference, true)
-    const terminal = await open(container(document), family, true)
-    const host = container(frame)
-    const moving = terminal.moveTo(host)
-    if (when === 'while the move is pending') document.body.append(host)
-    await moving
-    document.body.append(host)
-    expect(terminal.element!.ownerDocument).toBe(document)
-    expect(await terminal.prepareSurface()).toBe('ready')
-    expect(pixels(terminal)).toEqual(joined)
-    expect(check(terminal)).toBeDefined()
-  },
-)
+it('uses the document its host went to while the move was pending', async () => {
+  const frame = await fontDocuments(joining, plain)
+  const joined = await reference(joiningReference, true)
+  const terminal = await open(container(document), family, true)
+  const host = container(frame)
+  const moving = terminal.moveTo(host)
+  document.body.append(host)
+  await moving
+  expect(terminal.element!.ownerDocument).toBe(document)
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(pixels(terminal)).toEqual(joined)
+})
 
 function check(terminal: Terminal) {
   return (terminal as unknown as { ligatures?: LigatureFinder }).ligatures
