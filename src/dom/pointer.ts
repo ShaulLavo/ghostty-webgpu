@@ -102,12 +102,13 @@ const buttonByDomButton: readonly TerminalMouseButton[] = [
   'left',
   'middle',
   'right',
-  'four',
-  'five',
-  'six',
-  'seven',
+  // Back and forward. From here on the order matches Ghostty's for macOS.
   'eight',
   'nine',
+  'six',
+  'seven',
+  'four',
+  'five',
   'ten',
   'eleven',
 ]
@@ -128,10 +129,10 @@ const heldButtonPriority: readonly TerminalMouseButton[] = [
 ]
 
 const domButtonsMask: Readonly<Partial<Record<TerminalMouseButton, number>>> = Object.freeze({
-  five: 16,
-  four: 8,
+  eight: 8,
   left: 1,
   middle: 4,
+  nine: 16,
   right: 2,
 })
 
