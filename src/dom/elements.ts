@@ -96,15 +96,23 @@ function applyRootStyles(root: HTMLDivElement): void {
   root.style.touchAction = terminalTouchAction
 }
 
-function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {
+/** Padding goes around the cells of a live or saved canvas, whatever box sizing the page sets. */
+export function applyCanvasBoxStyles(
+  canvas: HTMLCanvasElement,
+  padding: TerminalElementPadding,
+): void {
   canvas.style.boxSizing = 'content-box'
   canvas.style.display = 'block'
-  // Keep pinch zoom native while the terminal handles pans and held selection drags.
-  canvas.style.touchAction = terminalTouchAction
   canvas.style.paddingBottom = `${padding.bottom}px`
   canvas.style.paddingLeft = `${padding.left}px`
   canvas.style.paddingRight = `${padding.right}px`
   canvas.style.paddingTop = `${padding.top}px`
+}
+
+function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {
+  applyCanvasBoxStyles(canvas, padding)
+  // Keep pinch zoom native while the terminal handles pans and held selection drags.
+  canvas.style.touchAction = terminalTouchAction
 }
 
 function disableTextAssistance(textarea: HTMLTextAreaElement): void {
