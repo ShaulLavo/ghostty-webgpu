@@ -1,3 +1,4 @@
+import type { TerminalAppearance } from '../term/types.js'
 import { terminalTouchAction } from './touch.js'
 
 export interface TerminalElementPadding {
@@ -79,24 +80,39 @@ function paddingEquals(left: TerminalElementPadding, right: TerminalElementPaddi
   )
 }
 
+/** The box a live or saved canvas sits in, so both keep the same place in any host. */
+export function applyGridBoxStyles(box: HTMLDivElement): void {
+  // Overlays are placed from the left, and canvas text takes its direction from here.
+  box.style.direction = 'ltr'
+  box.style.height = '100%'
+  box.style.overflow = 'hidden'
+  box.style.width = '100%'
+}
+
 function applyRootStyles(root: HTMLDivElement): void {
-  root.style.height = '100%'
-  root.style.overflow = 'hidden'
+  applyGridBoxStyles(root)
   root.style.position = 'relative'
   // Keep pinch zoom native across the snapped canvas and its remainder strip.
   root.style.touchAction = terminalTouchAction
-  root.style.width = '100%'
 }
 
-function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {
+/** Padding goes around the cells of a live or saved canvas, whatever box sizing the page sets. */
+export function applyCanvasBoxStyles(
+  canvas: HTMLCanvasElement,
+  padding: TerminalElementPadding,
+): void {
   canvas.style.boxSizing = 'content-box'
   canvas.style.display = 'block'
-  // Keep pinch zoom native while the terminal handles pans and held selection drags.
-  canvas.style.touchAction = terminalTouchAction
   canvas.style.paddingBottom = `${padding.bottom}px`
   canvas.style.paddingLeft = `${padding.left}px`
   canvas.style.paddingRight = `${padding.right}px`
   canvas.style.paddingTop = `${padding.top}px`
+}
+
+function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {
+  applyCanvasBoxStyles(canvas, padding)
+  // Keep pinch zoom native while the terminal handles pans and held selection drags.
+  canvas.style.touchAction = terminalTouchAction
 }
 
 function disableTextAssistance(textarea: HTMLTextAreaElement): void {
@@ -277,4 +293,10 @@ export function createTerminalElements(
     padding,
     abortController,
   )
+}
+
+// Renderers leave default cells transparent; the root fills the grid, padding and fit remainder.
+export function applyRootBackground(root: HTMLElement, appearance: TerminalAppearance): void {
+  const { r, g, b } = appearance.rendererTheme.background
+  root.style.backgroundColor = `rgb(${r} ${g} ${b} / ${appearance.backgroundOpacity})`
 }

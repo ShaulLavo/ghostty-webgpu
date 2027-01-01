@@ -181,6 +181,41 @@ function refreshedFrame(
   )
 }
 
+/**
+ * The same image without the renderer's canvas and document, which its rows hold. Even a copy made
+ * by spreading holds them in V8, through the hidden class it shares with the renderer's frame.
+ */
+function detachedFrame(frame: SubmittedTextFrame): SubmittedTextFrame {
+  const native = frame.nativeFrame
+  const image = {
+    [capturedSubmission]: frame[capturedSubmission],
+    [displayedRows]: frame[displayedRows],
+    renderHeld: frame.renderHeld,
+    cursor: frame.cursor,
+    paintedCursor: frame.paintedCursor,
+    nativeFrame: native,
+  }
+  if (!native) return Object.freeze({ ...image, rows: frame.rows })
+  return Object.freeze({
+    ...image,
+    get rows() {
+      return native.readTextRows()
+    },
+  })
+}
+
+function detachedSummary(summary: TerminalSubmittedSnapshot, frame: SubmittedTextFrame) {
+  const detached: TerminalSubmittedSnapshot = Object.defineProperties(
+    {} as TerminalSubmittedSnapshot,
+    {
+      ...Object.getOwnPropertyDescriptors(summary),
+      rows: { enumerable: true, get: () => frame.rows },
+      rowPatches: { enumerable: true, value: Object.freeze([]) },
+    },
+  )
+  return Object.freeze(detached)
+}
+
 function copiedFrame(snapshot: RendererFrameSnapshot): RendererFrameSnapshot {
   const viewport = snapshot.cursor.viewport
   return Object.freeze({
@@ -662,6 +697,15 @@ export class LocalTerminalExecution {
     renderer.refreshRows?.(0, this.grid.rows - 1)
     if (prepareBacking in renderer && typeof renderer[prepareBacking] === 'function')
       renderer[prepareBacking]()
+  }
+
+  /** The document may be closing. The last image stays readable without holding on to it. */
+  retireRenderer(): void {
+    if (this.lastFrame) {
+      this.lastFrame = detachedFrame(this.lastFrame)
+      if (this.summaryValue) this.summaryValue = detachedSummary(this.summaryValue, this.lastFrame)
+    }
+    this.detachRenderer()?.dispose()
   }
 
   detachRenderer(): GhosttyWebGpuRenderer | undefined {
