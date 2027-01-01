@@ -46,7 +46,11 @@ import type { LinkProvider, LinkProviderRegistration } from '../term/links.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import { TerminalWriteQueue } from './write-queue.js'
 import type { TerminalBatchedWriteOptions } from './write-queue.js'
-import type { TerminalSubmittedFrame, TerminalSubmittedText } from './submitted-frame.js'
+import type {
+  TerminalSubmittedFrame,
+  TerminalSubmittedSnapshot,
+  TerminalSubmittedText,
+} from './submitted-frame.js'
 import type { SurfaceRelease } from '../render/shared/surface.js'
 import type { SurfaceResult, TerminalApi, TerminalResult } from './terminal-api.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -1572,19 +1576,25 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
     if (!snapshot.renderHeld) this.noteDrawn()
-    this.updateFrameUi(this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot)
-    this.events.publishText(this.execution.submittedFrame)
+    const accepted = this.updateFrameUi(
+      this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot,
+    )
+    // A listener can close the document during the update, and that replaces the current summary.
+    this.events.publishText(accepted)
     this.accessibility.schedule()
     if (
       this.execution.kind === 'async' &&
       (this.events.hasListeners('frame') || this.extensionDispatch.events.frame)
     )
       this.events.emit('frame', {
-        rows: this.execution.submittedFrame?.rowPatches.map((row) => row.y) ?? [],
+        rows: accepted?.rowPatches.map((row) => row.y) ?? [],
       })
   }
 
-  private updateFrameUi(snapshot: RendererTextFrameSnapshot): void {
+  /** Returns the summary of the frame it was given. */
+  private updateFrameUi(
+    snapshot: RendererTextFrameSnapshot,
+  ): TerminalSubmittedSnapshot | undefined {
     const summary = this.execution.submittedFrame
     const worker = this.execution.kind === 'async'
     if (worker && this.autoFit && summary && this.workerInsetRatio !== summary.font.pixelRatio) {
@@ -1600,6 +1610,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.runUiOperation('frame.caret', () => this.input.positionTextarea(snapshot))
     this.runUiOperation('frame.links', () => this.pointer.acceptFrame(snapshot))
     this.runUiOperation('frame.scrollbar', () => this.scrollbar?.update(scrollbar))
+    return summary
   }
 
   private updateScrollbar(snapshot?: Readonly<TerminalScrollbar>): void {

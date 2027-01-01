@@ -3,6 +3,7 @@ import { GhosttyRuntime } from '../../core/runtime.js'
 import { RendererMode } from '../../render/shared/types.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import type { LocalTerminalExecution } from '../execution-local.js'
+import type { TerminalSubmittedText } from '../submitted-frame.js'
 import { Terminal } from '../terminal.js'
 
 const modes = [
@@ -48,7 +49,7 @@ function text(rows: readonly { readonly text: string }[] | undefined) {
   return rows?.map((row) => row.text.trimEnd()).filter(Boolean)
 }
 
-it.each(modes)('lets go of a closed document and shows its screen elsewhere (%s)', async (mode) => {
+async function setup(mode: (typeof modes)[number]) {
   if (mode === RendererMode.webgpu) requireWebGpu()
   const iframe = document.createElement('iframe')
   iframe.style.cssText = 'width:400px;height:200px'
@@ -61,6 +62,11 @@ it.each(modes)('lets go of a closed document and shows its screen elsewhere (%s)
     renderWhenOffscreen: true,
   })
   onTestFinished(() => terminal.dispose())
+  return { iframe, terminal }
+}
+
+it.each(modes)('lets go of a closed document and shows its screen elsewhere (%s)', async (mode) => {
+  const { iframe, terminal } = await setup(mode)
   const { execution } = terminal as unknown as { execution: LocalTerminalExecution }
   const watched = watchRendererRows(execution)
   await terminal.open(container(iframe.contentDocument!))
@@ -82,4 +88,41 @@ it.each(modes)('lets go of a closed document and shows its screen elsewhere (%s)
   await terminal.moveTo(container(document))
   await expect.poll(() => text(terminal.frameSnapshot()?.rows)).toEqual(['before after'])
   expect(terminal.submittedFrame!.frame).toBeGreaterThan(metadata.frame)
+})
+
+it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)', async (mode) => {
+  const { iframe, terminal } = await setup(mode)
+  const texts: TerminalSubmittedText[] = []
+  let failing = false
+  terminal.onText((text) => texts.push(text))
+  terminal.registerLinkProvider({
+    provideLinks: () => {
+      if (failing) throw new Error('link lookup failed')
+      return []
+    },
+  })
+  terminal.on('error', ({ operation }) => {
+    if (operation === 'link.provide') iframe.remove()
+  })
+  await terminal.open(container(iframe.contentDocument!))
+  terminal.write('start')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const box = terminal.canvas!.getBoundingClientRect()
+  const view = iframe.contentWindow as Window & typeof globalThis
+  terminal.canvas!.dispatchEvent(
+    new view.PointerEvent('pointermove', {
+      bubbles: true,
+      clientX: box.left + 12,
+      clientY: box.top + 8,
+      pointerType: 'mouse',
+    }),
+  )
+  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['start'])
+  failing = true
+  terminal.write('\rdone\x1b[K')
+  await expect.poll(() => terminal.element).toBeUndefined()
+  const last = texts.at(-1)!
+  expect(last.rowPatches.map(({ y, text }) => [y, text.trimEnd()])).toEqual([[0, 'done']])
+  expect(text(last.rows)).toEqual(['done'])
+  expect(Object.keys(last.rows[0]!)).toEqual(['y', 'text'])
 })
