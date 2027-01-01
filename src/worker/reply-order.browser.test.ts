@@ -54,3 +54,47 @@ it.each(['page', 'worker', 'pooled'] as const)(
     ])
   },
 )
+
+it.each(['page', 'worker', 'pooled'] as const)(
+  '%s lets every listener hear a reply before the bytes another one sends in answer',
+  async (mode) => {
+    const host = document.createElement('div')
+    host.style.cssText = 'width:200px;height:100px'
+    document.body.append(host)
+    onTestFinished(() => host.remove())
+    const terminal = await create(mode)
+    onTestFinished(() => terminal.dispose())
+    await terminal.open(host)
+
+    const heard = {
+      first: [] as string[],
+      later: [] as string[],
+      extensions: [[], []] as string[][],
+    }
+    terminal.onData(({ bytes }) => {
+      const data = decoder.decode(bytes)
+      heard.first.push(data)
+      if (data === '\x1b[0n') void terminal.write('\x1b[6n')
+    })
+    terminal.onData(({ bytes }) => heard.later.push(decoder.decode(bytes)))
+    for (const [index, seen] of heard.extensions.entries())
+      await terminal.use({
+        name: `answer-${index}`,
+        setup: () => ({
+          events: {
+            data: ({ bytes }) => {
+              const data = decoder.decode(bytes)
+              seen.push(data)
+              if (index === 0 && data === '\x1b[0n') void terminal.sendInput('typed')
+            },
+          },
+        }),
+      })
+    await terminal.write('\x1b[5n')
+    await expect.poll(() => heard.extensions[1]).toHaveLength(3)
+    const order = heard.first
+    expect(order[0]).toBe('\x1b[0n')
+    expect(order.toSorted()).toEqual(['\x1b[0n', '\x1b[1;1R', 'typed'])
+    expect(heard).toEqual({ first: order, later: order, extensions: [order, order] })
+  },
+)

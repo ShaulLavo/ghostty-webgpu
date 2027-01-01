@@ -24,9 +24,10 @@ function observeRejection(result: unknown, onRejected: (cause: unknown) => void)
 function ignoreError(): void {}
 
 export class EventEmitter<T> {
-  private disposed = false
+  protected disposed = false
   private errorSink?: EventErrorSink
   private readonly listeners = new Map<symbol, EventListener<T>>()
+  private snapshot?: readonly EventListener<T>[]
 
   constructor(errorSink?: EventErrorSink) {
     if (errorSink !== undefined && typeof errorSink !== 'function') {
@@ -41,7 +42,7 @@ export class EventEmitter<T> {
 
   readonly emit = (event: T, readCurrent?: () => T): void => {
     if (this.disposed) return
-    const listeners = Array.from(this.listeners.values())
+    const listeners = this.currentListeners()
     let first = true
     for (const listener of listeners) {
       const current = first || !readCurrent ? event : readCurrent()
@@ -58,12 +59,14 @@ export class EventEmitter<T> {
     const token = Symbol('event-listener')
     const listeners = this.listeners
     listeners.set(token, listener)
+    this.snapshot = undefined
     let subscribed = true
     return Object.freeze({
       dispose: () => {
         if (!subscribed) return
         subscribed = false
         listeners.delete(token)
+        this.snapshot = undefined
       },
     })
   }
@@ -72,6 +75,7 @@ export class EventEmitter<T> {
     if (this.disposed) return
     this.disposed = true
     this.listeners.clear()
+    this.snapshot = undefined
     this.errorSink = undefined
   }
 
@@ -80,7 +84,12 @@ export class EventEmitter<T> {
     throw new Error(`EventEmitter.${operation} called after disposal`)
   }
 
-  private invoke(listener: EventListener<T>, event: T): void {
+  /** Listeners as of now. A delivery keeps its array when the subscriptions change. */
+  protected currentListeners(): readonly EventListener<T>[] {
+    return (this.snapshot ??= Array.from(this.listeners.values()))
+  }
+
+  protected invoke(listener: EventListener<T>, event: T): void {
     try {
       const result = listener(event)
       observeRejection(result, this.reportError)

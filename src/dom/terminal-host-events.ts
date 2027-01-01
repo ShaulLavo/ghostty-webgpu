@@ -1,6 +1,7 @@
 import type { ExtensionDispatch } from '../extensions/manager.js'
-import { EventEmitter } from '../term/events.js'
-import type { TerminalAppearance, TerminalGrid } from '../term/types.js'
+import { EventEmitter, type EventListener } from '../term/events.js'
+import { OrderedEventEmitter } from '../term/ordered-event-emitter.js'
+import type { TerminalAppearance, TerminalDataEvent, TerminalGrid } from '../term/types.js'
 import type { TerminalSubmittedSnapshot, TerminalSubmittedText } from './submitted-frame.js'
 import type {
   GhosttyWebGpuTerminalEventMap,
@@ -17,14 +18,16 @@ type HostEmitters = {
   >
 }
 
-function createHostEmitters(): HostEmitters {
+function createHostEmitters(
+  extensionData: () => readonly EventListener<TerminalDataEvent>[] | undefined,
+): HostEmitters {
   const error = new EventEmitter<GhosttyWebGpuTerminalEventMap['error']>()
   const sink = (operation: string) => (cause: unknown) => error.emit({ cause, operation })
   return {
     open: new EventEmitter(sink('event.open')),
     appearance: new EventEmitter(sink('event.appearance')),
     bell: new EventEmitter(sink('event.bell')),
-    data: new EventEmitter(sink('event.data')),
+    data: new OrderedEventEmitter(sink('event.data'), extensionData),
     error,
     frame: new EventEmitter(sink('event.frame')),
     outputTiming: new EventEmitter(sink('event.outputTiming')),
@@ -61,14 +64,12 @@ interface HostEventSource {
 }
 
 export class TerminalHostEvents {
-  private readonly emitters = createHostEmitters()
+  private readonly emitters = createHostEmitters(() => this.extensionDispatch.data)
   private readonly textSubscribers = new EventEmitter<TerminalSubmittedText>((cause) =>
     this.reportError(cause, 'frame.text'),
   )
   private readonly pendingText: TerminalSubmittedText[] = []
   private deliveringText = false
-  private pendingData?: GhosttyWebGpuTerminalEventMap['data'][]
-  private deliveringData = false
   private readonly currentState: Partial<Pick<GhosttyWebGpuTerminalEventMap, StateEventType>> = {}
   private readonly pendingEvents: (() => void)[] = []
   private pendingAppearance?: GhosttyWebGpuTerminalEventMap['appearance']
@@ -121,7 +122,6 @@ export class TerminalHostEvents {
     this.pendingResize = undefined
     this.pendingResizeToken += 1
     this.pendingText.length = 0
-    this.pendingData = undefined
   }
 
   disposeText(): void {
@@ -159,32 +159,6 @@ export class TerminalHostEvents {
     } finally {
       this.deliveringText = false
       this.pendingText.length = 0
-    }
-  }
-
-  /** Bytes for the program stay behind any that were queued while the terminal opened. */
-  emitData(event: GhosttyWebGpuTerminalEventMap['data']): void {
-    const lifecycle = this.source.lifecycle()
-    if (!this.pendingData) {
-      if (lifecycle !== TerminalLifecycle.opening) return this.emit('data', event)
-      this.pendingData = []
-      this.pendingEvents.push(() => this.deliverData())
-    }
-    this.pendingData.push(event)
-    if (lifecycle === TerminalLifecycle.open) this.deliverData()
-  }
-
-  private deliverData(): void {
-    const pending = this.pendingData
-    if (!pending || this.deliveringData) return
-    this.deliveringData = true
-    try {
-      while (pending.length > 0 && this.source.lifecycle() === TerminalLifecycle.open) {
-        this.emit('data', pending.shift()!)
-      }
-    } finally {
-      this.deliveringData = false
-      this.pendingData = undefined
     }
   }
 
@@ -228,6 +202,10 @@ export class TerminalHostEvents {
       this.pendingResize = event as GhosttyWebGpuTerminalEventMap['resize']
       const token = ++this.pendingResizeToken
       this.pendingEvents.push(() => this.flushPendingResize(token))
+      return
+    }
+    if (emitter instanceof OrderedEventEmitter) {
+      this.pendingEvents.push(emitter.hold(event))
       return
     }
     // An `open` listener can change this state before the queue is flushed.

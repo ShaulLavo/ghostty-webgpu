@@ -1352,7 +1352,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
           this.writeQueue.noteInput()
           this.observedOutputTiming()?.input()
         }
-        this.events.emitData(Object.freeze({ bytes: Uint8Array.from(bytes), origin }))
+        this.events.emit('data', Object.freeze({ bytes: Uint8Array.from(bytes), origin }))
       }),
     )
     this.trackSubscription(

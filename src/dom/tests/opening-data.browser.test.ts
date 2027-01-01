@@ -15,7 +15,10 @@ async function savedProgram(): Promise<Uint8Array> {
   return state
 }
 
-async function openRestored(opened: (terminal: Terminal) => void) {
+async function openRestored(
+  opened: (terminal: Terminal) => void,
+  answer = (terminal: Terminal): unknown => terminal.sendInput('answer'),
+) {
   const host = document.createElement('div')
   host.style.cssText = 'width:320px;height:100px'
   document.body.append(host)
@@ -35,7 +38,7 @@ async function openRestored(opened: (terminal: Terminal) => void) {
   }
   terminal.onData(({ bytes }) => {
     record(first, bytes)
-    if (first.at(-1) === sizeReport) terminal.sendInput('answer')
+    if (first.at(-1) === sizeReport) answer(terminal)
   })
   terminal.onData(({ bytes }) => record(later, bytes))
   terminal.on('open', () => opened(terminal))
@@ -56,4 +59,19 @@ it('sends bytes from a data listener after the queued report it answers', async 
   const { first, later } = await openRestored(() => {})
   const produced = [sizeReport, 'answer']
   expect({ first, later }).toEqual({ first: produced, later: produced })
+})
+
+it('delivers a reply to a call made inside the queued report before the call returns', async () => {
+  const replies: string[] = []
+  const { later } = await openRestored(
+    () => {},
+    (terminal) => {
+      const reply = terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
+      terminal.write('\x1b[5n')
+      reply.dispose()
+      terminal.dispose()
+    },
+  )
+  expect(replies).toEqual([statusReply])
+  expect(later).toEqual([sizeReport, statusReply])
 })

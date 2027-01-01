@@ -46,6 +46,7 @@ import type {
   TerminalWorkingDirectory,
 } from '../core/types.js'
 import type { RenderStateSource } from '../render/shared/types.js'
+import { OrderedEventEmitter } from './ordered-event-emitter.js'
 import { carriageReturn, lineFeed, PromptCursor, promptCursorHidden } from './prompt-cursor.js'
 import { SessionSearch } from './session-search.js'
 import { EventEmitter } from './events.js'
@@ -261,7 +262,7 @@ function createEmitters(): SessionEmitters {
     appearance: new EventEmitter(createEventSink(error, 'event.appearance')),
     bell: new EventEmitter(createEventSink(error, 'event.bell')),
     customOSC: new EventEmitter(createEventSink(error, 'event.customOSC')),
-    data: new EventEmitter(createEventSink(error, 'event.data')),
+    data: new OrderedEventEmitter(createEventSink(error, 'event.data')),
     error,
     renderRequest: new EventEmitter(createEventSink(error, 'event.renderRequest')),
     resize: new EventEmitter(createEventSink(error, 'event.resize')),
