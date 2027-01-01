@@ -86,7 +86,11 @@ import {
 } from './fit.js'
 import type { LigatureFinder } from '../render/shared/ligatures/finder.js'
 import { ligatureLoader } from '../render/shared/ligatures/terminal-ligatures.js'
-import { createTerminalScrollbar, type TerminalScrollbarController } from './scrollbar.js'
+import {
+  createTerminalScrollbar,
+  scrollbarWidth,
+  type TerminalScrollbarController,
+} from './scrollbar.js'
 import type {
   GhosttyWebGpuRenderer,
   GhosttyWebGpuRendererFactory,
@@ -106,14 +110,6 @@ import type {
 } from './types.js'
 import { RendererMode } from '../render/shared/types.js'
 import { TerminalLifecycle } from './types.js'
-
-const defaultScrollbarWidth = 12
-
-function scrollbarWidth(value: number | undefined): number {
-  if (value === undefined) return defaultScrollbarWidth
-  if (Number.isFinite(value) && value > 0) return value
-  throw new RangeError('scrollbarWidth must be a finite positive number')
-}
 
 function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup {
   return () => subscription.dispose()
@@ -620,7 +616,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.execution.kind !== 'sync') return
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.clearPresentation()
-    this.execution.detachRenderer()?.dispose()
+    this.execution.retireRenderer()
   }
 
   private clearPresentation(): void {
@@ -1575,19 +1571,22 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
     if (!snapshot.renderHeld) this.noteDrawn()
-    this.updateFrameUi(this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot)
-    this.events.publishText(this.execution.submittedFrame)
+    const frame = this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot
+    const accepted = this.updateFrameUi(frame)
+    // A newer frame that a listener drew meanwhile has already been published.
+    if (this.execution.submittedFrame?.frame === accepted?.frame) this.events.publishText(accepted)
     this.accessibility.schedule()
     if (
       this.execution.kind === 'async' &&
       (this.events.hasListeners('frame') || this.extensionDispatch.events.frame)
     )
       this.events.emit('frame', {
-        rows: this.execution.submittedFrame?.rowPatches.map((row) => row.y) ?? [],
+        rows: accepted?.rowPatches.map((row) => row.y) ?? [],
       })
   }
 
-  private updateFrameUi(snapshot: RendererTextFrameSnapshot): void {
+  /** Returns the summary it used. Listeners called here can replace the current one. */
+  private updateFrameUi(snapshot: RendererTextFrameSnapshot) {
     const summary = this.execution.submittedFrame
     const worker = this.execution.kind === 'async'
     if (worker && this.autoFit && summary && this.workerInsetRatio !== summary.font.pixelRatio) {
@@ -1603,6 +1602,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.runUiOperation('frame.caret', () => this.input.positionTextarea(snapshot))
     this.runUiOperation('frame.links', () => this.pointer.acceptFrame(snapshot))
     this.runUiOperation('frame.scrollbar', () => this.scrollbar?.update(scrollbar))
+    return summary
   }
 
   private updateScrollbar(snapshot?: Readonly<TerminalScrollbar>): void {
