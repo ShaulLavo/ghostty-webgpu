@@ -30,6 +30,10 @@ Install `ghostty-webgpu` and remove the xterm stylesheet. Call `await mountGhost
 
 Pass incoming PTY bytes to `terminal.write(bytes)`. One `onData` listener now receives input and terminal replies. The main-thread terminal can answer a query before `write()` returns, so connect the listener before the first write. If another emulator already answers the PTY, forward only events with `origin === 'input'`. See [Wire a PTY](https://ghostty.shaulavo.dev/docs/guides/pty/) for resize and flow control.
 
+### Select text while a program reads the mouse
+
+Hold Shift and drag on any platform. If you used `macOptionClickForcesSelection`, Option-drag already works on Mac. To give a program those gestures, set [`selectionModifier`](https://ghostty.shaulavo.dev/docs/reference/options/#select-and-copy-text). The focused terminal handles the browser's Copy command.
+
 ### Replace the search addon
 
 Subscribe before calling `search(query)`. Read the final `count` when `phase` is `complete`. In a worker, the promise returned by `search()` can resolve while the scan is still running.

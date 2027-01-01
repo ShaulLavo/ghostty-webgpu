@@ -1,6 +1,9 @@
 /** Counts as one taken character, so deleting it is one Backspace. */
 const standIn = ' '
 
+// Enable the browser's Copy menu without putting an unbounded selection into the edit buffer.
+const copyMarker = '\u200b'
+
 /**
  * The input textarea's text, split into what the controller already took and what is new.
  *
@@ -8,6 +11,7 @@ const standIn = ' '
  * do. Their taken text therefore stays until something other than typing makes it stale.
  */
 export class TakenText {
+  private marked = false
   private taken = ''
   /** The line before the composition, even if a delete later sends part of it again. */
   private takenBefore = ''
@@ -25,6 +29,25 @@ export class TakenText {
     /** Whether the keyboard still needs the text it typed. */
     private readonly needed: () => boolean,
   ) {}
+
+  showSelection(selected: boolean): boolean {
+    if (!selected) {
+      this.clearCopyMarker()
+      return false
+    }
+    if (!this.textarea.matches(':focus')) return false
+    if (this.textarea.value) return this.marked
+    this.marked = true
+    this.textarea.value = copyMarker
+    this.textarea.select()
+    return true
+  }
+
+  clearCopyMarker(): void {
+    if (!this.marked) return
+    this.marked = false
+    if (this.textarea.value === copyMarker) this.textarea.value = ''
+  }
 
   /** Finds the new text, and counts the taken characters that must be deleted before it. */
   cut(value = this.textarea.value): number {
@@ -145,6 +168,7 @@ export class TakenText {
   }
 
   empty(): void {
+    this.marked = false
     clearTimeout(this.timer)
     this.timer = undefined
     this.taken = ''

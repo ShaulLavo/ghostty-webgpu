@@ -2,7 +2,7 @@ import { createGhosttyError } from '../core/error.js'
 import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { TerminalFittedFont, TerminalInputData, TerminalRendererTheme } from '../term/types.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
-import { writeUserSelectionToClipboard } from './clipboard.js'
+import { targetCopyMenu, writeUserSelectionToClipboard } from './clipboard.js'
 import type { TerminalElements } from './elements.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import {
@@ -156,13 +156,7 @@ export class TerminalHostInput {
         },
         onError: (cause, operation) => this.source.onError(cause, `input.${operation}`),
         onPreedit: (value) => this.updatePreedit(value),
-        selectionReadback: {
-          hasSelection: () =>
-            this.source.execution.kind === 'sync'
-              ? this.source.execution.input.selectionCoordinates() !== undefined
-              : this.source.execution.hasSelection,
-          copy: () => this.copyUserSelection(view, elements.signal),
-        },
+        selectionReadback: this.attachCopy(elements, view),
         ...(this.source.execution.kind === 'sync'
           ? { session: this.source.execution.input }
           : { encoding: this.source.execution }),
@@ -213,13 +207,51 @@ export class TerminalHostInput {
     }
   }
 
-  private async copyUserSelection(view: Window, signal: AbortSignal): Promise<void> {
+  private attachCopy(elements: TerminalElements, view: Window) {
+    const { textarea, root, signal } = elements
+    const { execution } = this.source
+    const hasSelection = () =>
+      execution.kind === 'sync'
+        ? execution.input.selectionCoordinates() !== undefined
+        : execution.hasSelection
+    const copy = (data?: DataTransfer) => this.copyUserSelection(view, signal, data)
+    const externalWrite = this.options.copySelection !== undefined || execution.kind === 'async'
+    const onCopy = (event: ClipboardEvent) => {
+      if (event.defaultPrevented || !event.clipboardData) return
+      if (!event.isTrusted && externalWrite) return
+      if (!textarea.matches(':focus') || !hasSelection()) return
+      event.preventDefault()
+      void copy(event.clipboardData).catch((cause: unknown) =>
+        this.source.onError(cause, 'input.copy'),
+      )
+    }
+    const onMenu = (event: MouseEvent) => {
+      if (event.defaultPrevented || (event.target !== elements.canvas && event.target !== root))
+        return
+      if (this.input?.showSelection(hasSelection())) targetCopyMenu(textarea, event, view)
+    }
+    textarea.addEventListener('copy', onCopy, { signal })
+    root.addEventListener('contextmenu', onMenu, { signal })
+    return { hasSelection, copy }
+  }
+
+  selectionChanged(selected: boolean): void {
+    this.input?.showSelection(selected)
+  }
+
+  private async copyUserSelection(
+    view: Window,
+    signal: AbortSignal,
+    data?: DataTransfer,
+  ): Promise<void> {
     const text =
       this.source.execution.kind === 'sync'
         ? this.source.execution.input.getSelection()
         : this.source.execution.selectionSnapshot().then((snapshot) => snapshot.selection?.text)
     if (text === undefined) return
     const copy = this.options.copySelection
+    // A worker read outlives the event. Start its delayed clipboard write during activation.
+    if (!copy && data && typeof text === 'string') return data.setData('text/plain', text)
     if (!copy) return writeUserSelectionToClipboard(view, text, { signal })
     const value = typeof text === 'string' ? text : await text
     signal.throwIfAborted()

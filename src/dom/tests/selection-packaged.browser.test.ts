@@ -29,7 +29,11 @@ async function eventually(condition: () => boolean | Promise<boolean>) {
   }
 }
 
-async function create(mode: 'main' | 'worker', copySelection?: GhosttyWebGpuTerminalCopy) {
+async function create(
+  mode: 'main' | 'worker',
+  copySelection?: GhosttyWebGpuTerminalCopy,
+  selectionModifier?: (event: MouseEvent) => boolean,
+) {
   if (mode === 'worker') await requireWorkerWebGl()
   const root = document.createElement('div')
   root.style.cssText = 'width:400px;height:100px;position:relative'
@@ -43,6 +47,7 @@ async function create(mode: 'main' | 'worker', copySelection?: GhosttyWebGpuTerm
     const terminal = await MainTerminal.create({
       appearance,
       copySelection,
+      selectionModifier,
       rendererMode: 'canvas2d-fill-text',
       runtime: { kind: 'owned', options: assets },
     })
@@ -53,6 +58,7 @@ async function create(mode: 'main' | 'worker', copySelection?: GhosttyWebGpuTerm
   const terminal = await WorkerTerminal.create({
     appearance,
     copySelection,
+    selectionModifier,
     assets,
     backend: 'webgl',
     fonts: [{ family, source: { url: fontUrl } }],
@@ -62,13 +68,20 @@ async function create(mode: 'main' | 'worker', copySelection?: GhosttyWebGpuTerm
   return terminal
 }
 
-function pointer(terminal: TerminalApi, type: string, column: number, buttons: number) {
+function pointer(
+  terminal: TerminalApi,
+  type: string,
+  column: number,
+  buttons: number,
+  modifiers: MouseEventInit = {},
+) {
   const canvas = terminal.canvas!
   const bounds = canvas.getBoundingClientRect()
   const summary = terminal.submittedFrame!
   const event = new PointerEvent(type, {
     bubbles: true,
     cancelable: true,
+    ...modifiers,
     pointerId: 1,
     pointerType: 'mouse',
     button: 0,
@@ -295,7 +308,15 @@ it.for(['main', 'worker'] as const)(
     expect(errors).toEqual([])
     expect(active).toBe(true)
     expect(text).toBe('browser')
-    if (/Chrom(e|ium)/.test(navigator.userAgent)) expect(await clipboard.readText()).toBe('browser')
+    if (chromium) expect(await clipboard.readText()).toBe('browser')
+
+    await terminal.selectRange({ x: 8, y: 0 }, { x: 11, y: 0 })
+    const event = await browserCopy(terminal)
+    expect(event.handled).toBe(true)
+    if (mode === 'main') expect(event.text).toBe('copy')
+    if (mode === 'worker') await expect.poll(() => text).toBe('copy')
+    if (chromium) await expect.poll(() => clipboard.readText()).toBe('copy')
+    expect(errors).toEqual([])
   },
 )
 
@@ -378,4 +399,151 @@ describe.each(['main', 'worker'] as const)('%s copy callback', (mode) => {
       expect(copied).toEqual(['copy'])
     },
   )
+})
+
+describe.each(['main', 'worker'] as const)('%s mouse override and browser Copy', (mode) => {
+  it.each([
+    { platform: 'MacIntel', altKey: true, shiftKey: false, owner: 'selection' },
+    { platform: 'MacIntel', altKey: false, shiftKey: true, owner: 'selection' },
+    { platform: 'Linux x86_64', altKey: true, shiftKey: false, owner: 'mouse' },
+    { platform: 'Linux x86_64', altKey: false, shiftKey: true, owner: 'selection' },
+    { platform: 'Win32', altKey: true, shiftKey: false, owner: 'mouse' },
+    { platform: 'Win32', altKey: false, shiftKey: true, owner: 'selection' },
+  ])(
+    '$platform alt=$altKey shift=$shiftKey routes to $owner',
+    async ({ platform, altKey, shiftKey, owner }) => {
+      stubPlatform(platform)
+      const terminal = await create(mode)
+      await terminal.write('\x1b[?1049h\x1b[?1002h\x1b[?1006hselected text')
+      await eventually(() => terminal.visibleLines()[0]?.startsWith('selected text') === true)
+      const output: string[] = []
+      terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+      const modifiers = { altKey, shiftKey }
+      pointer(terminal, 'pointerdown', 0, 1, modifiers)
+      expect(terminal.diagnostics.pointerOwner).toBe(owner)
+      pointer(terminal, 'pointermove', 8, 1, modifiers)
+      pointer(terminal, 'pointerup', 8, 0, modifiers)
+      if (owner === 'mouse') {
+        await eventually(() => output.length > 1)
+        expect(await terminal.getSelection()).toBeUndefined()
+        return
+      }
+      await expect.poll(() => terminal.getSelection()).toBe('selected')
+      expect((await terminal.selectionCoordinates())?.rectangle).toBe(false)
+      expect(output).toEqual([])
+    },
+  )
+
+  it('lets a program receive both Shift and Option and reserves a custom chord', async () => {
+    stubPlatform('MacIntel')
+    const terminal = await create(mode, undefined, (event) => event.shiftKey && event.altKey)
+    await terminal.write('\x1b[?1002h\x1b[?1006hselected text')
+    await eventually(() => terminal.visibleLines()[0]?.startsWith('selected text') === true)
+    const output: string[] = []
+    terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+    pointer(terminal, 'pointerdown', 0, 1, { altKey: true })
+    pointer(terminal, 'pointerup', 0, 0, { altKey: true })
+    pointer(terminal, 'pointerdown', 0, 1, { shiftKey: true })
+    pointer(terminal, 'pointerup', 0, 0, { shiftKey: true })
+    await expect
+      .poll(() => output)
+      .toEqual(['\x1b[<8;1;1M', '\x1b[<8;1;1m', '\x1b[<4;1;1M', '\x1b[<4;1;1m'])
+    const chord = { altKey: true, shiftKey: true }
+    pointer(terminal, 'pointerdown', 0, 1, chord)
+    pointer(terminal, 'pointermove', 8, 1, chord)
+    pointer(terminal, 'pointerup', 8, 0, chord)
+    await expect.poll(async () => (await terminal.selectionCoordinates())?.rectangle).toBe(true)
+    expect(output).toHaveLength(4)
+  })
+
+  it('keeps browser Copy local to the focused selection and honors the custom writer', async () => {
+    const copied: string[] = []
+    const terminal = await create(mode, (text) => {
+      copied.push(text)
+    })
+    await terminal.write('menu text')
+    await terminal.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 })
+    const event = await browserCopy(terminal)
+    expect(event.handled).toBe(true)
+    expect(event.text).toBe('')
+    await expect.poll(() => copied).toEqual(['menu'])
+    const textarea = terminal.textarea!
+    expect(textarea.selectionEnd).toBeGreaterThan(textarea.selectionStart)
+    terminal.blur()
+    expect(textarea.value).toBe('')
+    await terminal.clearSelection()
+    expect((await browserCopy(terminal)).handled).toBe(false)
+    expect(copied).toEqual(['menu'])
+  })
+})
+
+async function browserCopy(terminal: TerminalApi) {
+  const button = document.createElement('button')
+  button.textContent = 'Copy'
+  document.body.append(button)
+  cleanups.push(() => button.remove())
+  const result = { handled: false, text: '' }
+  terminal.textarea!.addEventListener(
+    'copy',
+    (event) => {
+      result.handled = event.defaultPrevented
+      result.text = event.clipboardData?.getData('text/plain') ?? ''
+    },
+    { once: true },
+  )
+  button.onclick = () => {
+    terminal.focus()
+    document.execCommand('copy')
+  }
+  await userEvent.click(button)
+  return result
+}
+
+it('writes current plain text to browser Copy without the asynchronous clipboard API', async () => {
+  const terminal = await create('main')
+  await terminal.write('before')
+  await terminal.selectRange({ x: 0, y: 0 }, { x: 5, y: 0 })
+  await terminal.write('\rafter!')
+  expect(await browserCopy(terminal)).toEqual({ handled: true, text: 'after!' })
+  const textarea = terminal.textarea!
+  const data = new DataTransfer()
+  const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data })
+  Object.defineProperty(event, 'clipboardData', { value: data })
+  data.setData('text/plain', 'other')
+  terminal.blur()
+  textarea.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
+  terminal.focus()
+  event.preventDefault()
+  textarea.dispatchEvent(event)
+  expect(data.getData('text/plain')).toBe('other')
+})
+
+it('offers Copy at the right-click point and keeps the menu selection out of typed text', async () => {
+  stubPlatform('MacIntel')
+  const terminal = await create('main')
+  await terminal.write('right click')
+  await eventually(() => terminal.visibleLines()[0]?.startsWith('right click') === true)
+  pointer(terminal, 'pointerdown', 0, 1, { altKey: true })
+  pointer(terminal, 'pointermove', 6, 1, { altKey: true })
+  pointer(terminal, 'pointerup', 6, 0, { altKey: true })
+  expect((await terminal.selectionCoordinates())?.rectangle).toBe(true)
+  const textarea = terminal.textarea!
+  const canvas = terminal.canvas!
+  let menuTarget: Element | null = null
+  terminal.element!.addEventListener(
+    'contextmenu',
+    (event) => {
+      menuTarget = document.elementFromPoint(event.clientX, event.clientY)
+    },
+    { once: true },
+  )
+  await page.elementLocator(canvas).click({ button: 'right', position: { x: 28, y: 10 } })
+  expect(menuTarget).toBe(textarea)
+  expect(textarea.selectionEnd).toBeGreaterThan(textarea.selectionStart)
+  await expect.poll(() => textarea.style.pointerEvents).toBe('none')
+  const output: string[] = []
+  terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+  await userEvent.keyboard('x')
+  expect(output).toEqual(['x'])
 })

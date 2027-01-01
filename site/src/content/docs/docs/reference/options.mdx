@@ -78,9 +78,18 @@ Options controlling renderer backend selection, presentation scheduling, and WAS
 | `keyboard`               | Both  | Set `false` to disable built-in keyboard listeners                                      | `true`                          |
 | `links`                  | Both  | Link activation handler and custom resolution options                                   | Built-in URL and OSC 8 handling |
 | `linkActivationModifier` | Both  | Predicate deciding when a click activates a link (for example `e => e.metaKey`)         | Unmodified click                |
+| `selectionModifier`      | Both  | Return `true` to select or scroll locally while a program reads the mouse               | Shift, also Option-drag on Mac  |
 | `clipboardWrite`         | Main  | Host policy for OSC 52 clipboard writes                                                 | Denied                          |
-| `copySelection`          | Both  | Custom clipboard writer for user selection copy                                         | `navigator.clipboard.writeText` |
+| `copySelection`          | Both  | Receive selected text for the browser Copy command and terminal copy shortcuts          | Browser clipboard               |
 | `extensions`             | Both  | Initial native extensions (for example `readline()` from `@ghostty-webgpu/line-editor`) | None                            |
+
+### Select and copy text
+
+Hold Shift and drag to select text in a program that reads the mouse. On Mac, Option-drag works too. Use Shift+Option for a rectangle. When the program leaves the mouse to the terminal, Option-drag still selects a rectangle.
+
+`selectionModifier` replaces the default rule for mouse reporting. Use `selectionModifier: event => event.shiftKey` to send Option to the program, or `selectionModifier: () => false` to send both keys with the mouse.
+
+With built-in input enabled, use Copy in the focused terminal, Cmd+C on Mac or Ctrl+Shift+C on Windows and Linux. Ctrl+C still goes to the program. A worker reads the selection asynchronously, so copying requires a secure context with `ClipboardItem` support or a `copySelection` callback.
 
 ## Streaming & telemetry
 
