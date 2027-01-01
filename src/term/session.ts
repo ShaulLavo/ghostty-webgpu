@@ -484,6 +484,9 @@ export interface TerminalSessionKeyOptions {
   readonly onEncoded?: (data: Uint8Array) => void
 }
 
+/** The state carried by scroll events, for a relay that reads it again later. */
+export const scrollState = Symbol('scrollState')
+
 export class TerminalSession<TEvent = unknown> {
   private activeOperations = 0
   private find?: SessionSearch
@@ -774,8 +777,7 @@ export class TerminalSession<TEvent = unknown> {
     })
   }
 
-  /** @internal The state carried by scroll events, for a relay that reads it again later. */
-  get scrollState(): TerminalScrollEvent {
+  get [scrollState](): TerminalScrollEvent {
     return this.scrollValue
   }
 
@@ -1023,9 +1025,9 @@ export class TerminalSession<TEvent = unknown> {
     return this.runOperation(() => this.scroll(() => this.terminal.scrollByPrompt(delta)))
   }
 
-  scrollWheel(delta: number, horizontal = false): TerminalMutationResult | TerminalInputResult {
+  scrollWheel(delta: number): TerminalMutationResult | TerminalInputResult {
     return this.runOperation(() => {
-      if (horizontal || delta === 0) return this.mutationResult()
+      if (delta === 0) return this.mutationResult()
       const alternateScroll =
         this.alternateScreen &&
         !this.mouseTracking &&

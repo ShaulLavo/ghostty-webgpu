@@ -760,8 +760,7 @@ export class WorkerTerminalExecution {
       this.request(WorkerCommand.mouse, [input, this.selectionIdentity]),
     mouseTracking: () => this.confirmed().mouseTracking,
     resetMouseTracking: () => this.request(WorkerCommand.resetMouseTracking, []),
-    scrollWheel: (delta: number, horizontal: boolean) =>
-      this.request(WorkerCommand.scrollWheel, [delta, horizontal]),
+    scrollWheel: (delta: number) => this.request(WorkerCommand.scrollWheel, [delta]),
   }
 
   readonly focus = {
