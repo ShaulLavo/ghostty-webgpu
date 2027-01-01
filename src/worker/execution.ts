@@ -94,6 +94,7 @@ export class WorkerTerminalExecution {
   private submittedProducerOutput = 0
   private nextId = 0
   private state?: WorkerState
+  private hasSelectionValue = false
   private readonly preparations = new Map<
     number,
     ReturnType<typeof Promise.withResolvers<SurfacePreparation>>
@@ -282,6 +283,10 @@ export class WorkerTerminalExecution {
     return this.links.registerLinkProvider(provider)
   }
 
+  /** Follows the worker's own selection, which can change while nothing is painted. */
+  get hasSelection(): boolean {
+    return this.hasSelectionValue
+  }
   get selectionIdentity(): LocalTerminalExecution['selectionIdentity'] {
     const summary = this.summary
     if (!summary) return undefined
@@ -402,6 +407,7 @@ export class WorkerTerminalExecution {
     if (message.type === 'event') {
       if (this.disposed) return
       if (message.event === 'search' && message.control < this.searchControl) return
+      if (message.event === 'selection') this.hasSelectionValue = message.value.hasSelection
       // Subscribers get the frozen appearance the terminal itself reports, not another clone.
       const value =
         message.event === 'appearance'

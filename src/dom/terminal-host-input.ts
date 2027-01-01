@@ -134,7 +134,7 @@ export class TerminalHostInput {
           hasSelection: () =>
             this.source.execution.kind === 'sync'
               ? this.source.execution.input.selectionCoordinates() !== undefined
-              : this.source.execution.submittedFrame?.selection !== undefined,
+              : this.source.execution.hasSelection,
           copy: () => this.copyUserSelection(view, elements.signal),
         },
         ...(this.source.execution.kind === 'sync'
