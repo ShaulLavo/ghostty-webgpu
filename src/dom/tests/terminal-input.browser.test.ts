@@ -971,7 +971,8 @@ describe('Terminal DOM host', () => {
         getSelection: () => undefined,
         key: (input) => {
           keys.push(input)
-          return new Uint8Array()
+          // A key that sends nothing gets no release.
+          return new Uint8Array(1)
         },
         paste: () => new Uint8Array(),
         selectionCoordinates: () => undefined,
