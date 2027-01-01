@@ -132,6 +132,19 @@ export class TerminalHostEvents {
     disposeHostEmitters(this.emitters)
   }
 
+  private get hasFrameListeners(): boolean {
+    return this.emitters.frame.hasListeners || this.extensionDispatch.events.frame !== undefined
+  }
+
+  publishRows(rows: readonly number[]): void {
+    if (this.hasFrameListeners) this.emit('frame', Object.freeze({ rows }))
+  }
+
+  publishWorkerFrame(summary: TerminalSubmittedSnapshot | undefined): void {
+    if (!this.hasFrameListeners) return
+    this.emit('frame', { rows: summary?.rowPatches.map((row) => row.y) ?? [] })
+  }
+
   publishText(summary: TerminalSubmittedSnapshot | undefined): void {
     if (!this.textSubscribers.hasListeners || !summary) return
     this.emitText(

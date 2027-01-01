@@ -1,6 +1,6 @@
 import { EventEmitter } from '../../term/events.js'
 import type { GhosttyWebGpuTerminalResizeEvent, TerminalFitProposal } from '../types.js'
-import { terminalContentSize } from '../../term/fit-math.js'
+import { canonicalScrollbarWidth, terminalContentSize } from '../../term/fit-math.js'
 import type { LocalTerminalExecution } from '../execution-local.js'
 import type { WorkerTerminalExecution } from '../../worker/execution.js'
 import type {
@@ -8,6 +8,8 @@ import type {
   TerminalElementPadding,
   TerminalElementPaddingInput,
 } from '../elements.js'
+import type { TerminalScrollbarController } from '../scrollbar.js'
+import type { TerminalSubmittedSnapshot } from '../submitted-frame.js'
 import { liveDocument } from '../move.js'
 import { observeFontResources } from '../font-resources.js'
 import {
@@ -64,6 +66,7 @@ export class TerminalHostSurface {
   private layoutIdentity = 0
   private workerPadding?: TerminalElementPadding
   private workerRatio?: number
+  private workerInsetRatio?: number
   private reobserve?: () => void
 
   constructor(
@@ -287,6 +290,15 @@ export class TerminalHostSurface {
     void this.execution
       .visible(this.visible, this.foreground)
       .catch((cause: unknown) => this.host.report(cause, 'visibility'))
+  }
+
+  applyWorkerInsets(summary: TerminalSubmittedSnapshot, scrollbar?: TerminalScrollbarController) {
+    const ratio = summary.font.pixelRatio
+    if (!this.host.autoFit || this.workerInsetRatio === ratio) return
+    this.host.elements()?.setPadding(summary.padding)
+    scrollbar?.setWidth(canonicalScrollbarWidth(this.host.scrollbarWidth, ratio))
+    // A frame can arrive before attachPresentation installs the scrollbar and replays it.
+    if (scrollbar || this.host.scrollbarWidth === 0) this.workerInsetRatio = ratio
   }
 
   measure(elements: TerminalElements) {
