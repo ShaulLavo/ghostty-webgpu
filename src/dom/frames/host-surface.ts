@@ -108,7 +108,8 @@ export class TerminalHostSurface {
   }
 
   fitNow(): boolean {
-    if (!this.fit?.fitNow()) return false
+    // A face added already loaded fires no event, and WebKit keeps measuring with the fallback.
+    if (!this.fit?.fitNow(this.unprepared)) return false
     if (this.controlled) this.publishFit()
     return true
   }
