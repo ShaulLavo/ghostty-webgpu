@@ -159,6 +159,25 @@ describe.each([false, true])('worker %s', (worker) => {
     expect(input.output).toEqual(['\x1b[97;1:2u', '\x1b[97;1:2u', '\x1b[97;1:3u'])
   })
 
+  it('releases keypad Left before its repeats become 4', async () => {
+    using input = await inputFixture(runtime, 'linux', {}, { worker })
+    const four = { code: 'Numpad4', key: '4', shiftKey: true }
+    input.session.write('\x1b[>11u')
+    input.key('keydown', { code: 'Numpad4', key: 'ArrowLeft' })
+    input.key('keydown', { code: 'Numpad4', key: 'ArrowLeft', repeat: true })
+    input.key('keydown', shift)
+    input.output.length = 0
+    input.key('keydown', { ...four, repeat: true })
+    input.key('keydown', { ...four, repeat: true })
+    input.key('keyup', four)
+    expect(input.output).toEqual([
+      '\x1b[57417;2:3u',
+      '\x1b[57403;2:2u',
+      '\x1b[57403;2:2u',
+      '\x1b[57403;2:3u',
+    ])
+  })
+
   it('releases a key whose press moved focus away and back', async () => {
     let interrupt: (() => void) | undefined
     const claimKey = () => {

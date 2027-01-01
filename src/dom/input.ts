@@ -1018,10 +1018,7 @@ class BrowserInputController implements DomInputController {
     try {
       const held = this.forwardedKeyPresses.get(event.code)
       // macOS hides the release of a key under Command, so a second press is the first sign of it.
-      if (held && !event.repeat) {
-        this.forwardedKeyPresses.delete(event.code)
-        this.sendRelease(this.heldRelease(held.input, event))
-      }
+      if (held && !event.repeat) this.releaseHeld(held.input, event)
       const input = normalizedKeyInput(
         event,
         this.pressedModifierCodes,
@@ -1031,8 +1028,11 @@ class BrowserInputController implements DomInputController {
         this.layout,
         event.repeat ? held?.input.unshiftedText : undefined,
       )
+      // Shift turns a held keypad arrow into a digit, and its repeats are then another key's.
+      if (held && !input.composing && input.code !== held.input.code)
+        this.releaseHeld(held.input, event)
       if (admission !== this.encodingGeneration) return
-      if (!event.repeat || !held) this.recordPress(event, input)
+      if (!this.forwardedKeyPresses.has(event.code)) this.recordPress(event, input)
       const encoding = this.options.encoding
       if (encoding) {
         if (!input.composing && !this.leavesBrowserDefault(event, input)) event.preventDefault()
@@ -1069,6 +1069,11 @@ class BrowserInputController implements DomInputController {
       return
     }
     if (!event.repeat) this.composingKeyPresses.set(event.code, event.isComposing)
+  }
+
+  private releaseHeld(press: TerminalKeyInput, event: KeyboardEvent): void {
+    if (!this.forwardedKeyPresses.delete(event.code)) return
+    this.sendRelease(this.heldRelease(press, event))
   }
 
   /** Releases belong to presses this input owner forwarded. */
