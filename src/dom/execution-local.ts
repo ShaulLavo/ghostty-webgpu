@@ -104,13 +104,26 @@ interface FixedCellUpdate {
   report?: (cause: unknown) => void
 }
 
+// The padding keeps its drawn size, so only the part of a position inside the grid is scaled.
+function protocolPosition(
+  position: number,
+  padding: number,
+  drawnCell: number,
+  nativeCell: number,
+  count: number,
+): number {
+  const inside = position - padding
+  if (inside < 0) return position
+  if (inside >= drawnCell * count) return position + (nativeCell - drawnCell) * count
+  return padding + Math.floor((inside * nativeCell) / drawnCell)
+}
+
 // Only reports cross into native pixels. Selection, links and gestures use the displayed layout.
 function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalMouseInput {
   const { event, state } = input
   const local = state.geometry
   const { cellWidth, cellHeight } = nativeGrid(grid)
-  const x = Math.floor(((event.x - local.paddingLeft) * cellWidth) / local.cellWidth)
-  const y = Math.floor(((event.y - local.paddingTop) * cellHeight) / local.cellHeight)
+  if (cellWidth === local.cellWidth && cellHeight === local.cellHeight) return input
   const geometry = {
     ...local,
     cellWidth,
@@ -119,7 +132,11 @@ function protocolMouse(input: TerminalMouseInput, grid: TerminalGrid): TerminalM
     screenHeight: local.paddingTop + grid.rows * cellHeight + local.paddingBottom,
   }
   return {
-    event: { ...event, x: x + local.paddingLeft, y: y + local.paddingTop },
+    event: {
+      ...event,
+      x: protocolPosition(event.x, local.paddingLeft, local.cellWidth, cellWidth, grid.columns),
+      y: protocolPosition(event.y, local.paddingTop, local.cellHeight, cellHeight, grid.rows),
+    },
     state: { ...state, geometry },
   }
 }
@@ -309,7 +326,7 @@ export class LocalTerminalExecution {
       (expected.generation !== this.generation || expected.layout !== (this.layout?.identity ?? 0))
     )
       throw createGhosttyError('mouse.identity', 'Mouse layout identity changed')
-    return this.session.mouse(input)
+    return this.pointer.mouse(input)
   }
 
   selectionSnapshot(options?: TerminalSelectionFormatOptions, expected?: SelectionIdentity) {
@@ -345,19 +362,15 @@ export class LocalTerminalExecution {
     paste: (data: TerminalInputData) => this.session.paste(data),
     sendInput: (data: TerminalInputData) => this.session.sendInput(data),
   }
+  /** Shared by every scroll event, so output that scrolls allocates nothing for it. */
+  readonly readScroll = () => this.session.scrollState
   readonly focus = { setFocused: (focused: boolean) => this.session.setFocused(focused) }
   readonly pointer = {
-    mouse: (input: TerminalMouseInput) => this.session.mouse(input),
+    mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
     mouseTracking: () => this.session.mouseTracking,
     resetMouseTracking: () => this.session.resetMouseTracking(),
     scrollWheel: (delta: number, horizontal: boolean) =>
       this.session.scrollWheel(delta, horizontal),
-  }
-  controlledPointer() {
-    return {
-      ...this.pointer,
-      mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
-    }
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),
