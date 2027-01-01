@@ -18,6 +18,9 @@ forwarding to a PTY. The origin identifies what produced the bytes.
 - `input` covers typing, pasting, mouse reports and `sendInput`.
 - `reply` covers focus reports and answers to terminal queries such as a device-status request.
 
+A program that enables mode 2031 gets one `reply` each time `setColorScheme()` or `setAppearance()`
+changes the color scheme. Setting the same scheme again sends nothing.
+
 On the main thread, `write()` parses synchronously and emits a query reply through `onData` before
 that `write()` returns. Observers can therefore reenter terminal operations. Worker calls
 return promises, but the worker's native session applies the same origin labels.
