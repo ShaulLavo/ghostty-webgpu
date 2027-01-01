@@ -51,6 +51,9 @@ function disposeHostEmitters(emitters: HostEmitters): void {
   emitters.error.dispose()
 }
 
+/** Events that carry state a listener can change before the next listener runs. */
+type StateEventType = 'appearance' | 'resize' | 'selection'
+
 interface HostEventSource {
   lifecycle(): GhosttyWebGpuTerminalLifecycle
   appearance(): TerminalAppearance
@@ -64,6 +67,7 @@ export class TerminalHostEvents {
   )
   private readonly pendingText: TerminalSubmittedText[] = []
   private deliveringText = false
+  private readonly currentState: Partial<Pick<GhosttyWebGpuTerminalEventMap, StateEventType>> = {}
   private readonly pendingEvents: (() => void)[] = []
   private pendingAppearance?: GhosttyWebGpuTerminalEventMap['appearance']
   private pendingAppearanceToken = 0
@@ -155,9 +159,19 @@ export class TerminalHostEvents {
     }
   }
 
+  emitState<TType extends StateEventType>(
+    type: TType,
+    event: GhosttyWebGpuTerminalEventMap[TType],
+  ): void {
+    const current: Partial<Pick<GhosttyWebGpuTerminalEventMap, TType>> = this.currentState
+    current[type] = event
+    this.emit(type, event, () => current[type] ?? event)
+  }
+
   emit<TType extends GhosttyWebGpuTerminalEventType>(
     type: TType,
     event: GhosttyWebGpuTerminalEventMap[TType],
+    readCurrent?: () => GhosttyWebGpuTerminalEventMap[TType],
   ): void {
     const emitter = this.emitters[type]
     if (this.source.lifecycle() === TerminalLifecycle.open) {
@@ -169,9 +183,9 @@ export class TerminalHostEvents {
         this.pendingResize = undefined
         this.pendingResizeToken += 1
       }
-      emitter.emit(event)
+      emitter.emit(event, readCurrent)
       if (this.source.lifecycle() === TerminalLifecycle.open)
-        this.extensionDispatch.events[type]?.(event)
+        this.extensionDispatch.events[type]?.(event, readCurrent)
       return
     }
     if (this.source.lifecycle() !== TerminalLifecycle.opening) return
@@ -187,7 +201,7 @@ export class TerminalHostEvents {
       this.pendingEvents.push(() => this.flushPendingResize(token))
       return
     }
-    this.pendingEvents.push(() => this.emit(type, event))
+    this.pendingEvents.push(() => this.emit(type, event, readCurrent))
   }
 
   private flushPendingAppearance(token: number): void {
@@ -195,7 +209,7 @@ export class TerminalHostEvents {
     const appearance = this.pendingAppearance
     this.pendingAppearance = undefined
     if (!appearance || this.source.appearance() !== appearance) return
-    this.emit('appearance', appearance)
+    this.emitState('appearance', appearance)
   }
 
   private flushPendingResize(token: number): void {
@@ -205,7 +219,7 @@ export class TerminalHostEvents {
     if (!resize) return
     const grid = this.source.grid()
     if (grid.columns !== resize.cols || grid.rows !== resize.rows) return
-    this.emit('resize', resize)
+    this.emitState('resize', resize)
   }
 
   flushPending(): void {
