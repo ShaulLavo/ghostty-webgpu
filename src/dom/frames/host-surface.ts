@@ -39,6 +39,8 @@ interface SurfaceHost {
   readonly padding?: TerminalElementPaddingInput
   applyFit(result: TerminalFitResult): void
   clearAtlas(): void
+  /** Fonts added already loaded since the first draw fire no event. */
+  firstPreparation(moved: boolean): void
   syncFixedRatio(): void
   measureFixedFont(): void
   flush(): void
@@ -55,6 +57,7 @@ export class TerminalHostSurface {
   private offered?: GhosttyWebGpuTerminalResizeEvent
   private covered?: TerminalElements
   private installReceived?: () => void
+  private unprepared = true
   private intersecting = true
   /** The browser reports the position a frame late. Until then `intersecting` is assumed. */
   private located = false
@@ -128,6 +131,7 @@ export class TerminalHostSurface {
   }
 
   attach(elements: TerminalElements): () => void {
+    this.unprepared = true
     this.intersecting = true
     this.located = this.host.renderWhenOffscreen
     this.setForeground(elements.root.ownerDocument.visibilityState !== 'hidden')
@@ -172,8 +176,6 @@ export class TerminalHostSurface {
       },
       { once: true },
     )
-    // The first frame is already drawn, and a font can load before the surface is prepared.
-    this.observeFonts(elements)
   }
 
   received(elements: TerminalElements, install: () => void): void {
@@ -199,9 +201,13 @@ export class TerminalHostSurface {
     return true
   }
 
-  private observeFonts(elements: TerminalElements): void {
+  installFit(
+    elements: TerminalElements,
+    initialResult?: TerminalFitResult,
+    initialPadding?: TerminalElementPaddingInput,
+  ): () => void {
     const { execution, host } = this
-    if (execution.kind === 'async') return
+    if (execution.kind === 'async') return this.observeLayout(elements, execution)
     observeFontResources({
       fonts: elements.root.ownerDocument.fonts,
       family: () => execution.appearance.font.family,
@@ -217,16 +223,6 @@ export class TerminalHostSurface {
       },
       signal: elements.signal,
     })
-  }
-
-  installFit(
-    elements: TerminalElements,
-    initialResult?: TerminalFitResult,
-    initialPadding?: TerminalElementPaddingInput,
-  ): () => void {
-    const { execution, host } = this
-    if (execution.kind === 'async') return this.observeLayout(elements, execution)
-    if (this.covered !== elements) this.observeFonts(elements)
     if (!host.autoFit) {
       host.syncFixedRatio()
       const change = () => {
@@ -346,6 +342,10 @@ export class TerminalHostSurface {
     let waitingForSize = false
     return () => {
       const ready = this.prepareLayout()
+      if (ready && (this.covered || this.unprepared)) {
+        this.unprepared = false
+        this.host.firstPreparation(this.concealed)
+      }
       const blocked = this.foreground && !ready
       // A request can first run after a frame callback. Rearm once on entry to a
       // blocked size so returning to the last observed dimensions still wakes it.

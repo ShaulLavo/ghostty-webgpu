@@ -1,10 +1,9 @@
 /// <reference types="vite/client" />
 import tableUrl from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff?url'
 import plainUrl from '../../../bench/fixtures/correctness/NotoSansMono-Regular.ttf?url'
-import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, onTestFinished } from 'vitest'
 import { GhosttyRuntime } from '../../core/runtime.js'
-import type { TerminalLigatures } from '../../render/shared/ligatures/finder.js'
-import { TerminalLigatureOwner } from '../../render/shared/ligatures/terminal-ligatures.js'
+import type { LigatureFinder, TerminalLigatures } from '../../render/shared/ligatures/finder.js'
 import { RendererMode } from '../../render/shared/types.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { testFontUrl } from '../../tests/fonts.js'
@@ -38,12 +37,7 @@ async function fontDocuments(pageFont: string, frameFont: string) {
   return frame
 }
 
-async function open(
-  host: HTMLElement,
-  name: string,
-  ligatures: TerminalLigatures,
-  rendererMode: RendererModeName = RendererMode.canvas2dFillText,
-) {
+async function create(name: string, ligatures: TerminalLigatures, rendererMode: RendererModeName) {
   const terminal = await Terminal.create({
     runtime: { kind: 'borrowed', runtime },
     rendererMode,
@@ -54,6 +48,16 @@ async function open(
     appearance: { font: { family: `"${name}"`, size: 20 }, cursor: { blink: false } },
   })
   onTestFinished(() => terminal.dispose())
+  return terminal
+}
+
+async function open(
+  host: HTMLElement,
+  name: string,
+  ligatures: TerminalLigatures,
+  rendererMode: RendererModeName = RendererMode.canvas2dFillText,
+) {
+  const terminal = await create(name, ligatures, rendererMode)
   await terminal.open(host)
   terminal.write('\x1b[?25la=>b')
   expect(await terminal.prepareSurface()).toBe('ready')
@@ -231,25 +235,118 @@ it('keeps its joins when a move is aborted', async () => {
   expect(pixels(terminal)).toEqual(separate)
 })
 
+/** Adds a face that finished loading beforehand, which the browser does not report. */
+async function addLoadedFont(doc: Document) {
+  let events = 0
+  const count = () => void (events += 1)
+  doc.fonts.addEventListener('loading', count)
+  doc.fonts.addEventListener('loadingdone', count)
+  await addFont(doc, family, joining)
+  await new Promise(requestAnimationFrame)
+  expect(events).toBe(0)
+}
+
+it.each(lateModes)(
+  'joins with a loaded font added between the move and its first preparation (%s)',
+  async (rendererMode) => {
+    if (rendererMode === RendererMode.webgpu) requireWebGpu()
+    const joined = await lateReference(rendererMode)
+    await addFont(document, family, joining)
+    const terminal = await open(container(document), family, true, rendererMode)
+    const frame = iframeDocument()
+    await terminal.moveTo(container(frame))
+    await addLoadedFont(frame)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(await framePixels(terminal)).toEqual(joined)
+  },
+)
+
+it('joins with a loaded font added while the first preparation waits for a size', async () => {
+  const joined = await lateReference(RendererMode.canvas2dFillText)
+  await addFont(document, family, joining)
+  const terminal = await open(container(document), family, true)
+  const frame = iframeDocument()
+  const host = container(frame)
+  await terminal.moveTo(host)
+  host.style.display = 'none'
+  const ready = terminal.prepareSurface()
+  await addLoadedFont(frame)
+  host.style.display = ''
+  expect(await ready).toBe('ready')
+  expect(await framePixels(terminal)).toEqual(joined)
+})
+
+it('joins with a loaded font added between opening and the first preparation', async () => {
+  const joined = await lateReference(RendererMode.canvas2dFillText)
+  await addFont(document, family, joining)
+  const frame = iframeDocument()
+  const terminal = await create(family, true, RendererMode.canvas2dFillText)
+  await terminal.open(container(frame))
+  terminal.write('\x1b[?25la=>b')
+  await framePixels(terminal)
+  await addLoadedFont(frame)
+  expect(await terminal.prepareSurface()).toBe('ready')
+  expect(await framePixels(terminal)).toEqual(joined)
+})
+
+it('joins with a loaded font added before a new size', async () => {
+  const size = { font: { size: 24 } }
+  await addFont(document, joiningReference, joining)
+  const expected = await open(container(document), joiningReference, true)
+  expected.setAppearance(size)
+  await addFont(document, family, joining)
+  const frame = iframeDocument()
+  const terminal = await open(container(document), family, true)
+  await terminal.moveTo(container(frame))
+  expect(await terminal.prepareSurface()).toBe('ready')
+  await addLoadedFont(frame)
+  terminal.setAppearance(size)
+  const wanted = await framePixels(expected)
+  await expect.poll(() => framePixels(terminal)).toEqual(wanted)
+})
+
+it.each(['while the move is pending', 'before its first preparation'])(
+  'uses the document its host went to %s',
+  async (when) => {
+    const frame = await fontDocuments(joining, plain)
+    const joined = await reference(joiningReference, true)
+    const terminal = await open(container(document), family, true)
+    const host = container(frame)
+    const moving = terminal.moveTo(host)
+    if (when === 'while the move is pending') document.body.append(host)
+    await moving
+    document.body.append(host)
+    expect(terminal.element!.ownerDocument).toBe(document)
+    expect(await terminal.prepareSurface()).toBe('ready')
+    expect(pixels(terminal)).toEqual(joined)
+    expect(check(terminal)).toBeDefined()
+  },
+)
+
+function check(terminal: Terminal) {
+  return (terminal as unknown as { ligatures?: LigatureFinder }).ligatures
+}
+
 it('drops the check of a document that closes', async () => {
-  const retire = vi.spyOn(TerminalLigatureOwner.prototype, 'retire')
-  onTestFinished(() => retire.mockRestore())
   const frame = await fontDocuments(plain, joining)
   const separate = await reference(plainReference, true)
   const terminal = await open(container(frame), family, true)
-  expect(retire).not.toHaveBeenCalled()
+  expect(check(terminal)).toBeDefined()
   frame.defaultView!.frameElement!.remove()
-  await expect.poll(() => retire.mock.calls.length).toBe(1)
+  await expect.poll(() => check(terminal)).toBeUndefined()
   await terminal.moveTo(container(document))
   expect(await terminal.prepareSurface()).toBe('ready')
   expect(pixels(terminal)).toEqual(separate)
 })
 
-it('drops the check when the terminal is disposed', async () => {
-  const dispose = vi.spyOn(TerminalLigatureOwner.prototype, 'dispose')
-  onTestFinished(() => dispose.mockRestore())
+it('drops the check when the terminal is disposed, also while it opens', async () => {
   const terminal = await open(container(document), family, true)
-  expect(dispose).not.toHaveBeenCalled()
+  expect(check(terminal)).toBeDefined()
   terminal.dispose()
-  expect(dispose).toHaveBeenCalledOnce()
+  expect(check(terminal)).toBeUndefined()
+  const early = await create(family, true, RendererMode.canvas2dFillText)
+  const opening = early.open(container(document))
+  early.dispose()
+  await expect(opening).rejects.toThrow()
+  expect(check(early)).toBeUndefined()
 })

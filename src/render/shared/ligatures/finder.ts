@@ -130,9 +130,21 @@ function probeCanvas(owner?: Document): OffscreenCanvas | HTMLCanvasElement | un
   return document.createElement('canvas')
 }
 
-function probeContext(owner?: Document): ProbeContext | undefined {
-  const context = probeCanvas(owner)?.getContext('2d', { willReadFrequently: true })
-  return (context ?? undefined) as ProbeContext | undefined
+function probeContext(
+  font: TerminalFittedFont,
+  size: number,
+  root?: HTMLElement,
+): ProbeContext | undefined {
+  const canvas = probeCanvas(root?.ownerDocument)
+  const context = canvas?.getContext('2d', { willReadFrequently: true }) as ProbeContext | null
+  if (!canvas || !context) return undefined
+  canvas.width = size * 8
+  canvas.height = size * 3
+  context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
+  context.textAlign = 'left'
+  context.textBaseline = 'alphabetic'
+  context.fillStyle = '#ffffff'
+  return context
 }
 
 function drawProbe(
@@ -167,31 +179,21 @@ function shapesTogether(context: ProbeContext, token: string, size: number): boo
 
 /**
  * Fallback without font bytes: a fixed list of programming ligatures, each kept only when the
- * browser draws it differently from its separate characters in the regular face. `owner` is the
- * document whose fonts draw the text; a worker omits it.
+ * browser draws it differently from its separate characters in the regular face. They are drawn
+ * with the fonts of the document `root` is in at that time; a worker omits it.
  */
 export function createProbeLigatureFinder(
   font: TerminalFittedFont,
-  owner?: Document,
+  root?: HTMLElement,
 ): LigatureFinder {
-  const context = probeContext(owner)
-  if (!context) return new CachedFinder(() => [])
   const size = Math.max(8, Math.round(font.settings.size * 2))
-  // Sizing the canvas clears its state, so WebKit resolves the same font string again.
-  const configure = () => {
-    context.canvas.width = size * 8
-    context.canvas.height = size * 3
-    context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
-    context.textAlign = 'left'
-    context.textBaseline = 'alphabetic'
-    context.fillStyle = '#ffffff'
-  }
+  let context: ProbeContext | undefined
   const verdicts = new Map<string, boolean>()
   const joins = (token: string) => {
-    if (verdicts.size === 0) configure()
     let verdict = verdicts.get(token)
     if (verdict === undefined) {
-      verdict = shapesTogether(context, token, size)
+      context ??= probeContext(font, size, root)
+      verdict = context !== undefined && shapesTogether(context, token, size)
       verdicts.set(token, verdict)
     }
     return verdict
@@ -215,7 +217,12 @@ export function createProbeLigatureFinder(
     }
     return ranges
   }
-  return new CachedFinder(compute, () => verdicts.clear())
+  // A new canvas sees the document the root is in now, and WebKit resolves the font again.
+  const forget = () => {
+    context = undefined
+    verdicts.clear()
+  }
+  return new CachedFinder(compute, forget)
 }
 
 /** `true` joins with the font's own tables when the host knows its bytes, else the probe list. */

@@ -29,7 +29,7 @@ import {
   wakeStartupHandoff,
 } from '../render/shared/displayed-frame.js'
 import { TerminalInputRouter } from './terminal-host-input-router.js'
-import { observeDocumentLoss, observeOpeningLoss } from './terminal-visibility.js'
+import { observeDocumentLoss, observeOpeningLoss, openAbortError } from './terminal-visibility.js'
 import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
@@ -85,7 +85,7 @@ import {
   type TerminalFitResult,
 } from './fit.js'
 import type { LigatureFinder } from '../render/shared/ligatures/finder.js'
-import { TerminalLigatureOwner } from '../render/shared/ligatures/terminal-ligatures.js'
+import { ligatureLoader } from '../render/shared/ligatures/terminal-ligatures.js'
 import { createTerminalScrollbar, type TerminalScrollbarController } from './scrollbar.js'
 import type {
   GhosttyWebGpuRenderer,
@@ -113,14 +113,6 @@ function scrollbarWidth(value: number | undefined): number {
   if (value === undefined) return defaultScrollbarWidth
   if (Number.isFinite(value) && value > 0) return value
   throw new RangeError('scrollbarWidth must be a finite positive number')
-}
-
-function openAbortError(parent: HTMLElement): Error {
-  const DomException = parent.ownerDocument.defaultView?.DOMException
-  if (DomException) return new DomException('Terminal open was cancelled', 'AbortError')
-  const error = new Error('Terminal open was cancelled')
-  error.name = 'AbortError'
-  return error
 }
 
 function subscriptionCleanup(subscription: TerminalSessionSubscription): Cleanup {
@@ -169,7 +161,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly rendererFactory?: GhosttyWebGpuRendererFactory
   private readonly bidi: boolean
   private readonly textBlink: boolean
-  private readonly ligatures: TerminalLigatureOwner
+  private readonly loadLigatures: ReturnType<typeof ligatureLoader>
+  private ligatures?: LigatureFinder
   private readonly rendererMode: GhosttyWebGpuTerminalOptions['rendererMode']
   private readonly presentation: GhosttyWebGpuTerminalOptions['presentation']
   private readonly outputTimingLimits: OutputTimingLimits
@@ -256,9 +249,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.rendererFactory = options.rendererFactory ?? defaultRendererFactory
     this.bidi = options.bidi ?? false
     this.textBlink = options.textBlink ?? false
-    this.ligatures = new TerminalLigatureOwner(
-      execution.kind === 'sync' ? options.ligatures : undefined,
-    )
+    this.loadLigatures = ligatureLoader(execution.kind === 'sync' ? options.ligatures : undefined)
     this.rendererMode = options.rendererMode
     this.presentation = options.presentation
     this.outputTimingLimits = outputTimingLimits(options.outputTiming)
@@ -296,6 +287,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         this.commitFixedFont(font, initial)
       },
       clearAtlas: () => this.clearGlyphs(),
+      firstPreparation: (moved) => {
+        this.ligatures?.reset?.()
+        if (moved) this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
+      },
       measureFixedFont: () => this.measureFixedFont(execution.appearance.font),
       flush: () => this.writeQueue.flush(),
       visibilityChanged: (visible) => this.outputTimingTracker?.visibilityChanged(visible),
@@ -518,7 +513,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       if (source && !liveDocument(source.root.ownerDocument)) this.losePresentation(source, true)
       this.checkMove(move.signal)
       const bidi = this.bidi ? await loadBidiMapper() : undefined
-      const ligatures = await this.ligatures.prepareMove(parent.ownerDocument)
+      const ligatureSource = await this.loadLigatures()
+      let ligatures: LigatureFinder | undefined
       await moveLocal(parent, execution, factory, move.signal, {
         source,
         environment: this.fitEnvironment,
@@ -528,7 +524,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         flush: () => this.writeQueue.flush(),
         options: (elements, appearance, font) => {
           applyRootBackground(elements.root, appearance)
-          return this.rendererOptions(elements, appearance, font, ligatures.select(font), true)
+          ligatures = ligatureSource(font, elements.root)
+          return this.rendererOptions(elements, appearance, font, ligatures, true)
         },
         rollback: () => {
           if (this.elementsValue && this.stateValue === TerminalLifecycle.open) {
@@ -536,7 +533,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
           }
         },
         commit: (elements, staged, fit) => {
-          ligatures.commit()
+          this.ligatures = ligatures
           this.commitMove(elements, staged, fit, bidi)
         },
       })
@@ -602,7 +599,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         const dispose = this.surface.installFit(elements)
         if (elements.signal.aborted) return dispose()
         this.binding.add(dispose)
-        this.renderer?.refreshRows?.(0, this.execution.grid.rows - 1)
       })
     } catch (cause) {
       // The switch is irreversible. An unbound terminal remains available for recovery.
@@ -623,13 +619,17 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private retirePresentation(): void {
     if (this.execution.kind !== 'sync') return
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
+    this.clearPresentation()
+    this.execution.detachRenderer()?.dispose()
+  }
+
+  private clearPresentation(): void {
     this.scrollbar = undefined
     this.elementsValue = undefined
     this.fittedFont = undefined
     this.frame.detach()
     this.layoutCommitted = false
-    this.ligatures.retire()
-    this.execution.detachRenderer()?.dispose()
+    this.ligatures = undefined
   }
 
   private attachPresentation(
@@ -937,7 +937,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   private clearGlyphs(): void {
-    this.ligatures.fontsChanged()
+    this.ligatures?.reset?.()
     this.renderer?.clearTextureAtlas?.()
   }
 
@@ -1105,13 +1105,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.extensions?.dispose()
     this.binding.dispose((cause) => this.events.emitError(cause, 'dispose'))
     this.cleanup.dispose((cause) => this.events.emitError(cause, 'dispose'))
-    this.fittedFont = undefined
-    this.frame.detach()
-    this.layoutCommitted = false
-    this.ligatures.dispose()
+    this.clearPresentation()
     this.renderer = undefined
-    this.scrollbar = undefined
-    this.elementsValue = undefined
     this.stateValue = TerminalLifecycle.disposed
     this.events.dispose()
     return this.result(this.execution.dispose())
@@ -1199,10 +1194,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.fittedFont = font
     this.execution.commitLayout(font, elements.padding)
     this.input.updatePreeditAppearance(font, appearance.rendererTheme)
-    const ligatures = await this.ligatures.open(elements.canvas.ownerDocument, font)
+    const ligatureSource = await this.loadLigatures()
+    elements.signal.throwIfAborted()
+    // One check per presentation survives renderer restores and fallbacks.
+    this.ligatures = ligatureSource(font, elements.root)
     return this.execution.createRenderer(
       rendererFactory,
-      this.rendererOptions(elements, appearance, font, ligatures, false),
+      this.rendererOptions(elements, appearance, font, this.ligatures, false),
       elements.signal,
     )
   }
@@ -1445,8 +1443,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     )
       return
     this.execution.commitLayout(result.font, result.padding)
-    this.renderer?.setFont(result.font)
-    this.fittedFont = result.font
+    this.setRendererFont(result.font)
     this.layoutCommitted = true
     if (insetsChanged) this.pointer.invalidateLinks()
     this.surface.commitGrid(result, insetsChanged)
@@ -1455,13 +1452,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.updateScrollbar()
   }
 
+  private setRendererFont(font: TerminalFittedFont): void {
+    // New glyphs can come from a face that was added already loaded, which fires no event.
+    if (!this.fittedFont || !fittedFontsEqual(this.fittedFont, font)) this.ligatures?.reset?.()
+    this.renderer?.setFont(font)
+    this.fittedFont = font
+  }
+
   private commitFixedFont(font: TerminalFittedFont, initial?: Partial<TerminalGrid>): void {
     if (this.execution.kind === 'async') return
     if (this.stateValue !== TerminalLifecycle.open && this.stateValue !== TerminalLifecycle.opening)
       return
     this.execution.commitLayout(font, this.elementsValue!.padding)
-    this.renderer?.setFont(font)
-    this.fittedFont = font
+    this.setRendererFont(font)
     this.layoutCommitted = true
     this.writeQueue.flush()
     this.execution.syncFixedCellSize((cause) => this.reportError(cause, 'appearance.font'), initial)
