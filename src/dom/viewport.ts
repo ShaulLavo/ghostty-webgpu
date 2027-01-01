@@ -4,6 +4,7 @@ import { canonicalRendererTheme } from '../render/shared/config.js'
 import { renderCursorState } from '../render/shared/cursor.js'
 import type { RendererTheme } from '../render/shared/instances/types.js'
 import type { TerminalFontSettings } from '../term/types.js'
+import { applyGridBoxStyles } from './elements.js'
 import {
   decodeTerminalViewport,
   encodeTerminalViewport,
@@ -94,23 +95,22 @@ export function paintTerminalViewport(
   )
     return undefined
   if (host.ownerDocument.defaultView?.devicePixelRatio !== saved.font.pixelRatio) return undefined
+  const box = host.ownerDocument.createElement('div')
+  applyGridBoxStyles(box)
+  box.style.pointerEvents = 'none'
   const canvas = host.ownerDocument.createElement('canvas')
   canvas.width = saved.columns * saved.font.deviceCellWidth
   canvas.height = saved.rows.length * saved.font.deviceCellHeight
   canvas.style.width = `${canvas.width / saved.font.pixelRatio}px`
   canvas.style.height = `${canvas.height / saved.font.pixelRatio}px`
   canvas.style.padding = `${saved.padding.top}px ${saved.padding.right}px ${saved.padding.bottom}px ${saved.padding.left}px`
-  canvas.style.pointerEvents = 'none'
   canvas.style.display = 'block'
-  canvas.style.direction = 'ltr'
   canvas.setAttribute('aria-hidden', 'true')
   const context = canvas.getContext('2d')
   if (!context) return undefined
-  // A right-to-left host would move the canvas away from the grid that replaces it.
-  if (host.ownerDocument.defaultView.getComputedStyle(host).direction === 'rtl')
-    canvas.style.marginRight = 'auto'
   // WebKit resolves generic fonts against the document only for a connected canvas.
-  host.append(canvas)
+  box.append(canvas)
+  host.append(box)
   try {
     const painter = new CanvasRowPainter(context, saved.font, canonicalRendererTheme(saved.theme))
     painter.resetContext(saved.font)
@@ -128,10 +128,10 @@ export function paintTerminalViewport(
     return {
       lines,
       scrollbar: Object.freeze({ ...saved.scrollbar }),
-      dispose: () => canvas.remove(),
+      dispose: () => box.remove(),
     }
   } catch (cause) {
-    canvas.remove()
+    box.remove()
     throw cause
   }
 }

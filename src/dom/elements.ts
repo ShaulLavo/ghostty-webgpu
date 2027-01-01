@@ -80,15 +80,20 @@ function paddingEquals(left: TerminalElementPadding, right: TerminalElementPaddi
   )
 }
 
-function applyRootStyles(root: HTMLDivElement): void {
+/** The box a live or saved canvas sits in, so both keep the same place in any host. */
+export function applyGridBoxStyles(box: HTMLDivElement): void {
   // Overlays are placed from the left, and canvas text takes its direction from here.
-  root.style.direction = 'ltr'
-  root.style.height = '100%'
-  root.style.overflow = 'hidden'
+  box.style.direction = 'ltr'
+  box.style.height = '100%'
+  box.style.overflow = 'hidden'
+  box.style.width = '100%'
+}
+
+function applyRootStyles(root: HTMLDivElement): void {
+  applyGridBoxStyles(root)
   root.style.position = 'relative'
   // Keep pinch zoom native across the snapped canvas and its remainder strip.
   root.style.touchAction = terminalTouchAction
-  root.style.width = '100%'
 }
 
 function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPadding): void {

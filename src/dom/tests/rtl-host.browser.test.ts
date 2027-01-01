@@ -1,4 +1,4 @@
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { paintTerminalViewport, Terminal } from '../../../dist/index.js'
 import { DomTerminalRenderer } from '../../../dist/render/dom/renderer.js'
 import type { GhosttyWebGpuTerminalOptions } from '../../../dist/index.js'
@@ -155,4 +155,67 @@ it('paints a saved viewport where the grid will be in both host directions', asy
     drawn.push(pixels(canvas))
   }
   expect(drawn[1]).toEqual(drawn[0])
+})
+
+/** Canvas edges in CSS pixels from the left edge of its host. */
+function edges(host: HTMLElement) {
+  const origin = host.getBoundingClientRect().left
+  const box = host.querySelector('canvas')!.getBoundingClientRect()
+  return { left: box.left - origin, right: box.right - origin }
+}
+
+it.each(['ltr', 'rtl'] as const)(
+  'keeps a saved canvas on the live one when padding overflows a %s host',
+  async (direction) => {
+    const live = container(direction)
+    live.style.overflow = 'hidden'
+    const terminal = await open(live)
+    const width = terminal.canvas!.getBoundingClientRect().width
+    // Room for the cells, but not for all of the padding beside them.
+    live.style.width = `${width - 10}px`
+    expect(edges(live)).toEqual({ left: 0, right: width })
+    const host = container(direction)
+    host.style.overflow = 'hidden'
+    host.style.width = live.style.width
+    expect(paintTerminalViewport(host, terminal.captureViewport()!)).toBeDefined()
+    expect(edges(host)).toEqual(edges(live))
+  },
+)
+
+it('keeps a saved canvas on the live one when the host turns right-to-left', async () => {
+  const live = container('ltr')
+  const terminal = await open(live)
+  const host = container('ltr')
+  expect(paintTerminalViewport(host, terminal.captureViewport()!)).toBeDefined()
+  const before = edges(live)
+  expect(edges(host)).toEqual(before)
+  for (const element of [live, host]) {
+    element.style.direction = 'rtl'
+    // WebKit moves the blocks inside only when it lays the host out again.
+    element.style.display = 'none'
+    expect(element.offsetWidth).toBe(0)
+    element.style.display = ''
+  }
+  expect(edges(live)).toEqual(before)
+  expect(edges(host)).toEqual(before)
+})
+
+it('leaves nothing of a saved viewport in the host after disposal or a failed paint', async () => {
+  const terminal = await open(container('ltr'))
+  const saved = terminal.captureViewport()!
+  const host = container('rtl')
+  const view = paintTerminalViewport(host, saved)
+  expect(host.childNodes).toHaveLength(1)
+  view!.dispose()
+  expect(host.childNodes).toHaveLength(0)
+
+  let attached = 0
+  const draw = vi.spyOn(CanvasRenderingContext2D.prototype, 'fillText').mockImplementation(() => {
+    attached = host.childNodes.length
+    throw new Error('paint failed')
+  })
+  onTestFinished(() => draw.mockRestore())
+  expect(() => paintTerminalViewport(host, saved)).toThrow('paint failed')
+  expect(attached).toBe(1)
+  expect(host.childNodes).toHaveLength(0)
 })
