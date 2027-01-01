@@ -63,6 +63,10 @@ function invokeHandler<Payload>(handler: (event: Payload) => unknown, event: Pay
   return handler(event)
 }
 
+function invokeCurrent(handler: EventHandler, readCurrent: () => unknown): unknown {
+  return handler(readCurrent())
+}
+
 function observeResult(result: unknown, onError: ErrorSink, operation: string): void {
   if (result === null || (typeof result !== 'object' && typeof result !== 'function')) return
   if (typeof (result as PromiseLike<unknown>).then !== 'function') return
@@ -443,10 +447,9 @@ export class ExtensionManager {
       this.events.set(type, list)
       const interested = list
       this.dispatch.events[type] = (event, readCurrent) => {
-        const invoke = readCurrent
-          ? (handler: EventHandler) => handler(readCurrent())
-          : invokeHandler
-        dispatch(interested, event, invoke, this.reportError, 'extension.event')
+        if (!readCurrent)
+          return dispatch(interested, event, invokeHandler, this.reportError, 'extension.event')
+        dispatch(interested, readCurrent, invokeCurrent, this.reportError, 'extension.event')
       }
     }
     const remove = list.append(handler)
