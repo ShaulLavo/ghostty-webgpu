@@ -1025,9 +1025,9 @@ export class TerminalSession<TEvent = unknown> {
     return this.runOperation(() => this.scroll(() => this.terminal.scrollByPrompt(delta)))
   }
 
-  scrollWheel(delta: number, horizontal = false): TerminalMutationResult | TerminalInputResult {
+  scrollWheel(delta: number): TerminalMutationResult | TerminalInputResult {
     return this.runOperation(() => {
-      if (horizontal || delta === 0) return this.mutationResult()
+      if (delta === 0) return this.mutationResult()
       const alternateScroll =
         this.alternateScreen &&
         !this.mouseTracking &&
