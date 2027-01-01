@@ -38,7 +38,7 @@ const suites = [
   {
     stage: 'pointer-selection',
     file: 'src/dom/tests/pointer-selection.browser.test.ts',
-    hash: 'aa1a3ae505b1f8ba8e3191368b284b7e980d1c336fbefe0fb4e06de94db39ed7',
+    hash: 'b478928660c9b2eaa3f850dbf71fff215070cf059885c52fe2f5aeba1956779d',
     sites: [
       '296:0',
       '296:1',

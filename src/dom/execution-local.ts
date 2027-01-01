@@ -29,7 +29,7 @@ import {
 } from '../term/link-snapshot.js'
 import { promptCursorHidden } from '../term/prompt-cursor.js'
 import { nativeGrid } from '../term/session-appearance.js'
-import { TerminalSession, type TerminalSessionKeyOptions } from '../term/session.js'
+import { scrollState, TerminalSession, type TerminalSessionKeyOptions } from '../term/session.js'
 import {
   NativeSelectionHistory,
   assertSelectionIdentity,
@@ -363,14 +363,13 @@ export class LocalTerminalExecution {
     sendInput: (data: TerminalInputData) => this.session.sendInput(data),
   }
   /** Shared by every scroll event, so output that scrolls allocates nothing for it. */
-  readonly readScroll = () => this.session.scrollState
+  readonly readScroll = () => this.session[scrollState]
   readonly focus = { setFocused: (focused: boolean) => this.session.setFocused(focused) }
   readonly pointer = {
     mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
     mouseTracking: () => this.session.mouseTracking,
     resetMouseTracking: () => this.session.resetMouseTracking(),
-    scrollWheel: (delta: number, horizontal: boolean) =>
-      this.session.scrollWheel(delta, horizontal),
+    scrollWheel: (delta: number) => this.session.scrollWheel(delta),
   }
   readonly scroll = {
     scrollBy: (delta: number) => this.session.scrollBy(delta),

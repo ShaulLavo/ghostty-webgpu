@@ -19,7 +19,7 @@ import { nativeStage } from './ios-browser-stages.ts'
 // These source identities bind the independent manifests to the complete original files.
 export const nativeSourceHashes = {
   'legacy-text': '3335534124bd8eb476e9e66c6e93028d31a33532354c009c5a54dbec10cdcf70',
-  'pointer-selection': 'aa1a3ae505b1f8ba8e3191368b284b7e980d1c336fbefe0fb4e06de94db39ed7',
+  'pointer-selection': 'b478928660c9b2eaa3f850dbf71fff215070cf059885c52fe2f5aeba1956779d',
   'hotkeys-focus': '6544659f5af98b4d2d1c9273d78aa5c99100fa8b77346eec7334f5c7c2735724',
   'renderer-benchmark': 'd3e609f5a147b7dac46f2ca5531e1447626e196ddfc2361b5d994d4a79fb2b06',
   'text-pass': '2ab9b20b3237287b4055522c1121b27d88dd42638cb9f29399ed19feea8580e9',
