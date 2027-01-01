@@ -1,10 +1,17 @@
 import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { createRequire } from 'node:module'
 import type { Plugin } from 'vite'
 
 const prefix = '/__ghostty_font_loading__/'
+const joiningName = 'joining-'
 type Gate = ReturnType<typeof Promise.withResolvers<void>>
 type Gates = Map<string, Gate>
+/** Keys that start with `joining-` serve a font with programming ligatures. */
+interface FontFiles {
+  readonly plain: Buffer
+  readonly joining: Buffer
+}
 // Gates whose font request has reached the server; a release before that would 404 the request.
 const held = new WeakSet<Gate>()
 
@@ -33,7 +40,7 @@ function fontResponse(
 
 function handle(
   gates: Gates,
-  bytes: Buffer,
+  files: FontFiles,
   request: IncomingMessage,
   response: ServerResponse,
   next: () => void,
@@ -76,19 +83,26 @@ function handle(
     response.writeHead(404).end()
     return
   }
-  fontResponse(gates, key, gate, response, bytes)
+  const joining = key.startsWith(`${prefix}${joiningName}`)
+  fontResponse(gates, key, gate, response, joining ? files.joining : files.plain)
 }
 
 export function fontLoadingFixture(): Plugin {
-  const bytes = readFileSync(
-    new URL('../../src/dom/tests/fixtures/font-resource/before.woff2', import.meta.url),
-  )
+  const resolve = createRequire(import.meta.url).resolve
+  const files = {
+    plain: readFileSync(
+      new URL('../../src/dom/tests/fixtures/font-resource/before.woff2', import.meta.url),
+    ),
+    joining: readFileSync(
+      resolve('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2'),
+    ),
+  }
   const gates: Gates = new Map()
   return {
     name: 'ghostty-font-loading-fixture',
     configureServer(server) {
       server.middlewares.use((request, response, next) =>
-        handle(gates, bytes, request, response, next),
+        handle(gates, files, request, response, next),
       )
     },
     closeBundle() {

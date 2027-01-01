@@ -416,6 +416,12 @@ visible cursor draws per cell, whatever the cursor's blink phase, so typing insi
 both characters. Ligature ranges come from the regular face; bold and italic runs reuse them.
 Changing the font family after `open()` keeps the table read at open.
 
+In the main entry, `ligatures: true` checks the fonts of the document the terminal is in. It checks
+again after `moveTo` with the terminal's current font, and when a matching font finishes loading,
+which also repaints. The browser does not report a face that was already loaded when it was added to
+`document.fonts`. Add such a face before the first `prepareSurface()`, or call
+`clearTextureAtlas()` afterwards.
+
 With `bidi: true` as well, BiDi applies first. Ligature ranges are still found on the logical
 text, but a run joins only if its cells appear on screen at consecutive columns in logical order
 with no mirrored character. Runs never join across a reordering boundary, so a `=>` between
