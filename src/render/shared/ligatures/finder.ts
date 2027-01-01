@@ -7,6 +7,8 @@ export type { LigatureRange } from './gsub.js'
 /** Finds joined ranges in one style-uniform segment of single-code-point cells. */
 export interface LigatureFinder {
   find(codepoints: readonly number[]): readonly LigatureRange[]
+  /** Forgets answers found by drawing. A font's own table never changes. */
+  reset?(): void
 }
 
 export type LigatureFontSource = string | URL | ArrayBuffer | ArrayBufferView
@@ -26,7 +28,16 @@ function segmentKey(codepoints: readonly number[]): string {
 class CachedFinder implements LigatureFinder {
   private readonly cache = new Map<string, readonly LigatureRange[]>()
 
-  constructor(private readonly compute: (codepoints: readonly number[]) => LigatureRange[]) {}
+  constructor(
+    private readonly compute: (codepoints: readonly number[]) => LigatureRange[],
+    private readonly forget?: () => void,
+  ) {}
+
+  reset(): void {
+    if (!this.forget) return
+    this.cache.clear()
+    this.forget()
+  }
 
   find(codepoints: readonly number[]): readonly LigatureRange[] {
     if (codepoints.length < 2) return noRanges
@@ -111,15 +122,29 @@ probeTokens.sort((left, right) => right.length - left.length)
 
 type ProbeContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-function probeCanvas(): OffscreenCanvas | HTMLCanvasElement | undefined {
+// A page canvas draws with the fonts of its document, an offscreen one with those of its realm.
+function probeCanvas(owner?: Document): OffscreenCanvas | HTMLCanvasElement | undefined {
+  if (owner) return owner.createElement('canvas')
   if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(1, 1)
   if (typeof document === 'undefined') return undefined
   return document.createElement('canvas')
 }
 
-function probeContext(): ProbeContext | undefined {
-  const context = probeCanvas()?.getContext('2d', { willReadFrequently: true })
-  return (context ?? undefined) as ProbeContext | undefined
+function probeContext(
+  font: TerminalFittedFont,
+  size: number,
+  root?: HTMLElement,
+): ProbeContext | undefined {
+  const canvas = probeCanvas(root?.ownerDocument)
+  const context = canvas?.getContext('2d', { willReadFrequently: true }) as ProbeContext | null
+  if (!canvas || !context) return undefined
+  canvas.width = size * 8
+  canvas.height = size * 3
+  context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
+  context.textAlign = 'left'
+  context.textBaseline = 'alphabetic'
+  context.fillStyle = '#ffffff'
+  return context
 }
 
 function drawProbe(
@@ -154,28 +179,26 @@ function shapesTogether(context: ProbeContext, token: string, size: number): boo
 
 /**
  * Fallback without font bytes: a fixed list of programming ligatures, each kept only when the
- * browser draws it differently from its separate characters in the regular face.
+ * browser draws it differently from its separate characters in the regular face. They are drawn
+ * with the fonts of the document `root` is in at that time; a worker omits it.
  */
-export function createProbeLigatureFinder(font: TerminalFittedFont): LigatureFinder {
-  const context = probeContext()
-  if (!context) return new CachedFinder(() => [])
+export function createProbeLigatureFinder(
+  font: TerminalFittedFont,
+  root?: HTMLElement,
+): LigatureFinder {
   const size = Math.max(8, Math.round(font.settings.size * 2))
-  context.canvas.width = size * 8
-  context.canvas.height = size * 3
-  context.font = `${font.settings.weight} ${size}px ${font.settings.family}`
-  context.textAlign = 'left'
-  context.textBaseline = 'alphabetic'
-  context.fillStyle = '#ffffff'
+  let context: ProbeContext | undefined
   const verdicts = new Map<string, boolean>()
   const joins = (token: string) => {
     let verdict = verdicts.get(token)
     if (verdict === undefined) {
-      verdict = shapesTogether(context, token, size)
+      context ??= probeContext(font, size, root)
+      verdict = context !== undefined && shapesTogether(context, token, size)
       verdicts.set(token, verdict)
     }
     return verdict
   }
-  return new CachedFinder((codepoints) => {
+  const compute = (codepoints: readonly number[]) => {
     // One code unit per code point keeps string offsets equal to cell offsets.
     const text = codepoints
       .map((point) => (point < 128 ? String.fromCharCode(point) : '\u0000'))
@@ -193,7 +216,13 @@ export function createProbeLigatureFinder(font: TerminalFittedFont): LigatureFin
       index += token.length
     }
     return ranges
-  })
+  }
+  // A new canvas sees the document the root is in now, and WebKit resolves the font again.
+  const forget = () => {
+    context = undefined
+    verdicts.clear()
+  }
+  return new CachedFinder(compute, forget)
 }
 
 /** `true` joins with the font's own tables when the host knows its bytes, else the probe list. */
