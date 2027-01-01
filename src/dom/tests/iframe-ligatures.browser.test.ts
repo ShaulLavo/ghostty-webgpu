@@ -8,7 +8,7 @@ import { RendererMode } from '../../render/shared/types.js'
 import { requireWebGpu } from '../../render/tests/webgpu-capability.js'
 import { testFontUrl } from '../../tests/fonts.js'
 import { Terminal } from '../terminal.js'
-import { addFont, container, iframeDocument } from './font-documents.js'
+import { addFace, addFont, container, iframeDocument, loadFont } from './font-documents.js'
 
 // JetBrains Mono joins `=>`; Noto Sans Mono does not.
 const joining = testFontUrl
@@ -237,13 +237,22 @@ it('keeps its joins when a move is aborted', async () => {
 
 /** Adds a face that finished loading beforehand, which the browser does not report. */
 async function addLoadedFont(doc: Document) {
-  let events = 0
-  const count = () => void (events += 1)
-  doc.fonts.addEventListener('loading', count)
-  doc.fonts.addEventListener('loadingdone', count)
-  await addFont(doc, family, joining)
+  const face = await loadFont(doc, family, joining)
+  expect(face.status).toBe('loaded')
+  let reported = false
+  // Firefox still completes an empty list.
+  doc.fonts.addEventListener('loadingdone', ({ fontfaces }) => {
+    reported ||= fontfaces.includes(face)
+  })
+  addFace(doc, face)
   await new Promise(requestAnimationFrame)
-  expect(events).toBe(0)
+  expect(reported).toBe(false)
+}
+
+/** The joining font as two faces, so `=>` stays apart while the cell size is the same. */
+async function addSplitFont(doc: Document) {
+  await addFont(doc, family, joining, { unicodeRange: 'U+3D' })
+  await addFont(doc, family, joining, { unicodeRange: 'U+0-3C, U+3E-10FFFF' })
 }
 
 it.each(lateModes)(
@@ -280,10 +289,11 @@ it('joins with a loaded font added between opening and the first preparation', a
   const joined = await lateReference(RendererMode.canvas2dFillText)
   await addFont(document, family, joining)
   const frame = iframeDocument()
+  await addSplitFont(frame)
   const terminal = await create(family, true, RendererMode.canvas2dFillText)
   await terminal.open(container(frame))
   terminal.write('\x1b[?25la=>b')
-  await framePixels(terminal)
+  expect(await framePixels(terminal)).not.toEqual(joined)
   await addLoadedFont(frame)
   expect(await terminal.prepareSurface()).toBe('ready')
   expect(await framePixels(terminal)).toEqual(joined)

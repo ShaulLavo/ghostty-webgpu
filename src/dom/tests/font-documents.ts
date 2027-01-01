@@ -1,10 +1,27 @@
 import { onTestFinished } from 'vitest'
 
-export async function addFont(doc: Document, name: string, url: string) {
+export function loadFont(
+  doc: Document,
+  name: string,
+  url: string,
+  descriptors?: FontFaceDescriptors,
+) {
   const { FontFace } = doc.defaultView as Window & typeof globalThis
-  const face = new FontFace(name, `url(${url})`)
-  doc.fonts.add(await face.load())
+  return new FontFace(name, `url(${url})`, descriptors).load()
+}
+
+export function addFace(doc: Document, face: FontFace) {
+  doc.fonts.add(face)
   onTestFinished(() => void doc.fonts.delete(face))
+}
+
+export async function addFont(
+  doc: Document,
+  name: string,
+  url: string,
+  descriptors?: FontFaceDescriptors,
+) {
+  addFace(doc, await loadFont(doc, name, url, descriptors))
 }
 
 export function container(doc: Document) {
