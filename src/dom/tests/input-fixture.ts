@@ -22,7 +22,7 @@ function workerEncoding(session: TerminalSession) {
   }
 }
 
-interface InputFixtureOptions extends Pick<DomInputControllerOptions, 'claimText'> {
+interface InputFixtureOptions extends Pick<DomInputControllerOptions, 'claimKey' | 'claimText'> {
   /** Encodes asynchronously, as a worker terminal does. */
   readonly worker?: boolean
 }
@@ -32,7 +32,7 @@ export async function inputFixture(
   runtime: GhosttyRuntime,
   platform: InputPlatform,
   hooks: GhosttyWebGpuTerminalInputHooks = {},
-  { worker = false, claimText }: InputFixtureOptions = {},
+  { worker = false, claimKey, claimText }: InputFixtureOptions = {},
 ) {
   const session = await TerminalSession.create({ runtime: { kind: 'borrowed', runtime } })
   const textarea = document.createElement('textarea')
@@ -41,6 +41,7 @@ export async function inputFixture(
   session.on('data', ({ bytes }) => output.push(new TextDecoder().decode(bytes)))
   const controller = createDomInputController({
     ...(worker ? { encoding: workerEncoding(session) } : { session }),
+    claimKey,
     claimText,
     hooks,
     platform,

@@ -77,6 +77,30 @@ const cases: readonly {
     released: ['\x1b[97;1:3u', '\x1b[98;1:3u', '\x1b[57442;1:3u'],
   },
   {
+    name: 'a key under a modifier held since before focus that went up unseen',
+    steps: [
+      ['keydown', { ...a, ctrlKey: true }],
+      ['keydown', { code: 'KeyB', key: 'b' }],
+    ],
+    released: ['\x1b[97;1:3u', '\x1b[98;1:3u'],
+  },
+  {
+    name: 'a key under a modifier that went down unseen',
+    steps: [
+      ['keydown', a],
+      ['keydown', { code: 'KeyB', key: 'b', ctrlKey: true }],
+    ],
+    released: ['\x1b[97;5:3u', '\x1b[98;5:3u'],
+  },
+  {
+    name: 'a key held while Caps Lock was switched on unseen',
+    steps: [
+      ['keydown', a],
+      ['keydown', { code: 'KeyB', key: 'B', modifierCapsLock: true }],
+    ],
+    released: ['\x1b[97;65:3u', '\x1b[98;65:3u'],
+  },
+  {
     name: 'a key held while Caps Lock was switched on',
     steps: [
       ['keydown', a],
