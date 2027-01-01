@@ -399,9 +399,15 @@ describe('Terminal DOM host', () => {
     const pendingHost = trackedHost()
     const pendingRenderer = new RecordingRenderer()
     const creation = deferred<GhosttyWebGpuRenderer>()
-    const pending = await trackedTerminal({ rendererFactory: () => creation.promise })
+    const requested = deferred<void>()
+    const pending = await trackedTerminal({
+      rendererFactory: () => {
+        requested.resolve()
+        return creation.promise
+      },
+    })
     const opening = pending.open(pendingHost)
-    await Promise.resolve()
+    await requested.promise
     pending.dispose()
     creation.resolve(pendingRenderer)
 
@@ -419,19 +425,19 @@ describe('Terminal DOM host', () => {
       runtime: { kind: 'borrowed', runtime },
     })
     const creation = deferred<GhosttyWebGpuRenderer>()
-    let initialOptions: WebGpuTerminalRendererOptions | undefined
+    const requested = deferred<WebGpuTerminalRendererOptions>()
     const terminal = createGhosttyWebGpuTerminalFromSession(session, {
       autoFit: false,
       elements,
       rendererFactory: (options) => {
-        initialOptions = options
+        requested.resolve(options)
         return creation.promise
       },
     })
     terminals.push(terminal)
 
     const opening = terminal.open(host)
-    await Promise.resolve()
+    const initialOptions = await requested.promise
     const theme = session.appearance.theme
     session.setFont({ family: 'serif', lineHeight: 1.2, size: 19 })
     session.setCursor({ blink: true })
@@ -442,7 +448,7 @@ describe('Terminal DOM host', () => {
     creation.resolve(renderer)
     await opening
 
-    expect(initialOptions?.font.settings.size).not.toBe(19)
+    expect(initialOptions.font.settings.size).not.toBe(19)
     expect(renderer.fonts.at(-1)?.settings).toMatchObject({
       family: 'serif',
       lineHeight: 1.2,
