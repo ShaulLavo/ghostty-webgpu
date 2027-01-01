@@ -1135,6 +1135,36 @@ describe('public extension activation', () => {
     terminal.setFont({ size: 18 })
     expect(new Set(seen.appearance.concat(extended.appearance))).toEqual(new Set([20]))
   })
+
+  it('gives later scroll listeners the current position after an earlier one scrolls', async () => {
+    const terminal = await openTerminal({
+      autoFit: false,
+      appearance: { grid: { columns: 16, rows: 3 } },
+    })
+    terminal.write('line\r\n'.repeat(10))
+    const followed: boolean[] = []
+    const extended: boolean[] = []
+    terminal.on('scroll', ({ viewportActive }) => {
+      if (!viewportActive) terminal.scrollToBottom()
+    })
+    terminal.on('scroll', ({ viewportActive }) => followed.push(viewportActive))
+    terminal.use({
+      name: 'position',
+      setup: () => ({
+        events: {
+          scroll: ({ viewportActive }) => {
+            extended.push(viewportActive)
+          },
+        },
+      }),
+    })
+
+    terminal.scrollToTop()
+    expect({ listener: followed, extension: extended }).toEqual({
+      listener: [true, true],
+      extension: [true, true],
+    })
+  })
 })
 
 describe('interested frame delivery', () => {

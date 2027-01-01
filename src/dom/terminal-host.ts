@@ -185,6 +185,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private readonly scrollbarWidthValue: number
   private workerInsetRatio?: number
   private stateValue: GhosttyWebGpuTerminalLifecycle = TerminalLifecycle.created
+  private readonly readScroll?: LocalTerminalExecution['readScroll']
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
 
   protected constructor(
@@ -198,6 +199,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       !options.elements &&
       !options.rendererFactory
     this.commands = execution.kind === 'sync' ? execution.commands : execution
+    this.readScroll = execution.kind === 'sync' ? execution.readScroll : undefined
     bindCanvasImage(this, this.canvasImages)
     bindStartupBackend(this, () => this.resolveStartupBackend())
     this.cleanup.add(() => this.events.disposeText())
@@ -244,8 +246,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer = new TerminalHostPointer(
       {
         execution,
-        pointer:
-          propose && execution.kind === 'sync' ? execution.controlledPointer() : execution.pointer,
+        pointer: execution.pointer,
         elements: () => this.elementsValue,
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
@@ -1517,7 +1518,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.pointer.invalidateLinks()
     this.renderer?.notifyScroll()
     this.updateScrollbar(scroll.scrollbar)
-    this.events.emit('scroll', scroll)
+    this.events.emit('scroll', scroll, this.readScroll)
   }
 
   private handleSelection(selection: GhosttyWebGpuTerminalEventMap['selection']): void {
