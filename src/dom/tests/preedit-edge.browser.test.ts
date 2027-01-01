@@ -59,15 +59,34 @@ it.each(['nihao', '你好', '0123456789abcdef'])('fits %s at the last column', a
   expect(range.getBoundingClientRect().right).toBeCloseTo(right, 1)
 })
 
-it('keeps the end of a long preedit visible on a right-to-left page', async () => {
-  const { overlay, left, right } = await compose('', 8, '0123456789abcdef', { direction: 'rtl' })
-  const box = overlay.getBoundingClientRect()
-  expect(box.left).toBeCloseTo(left, 1)
-  expect(box.right).toBeCloseTo(right, 1)
-  const range = new Range()
-  range.selectNodeContents(overlay)
-  expect(range.getBoundingClientRect().right).toBeCloseTo(right, 1)
-})
+const overflowing = {
+  digits: '0123456789abcdef',
+  Hebrew: 'באוניברסיטאות',
+  'Hebrew then Latin': 'באוניברסיטאות abc',
+  Latin: 'internationally',
+}
+
+it.each(
+  Object.entries(overflowing).flatMap(([script, text]) =>
+    (['ltr', 'rtl'] as const).map((direction) => ({ direction, script, text })),
+  ),
+)(
+  'shows the last character of overflowing $script on a $direction page',
+  async ({ direction, text }) => {
+    const { overlay, left, right } = await compose('', 8, text, { direction })
+    const box = overlay.getBoundingClientRect()
+    expect(box.left).toBeCloseTo(left, 1)
+    expect(box.right).toBeCloseTo(right, 1)
+    const range = new Range()
+    range.selectNodeContents(overlay)
+    expect(range.getBoundingClientRect().width).toBeGreaterThan(box.width)
+    range.setStart(overlay.firstChild!, text.length - 1)
+    const last = range.getBoundingClientRect()
+    expect(last.width).toBeGreaterThan(0)
+    expect(last.left).toBeGreaterThanOrEqual(left - 0.1)
+    expect(last.right).toBeLessThanOrEqual(right + 0.1)
+  },
+)
 
 it('paints accents that reach above a tight line height', async () => {
   // System monospace fonts differ in how far the accent reaches above the row.
