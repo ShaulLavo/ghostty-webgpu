@@ -139,7 +139,7 @@ it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)',
   expect(Object.keys(last.rows[0]!)).toEqual(['y', 'text'])
 })
 
-/** Draws again inside a listener. Only WebGPU does, and only for new text after a new size. */
+/** Changes the layout before drawing again, so the next patch covers the whole viewport. */
 function drawNewerFrame(terminal: Terminal) {
   const before = terminal.submittedFrame!.frame
   terminal.element!.parentElement!.style.width = '300px'
@@ -167,5 +167,90 @@ it.each([false, true])(
     expect(text(texts.at(-1)?.rowPatches)).toEqual(['done', 'more'])
     for (const row of texts.flatMap(({ rows }) => rows))
       expect(Object.keys(row)).toEqual(['y', 'text'])
+  },
+)
+
+const redraws = [
+  [
+    'a theme',
+    (terminal: Terminal) =>
+      void terminal.setTheme({ ...terminal.appearance.theme, background: { r: 32, g: 48, b: 64 } }),
+  ],
+  ['cleared glyphs', (terminal: Terminal) => void terminal.clearTextureAtlas()],
+  ['a released surface', (terminal: Terminal) => void terminal.releaseSurface()],
+] as const
+
+/** Rebuilds the screen from row patches alone, as a subscriber does. */
+function replay(texts: readonly TerminalSubmittedText[]) {
+  const rows = new Map<number, string>()
+  for (const row of texts.flatMap(({ rowPatches }) => rowPatches)) rows.set(row.y, row.text)
+  return Array.from(rows.values(), (row) => row.trimEnd()).filter(Boolean)
+}
+
+it.each(modes.flatMap((mode) => redraws.map(([name, redraw]) => [mode, name, redraw] as const)))(
+  'publishes every changed row when a link lookup draws again (%s, %s)',
+  async (mode, _, redraw) => {
+    const { texts } = await failLinkLookup(mode, (_iframe, terminal) => {
+      redraw(terminal)
+      terminal.write('\r\nmore')
+      void terminal.prepareSurface()
+    })
+    await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done', 'more'])
+    expect(replay(texts)).toEqual(['done', 'more'])
+    const frames = texts.map(({ frame }) => frame)
+    expect(frames).toEqual(frames.toSorted((left, right) => left - right))
+    expect(new Set(frames).size).toBe(frames.length)
+  },
+)
+
+it('keeps the newest caret and scroll position when onText draws again', async () => {
+  const { iframe, terminal } = await setup(RendererMode.webgpu)
+  await terminal.open(container(iframe.contentDocument!))
+  terminal.focus()
+  // Use the immediate paint so the next write is delivered by the shared frame coordinator.
+  terminal.write('before')
+  expect(await terminal.prepareSurface()).toBe('ready')
+  const texts: TerminalSubmittedText[] = []
+  let nested = false
+  const first = terminal.onText(({ frame, rows }) => {
+    if (rows[0]?.text.trimEnd() !== 'start') return
+    first.dispose()
+    terminal.clearTextureAtlas()
+    terminal.write('\r\n'.repeat(rows.length) + 'more')
+    void terminal.prepareSurface()
+    nested = terminal.submittedFrame!.frame > frame
+  })
+  terminal.onText((event) => texts.push(event))
+  terminal.write('\rstart\x1b[K')
+  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['more'])
+  expect(nested).toBe(true)
+  expect(text(texts[0]?.rows)).toEqual(['start'])
+  expect(replay(texts)).toEqual(['more'])
+  const { padding, grid, scrollbar } = terminal.submittedFrame!
+  expect(scrollbar.offset).toBe(1)
+  const track = terminal.element!.querySelector('[role="scrollbar"]')!
+  expect(track.getAttribute('aria-valuenow')).toBe(String(scrollbar.offset))
+  expect(parseFloat(terminal.textarea!.style.top)).toBeCloseTo(
+    padding.top + (grid.rows - 1) * grid.cellHeight,
+  )
+})
+
+it.each(['close', 'dispose'] as const)(
+  'keeps owned text when onText triggers %s',
+  async (action) => {
+    const { iframe, terminal } = await setup(RendererMode.webgpu)
+    await terminal.open(container(iframe.contentDocument!))
+    expect(await terminal.prepareSurface()).toBe('ready')
+    let received: TerminalSubmittedText | undefined
+    terminal.onText((event) => {
+      if (event.rows[0]?.text.trimEnd() !== 'done') return
+      received = event
+      if (action === 'close') iframe.remove()
+      else terminal.dispose()
+    })
+    terminal.write('done')
+    await expect.poll(() => terminal.element).toBeUndefined()
+    expect(text(received?.rowPatches)).toEqual(['done'])
+    if (action === 'close') expect(terminal.visibleLines()[0]?.trimEnd()).toBe('done')
   },
 )

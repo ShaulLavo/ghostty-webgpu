@@ -34,7 +34,7 @@ import { liveDocument, moveLocal, type StagedRenderer } from './move.js'
 import { TerminalHostInput } from './terminal-host-input.js'
 import { TerminalHostPointer } from './terminal-host-pointer.js'
 import { TerminalHostEvents } from './terminal-host-events.js'
-import { canonicalScrollbarWidth, fontEquals } from '../term/fit-math.js'
+import { fontEquals } from '../term/fit-math.js'
 import { TerminalHostSurface } from './frames/host-surface.js'
 import {
   browserOutputTimingClock,
@@ -46,7 +46,11 @@ import type { LinkProvider, LinkProviderRegistration } from '../term/links.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import { TerminalWriteQueue } from './write-queue.js'
 import type { TerminalBatchedWriteOptions } from './write-queue.js'
-import type { TerminalSubmittedFrame, TerminalSubmittedText } from './submitted-frame.js'
+import type {
+  TerminalSubmittedFrame,
+  TerminalSubmittedSnapshot,
+  TerminalSubmittedText,
+} from './submitted-frame.js'
 import type { SurfaceRelease } from '../render/shared/surface.js'
 import type { SurfaceResult, TerminalApi, TerminalResult } from './terminal-api.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -167,7 +171,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private scrollbar?: TerminalScrollbarController
   private readonly scrollbarOptions?: GhosttyWebGpuTerminalScrollbarOptions | false
   private readonly scrollbarWidthValue: number
-  private workerInsetRatio?: number
   private stateValue: GhosttyWebGpuTerminalLifecycle = TerminalLifecycle.created
   private readonly readScroll?: LocalTerminalExecution['readScroll']
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
@@ -1240,9 +1243,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       retainDisplayedText: true,
       needsFrameRows: () => this.pointer.needsFrame || this.events.hasTextListeners,
       onRowsChanged: (rows) => {
-        if (elements !== this.elementsValue) return
-        if (!this.events.hasListeners('frame') && !this.extensionDispatch.events.frame) return
-        this.events.emit('frame', Object.freeze({ rows }))
+        if (elements === this.elementsValue) this.events.publishRows(rows)
       },
       replaceCanvas: elements.replaceCanvas
         ? () => {
@@ -1546,7 +1547,8 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private replayLastFrame(): void {
     const snapshot = this.frame.snapshot
     if (!snapshot) return
-    this.updateFrameUi(snapshot)
+    const summary = this.acceptFrame(snapshot)
+    this.updateFrameUi(snapshot, summary)
   }
 
   private replaceRendererCanvas(
@@ -1572,37 +1574,32 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       return
     if (!snapshot.renderHeld) this.noteDrawn()
     const frame = this.execution.kind === 'sync' ? this.execution.submit(snapshot) : snapshot
-    const accepted = this.updateFrameUi(frame)
-    // A newer frame that a listener drew meanwhile has already been published.
-    if (this.execution.submittedFrame?.frame === accepted?.frame) this.events.publishText(accepted)
+    const summary = this.acceptFrame(frame)
+    // A nested draw replaces the previous image used to compute the current row patches.
+    this.events.publishText(summary)
+    if (this.frame.snapshot !== frame) return
+    this.updateFrameUi(frame, summary)
+    if (this.frame.snapshot !== frame) return
     this.accessibility.schedule()
-    if (
-      this.execution.kind === 'async' &&
-      (this.events.hasListeners('frame') || this.extensionDispatch.events.frame)
-    )
-      this.events.emit('frame', {
-        rows: accepted?.rowPatches.map((row) => row.y) ?? [],
-      })
+    if (this.execution.kind === 'async') this.events.publishWorkerFrame(summary)
   }
 
-  /** Returns the summary it used. Listeners called here can replace the current one. */
-  private updateFrameUi(snapshot: RendererTextFrameSnapshot) {
+  private acceptFrame(snapshot: RendererTextFrameSnapshot) {
     const summary = this.execution.submittedFrame
     const worker = this.execution.kind === 'async'
-    if (worker && this.autoFit && summary && this.workerInsetRatio !== summary.font.pixelRatio) {
-      const ratio = summary.font.pixelRatio
-      this.elementsValue?.setPadding(summary.padding)
-      this.scrollbar?.setWidth(canonicalScrollbarWidth(this.scrollbarWidthValue, ratio))
-      // A frame can arrive before attachPresentation installs the scrollbar and replays it.
-      if (this.scrollbar || this.scrollbarOptions === false) this.workerInsetRatio = ratio
-    }
+    if (worker && summary) this.surface.applyWorkerInsets(summary, this.scrollbar)
     this.frame.accept(snapshot, summary, this.elementsValue, worker)
+    return summary
+  }
+
+  private updateFrameUi(snapshot: RendererTextFrameSnapshot, summary?: TerminalSubmittedSnapshot) {
     const scrollbar = summary?.scrollbar ?? this.execution.scrollbar
     if (summary) this.input.updatePreeditAppearance(summary.font, summary.theme)
     this.runUiOperation('frame.caret', () => this.input.positionTextarea(snapshot))
+    if (this.frame.snapshot !== snapshot) return
     this.runUiOperation('frame.links', () => this.pointer.acceptFrame(snapshot))
+    if (this.frame.snapshot !== snapshot) return
     this.runUiOperation('frame.scrollbar', () => this.scrollbar?.update(scrollbar))
-    return summary
   }
 
   private updateScrollbar(snapshot?: Readonly<TerminalScrollbar>): void {
