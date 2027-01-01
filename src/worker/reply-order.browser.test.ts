@@ -36,12 +36,16 @@ it.each(['page', 'worker', 'pooled'] as const)(
     await terminal.write('\x1b[?2031h\x1b[?2048h')
 
     const replies: string[] = []
+    const changes: unknown[] = []
     terminal.onData(({ bytes }) => replies.push(decoder.decode(bytes)))
     terminal.on('title', () => {
-      void terminal.setAppearance({ colorScheme: 'dark', grid: { columns: 30 } })
+      changes.push(terminal.setAppearance({ colorScheme: 'dark', grid: { columns: 30 } }))
     })
     await terminal.write('\x1b]0;go\x07\x1b[?996n\x1b[18t')
     await expect.poll(() => replies).toHaveLength(4)
+    // Replies can arrive before the worker confirms the change, and disposing rejects an open call.
+    await Promise.all(changes)
+    expect(changes).toHaveLength(1)
     expect(replies).toEqual([
       '\x1b[?997;2n',
       '\x1b[8;4;20t',

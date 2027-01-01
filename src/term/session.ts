@@ -484,6 +484,9 @@ export interface TerminalSessionKeyOptions {
   readonly onEncoded?: (data: Uint8Array) => void
 }
 
+/** The state carried by scroll events, for a relay that reads it again later. */
+export const scrollState = Symbol('scrollState')
+
 export class TerminalSession<TEvent = unknown> {
   private activeOperations = 0
   private find?: SessionSearch
@@ -774,8 +777,7 @@ export class TerminalSession<TEvent = unknown> {
     })
   }
 
-  /** @internal The state carried by scroll events, for a relay that reads it again later. */
-  get scrollState(): TerminalScrollEvent {
+  get [scrollState](): TerminalScrollEvent {
     return this.scrollValue
   }
 

@@ -46,6 +46,7 @@ export async function pointerFixture() {
   const output: string[] = []
   session.on('data', ({ bytes }) => output.push(String.fromCharCode(...bytes)))
   return {
+    canvas,
     output,
     pointer,
     session,

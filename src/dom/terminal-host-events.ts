@@ -230,7 +230,8 @@ export class TerminalHostEvents {
       this.pendingEvents.push(() => this.flushPendingResize(token))
       return
     }
-    this.pendingEvents.push(() => this.emit(type, event, readCurrent))
+    // An `open` listener can change this state before the queue is flushed.
+    this.pendingEvents.push(() => this.emit(type, readCurrent?.() ?? event, readCurrent))
   }
 
   private flushPendingAppearance(token: number): void {
