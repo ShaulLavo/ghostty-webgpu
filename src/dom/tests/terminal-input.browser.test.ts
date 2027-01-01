@@ -971,7 +971,8 @@ describe('Terminal DOM host', () => {
         getSelection: () => undefined,
         key: (input) => {
           keys.push(input)
-          return new Uint8Array()
+          // A key that sends nothing gets no release.
+          return new Uint8Array(1)
         },
         paste: () => new Uint8Array(),
         selectionCoordinates: () => undefined,
@@ -1342,6 +1343,7 @@ describe('Terminal DOM host', () => {
       })
 
       dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
+      dispatchKey(textarea, 'keyup', { code: 'NumpadDecimal', key })
       session.write('\x1b[>11u')
       dispatchKey(textarea, 'keydown', { code: 'NumpadDecimal', key })
 
