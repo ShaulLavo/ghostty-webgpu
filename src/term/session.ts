@@ -774,6 +774,11 @@ export class TerminalSession<TEvent = unknown> {
     })
   }
 
+  /** @internal The state carried by scroll events, for a relay that reads it again later. */
+  get scrollState(): TerminalScrollEvent {
+    return this.scrollValue
+  }
+
   get viewportActive(): boolean {
     this.ensureActive()
     return this.scrollValue.viewportActive

@@ -362,6 +362,8 @@ export class LocalTerminalExecution {
     paste: (data: TerminalInputData) => this.session.paste(data),
     sendInput: (data: TerminalInputData) => this.session.sendInput(data),
   }
+  /** Shared by every scroll event, so output that scrolls allocates nothing for it. */
+  readonly readScroll = () => this.session.scrollState
   readonly focus = { setFocused: (focused: boolean) => this.session.setFocused(focused) }
   readonly pointer = {
     mouse: (input: TerminalMouseInput) => this.session.mouse(protocolMouse(input, this.grid)),
