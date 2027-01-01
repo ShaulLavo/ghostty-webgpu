@@ -139,16 +139,19 @@ it.each(modes)('publishes the text of a frame whose link lookup closes it (%s)',
   expect(Object.keys(last.rows[0]!)).toEqual(['y', 'text'])
 })
 
-it.each(modes)('publishes newer text when a link lookup draws again (%s)', async (mode) => {
+// Only WebGPU draws inside a listener, and only for new text after a new size.
+it('publishes newer text when a link lookup draws again', async () => {
   let drawn = 0
-  const { texts } = await failLinkLookup(mode, (_, terminal) => {
+  const { texts } = await failLinkLookup(RendererMode.webgpu, (_, terminal) => {
     const before = terminal.submittedFrame!.frame
     terminal.element!.parentElement!.style.width = '300px'
     void terminal.prepareSurface()
+    terminal.write('\r\nmore')
+    void terminal.prepareSurface()
     drawn = terminal.submittedFrame!.frame - before
   })
-  expect(drawn).toBe(1)
-  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done'])
+  expect(drawn).toBeGreaterThan(0)
+  await expect.poll(() => text(texts.at(-1)?.rows)).toEqual(['done', 'more'])
   const frames = texts.map((entry) => entry.frame)
   expect(frames).toEqual(frames.toSorted((left, right) => left - right))
 })
