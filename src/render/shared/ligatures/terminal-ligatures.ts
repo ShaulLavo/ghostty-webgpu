@@ -1,8 +1,9 @@
 import type { LigatureFinder, TerminalLigatures } from './finder.js'
 import type { TerminalFittedFont } from '../../../term/types.js'
 
-interface DocumentFinder {
-  readonly document: Document
+interface KeptFinder {
+  /** Only a check by drawing belongs to a document, and it keeps that document in memory. */
+  readonly document?: Document
   readonly finder?: LigatureFinder
 }
 
@@ -18,7 +19,7 @@ export interface LigatureMove {
  * holds only for the loaded fonts of one document. The table of a named font moves along.
  */
 export class TerminalLigatureOwner {
-  private current?: DocumentFinder
+  private current?: KeptFinder
   private disposed = false
 
   constructor(private readonly option: TerminalLigatures | undefined) {}
@@ -49,7 +50,7 @@ export class TerminalLigatureOwner {
     this.current?.finder?.reset?.()
   }
 
-  /** The presentation is gone. A check holds on to its document, a font's table does not. */
+  /** The presentation is gone, so its document may close. */
   retire(): void {
     if (this.option === true) this.current = undefined
   }
@@ -60,11 +61,11 @@ export class TerminalLigatureOwner {
   }
 
   // The font reader loads only when ligatures are on.
-  private async create(document: Document, font: TerminalFittedFont): Promise<DocumentFinder> {
-    if (!this.option) return { document }
+  private async create(document: Document, font: TerminalFittedFont): Promise<KeptFinder> {
+    if (!this.option) return {}
     const module = await import('./finder.js')
     if (this.option === true)
       return { document, finder: module.createProbeLigatureFinder(font, document) }
-    return { document, finder: await module.loadGsubLigatureFinder(this.option.font) }
+    return { finder: await module.loadGsubLigatureFinder(this.option.font) }
   }
 }

@@ -26,6 +26,12 @@ async function kept(owner: TerminalLigatureOwner, document: Document) {
   return (await owner.prepareMove(document)).select(font)
 }
 
+function holds(value: unknown, target: object): boolean {
+  if (value === target) return true
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return false
+  return Object.values(value).some((entry) => holds(entry, target))
+}
+
 it('keeps the check of a document until its presentation is gone', async () => {
   const owner = new TerminalLigatureOwner(true)
   const document = fakeDocument()
@@ -69,4 +75,22 @@ it('keeps nothing when an open finishes after disposal', async () => {
   owner.dispose()
   const opened = await opening
   expect(await kept(owner, document)).not.toBe(opened)
+})
+
+it('holds a document only while a check draws in it', async () => {
+  const document = fakeDocument()
+  for (const option of [undefined, false, { font: await namedFont() }]) {
+    const owner = new TerminalLigatureOwner(option)
+    await owner.open(document, font)
+    expect(holds(owner, document)).toBe(false)
+  }
+  const retired = new TerminalLigatureOwner(true)
+  await retired.open(document, font)
+  expect(holds(retired, document)).toBe(true)
+  retired.retire()
+  expect(holds(retired, document)).toBe(false)
+  const disposed = new TerminalLigatureOwner(true)
+  await disposed.open(document, font)
+  disposed.dispose()
+  expect(holds(disposed, document)).toBe(false)
 })
