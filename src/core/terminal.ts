@@ -461,9 +461,14 @@ export class GhosttyTerminal {
     this.ensureActive()
     return {
       ...this.sizeValue,
-      columns: this.readUint16(TerminalData.Columns, 'COLUMNS'),
+      columns: this.liveColumns,
       rows: this.readUint16(TerminalData.Rows, 'ROWS'),
     }
+  }
+
+  /** DECCOLM changes the grid width without changing the configured size. */
+  private get liveColumns(): number {
+    return this.readUint16(TerminalData.Columns, 'COLUMNS')
   }
 
   get title(): string {
@@ -494,13 +499,13 @@ export class GhosttyTerminal {
   /** @internal Capture positions once for a synchronous series of cell lookups. */
   workingDirectoryLookup(): WorkingDirectoryLookup {
     this.ensureActive()
-    return this.directoryHistory.snapshot(this.activeScreen, this.sizeValue.columns, this.totalRows)
+    return this.directoryHistory.snapshot(this.activeScreen, this.liveColumns, this.totalRows)
   }
 
   private reportWorkingDirectory(directory: TerminalWorkingDirectory | undefined): void {
     this.directoryHistory.report(directory, {
       screen: this.activeScreen,
-      columns: this.sizeValue.columns,
+      columns: this.liveColumns,
       rows: this.sizeValue.rows,
       scrollbackLength: this.scrollbackLength,
       cursor: this.cursor,
@@ -995,7 +1000,7 @@ export class GhosttyTerminal {
       if (result !== GhosttyResult.Success) this.setConfiguredSize(previous)
       assertGhosttyResult('ghostty_terminal_resize', result)
     } finally {
-      if (previous.columns !== this.sizeValue.columns) this.directoryHistory.resetPositions()
+      this.directoryHistory.resized(this.sizeValue.columns)
     }
   }
 
