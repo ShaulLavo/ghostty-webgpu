@@ -35,7 +35,7 @@ export type TerminalHotkeyOwnership =
     }
 
 export type TerminalHotkeyRegistrationOptions = TerminalHotkeyOwnership &
-  Omit<TerminalCommandOptions, 'sendKeystroke'> & {
+  Omit<TerminalCommandOptions, 'blockedKeys' | 'sendKeystroke'> & {
     readonly element: HTMLElement
     readonly readState: () => TerminalKeyContextState
     readonly macOptionIsMeta?: () => boolean
@@ -65,6 +65,7 @@ export function registerTerminalHotkeys(
     }
   >()
   const nativeSent = new WeakSet<KeyboardEvent>()
+  const blockedKeys = new WeakSet<KeyboardEvent>()
   let dispatcher: HostedBrowserDispatcher
   let disposeDispatcher: (() => void) | undefined
   if (options.mode === 'hosted') {
@@ -82,13 +83,10 @@ export function registerTerminalHotkeys(
       root: options.element,
       platform,
       keymap: (options.keymap ?? defaults).concat(options.bindings ?? []),
-      replay: (_input, event) =>
-        send(() =>
-          options.terminal.sendGeneratedInput({
-            type: 'key',
-            input: keyFromEvent(event),
-          }),
-        ),
+      replay: (_input, event) => {
+        if (blockedKeys.has(event)) return
+        send(() => options.terminal.sendGeneratedInput({ type: 'key', input: keyFromEvent(event) }))
+      },
     })
     dispatcher = standalone
     disposeDispatcher = standalone.dispose
@@ -96,6 +94,7 @@ export function registerTerminalHotkeys(
   const commands = createTerminalCommands({
     ...options,
     signal: lifetime.signal,
+    blockedKeys,
     sendKeystroke: (event) => {
       if (options.signal.aborted || disposed) return false
       const args = readSendKeystrokeArgs(event.args)
@@ -146,6 +145,8 @@ export function registerTerminalHotkeys(
     }
   }
   function observeKey(event: KeyboardEvent): void {
+    // A buffered prefix can replay or run its own command after input resumes.
+    if (event.type === 'keydown' && options.connection.disabled) blockedKeys.add(event)
     if (event.type !== 'keyup') return
     const mapped = nativePresses.get(event.code)
     if (!mapped) return

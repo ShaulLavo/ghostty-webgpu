@@ -1,3 +1,4 @@
+import { createBrowserDispatcher } from '@shaulavo/hotkeys'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { Terminal } from '../../../../dist/index.js'
 import {
@@ -97,6 +98,115 @@ it('keeps an unfinished standalone chord from reaching the next program', async 
   expect(output).toEqual(['\x0c'])
 })
 
+const clearChord = {
+  keys: 'Ctrl+B Ctrl+L',
+  command: 'terminal.clear',
+  context: 'Terminal',
+  source: 'user',
+} as const
+
+it.each([true, false])(
+  'checks input at the time of a replayed prefix (disabled=%s)',
+  async (initiallyDisabled) => {
+    const { key, output } = await pressPrefix(
+      { mode: 'standalone', platform: 'linux', bindings: [clearChord] },
+      initiallyDisabled,
+    )
+    key('keydown', 'x')
+    expect(output).toEqual(initiallyDisabled ? ['\x18'] : ['\x02', '\x18'])
+  },
+)
+
+const shellChords = terminalShellKeysPack.concat(clearChord)
+
+function hostedChords(): TerminalHotkeysOptions {
+  const dispatcher = createBrowserDispatcher({ platform: 'linux', keymap: shellChords })
+  onTestFinished(() => dispatcher.dispose())
+  return {
+    mode: 'hosted',
+    platform: 'linux',
+    dispatcher: dispatcher.asHosted(),
+    parent: dispatcher.createNode({ context: 'Workspace' }),
+  }
+}
+
+async function pressPrefix(options: TerminalHotkeysOptions, initiallyDisabled = true) {
+  let disabled = initiallyDisabled
+  const { key, output } = await open(options, () => disabled)
+  key('keydown', 'b')
+  key('keyup', 'b')
+  expect(output).toEqual([])
+  disabled = false
+  return { key, output }
+}
+
+it.each(['standalone', 'hosted'] as const)(
+  'keeps a disabled bound prefix out of %s input after a mismatched key',
+  async (mode) => {
+    const { key, output } = await pressPrefix(
+      mode === 'hosted' ? hostedChords() : { mode, platform: 'linux', bindings: shellChords },
+    )
+    key('keydown', 'x')
+    expect(output).toEqual(['\x18'])
+  },
+)
+
+it.each([true, false])(
+  'checks the original bound prefix when a chord expires (disabled=%s)',
+  async (disabled) => {
+    let paused = disabled
+    const { key, output } = await open(
+      { mode: 'standalone', platform: 'linux', bindings: shellChords },
+      () => paused,
+    )
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      key('keydown', 'b')
+      key('keyup', 'b')
+      expect(output).toEqual([])
+      paused = false
+      vi.runOnlyPendingTimers()
+      expect(output).toEqual(disabled ? [] : ['\x02'])
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+
+it('does not read the clipboard for a disabled bound prefix', async () => {
+  const readText = vi.fn(async () => 'private')
+  const { key, output } = await pressPrefix({
+    mode: 'standalone',
+    platform: 'linux',
+    clipboard: { readText, writeText: async () => {} },
+    bindings: [
+      { keys: 'Ctrl+B', command: 'terminal.paste', context: 'Terminal', source: 'user' },
+      clearChord,
+    ],
+  })
+  key('keydown', 'x')
+  expect(readText).not.toHaveBeenCalled()
+  expect(output).toEqual(['\x18'])
+})
+
+it('does not send text for a disabled bound prefix', async () => {
+  const { key, output } = await pressPrefix({
+    mode: 'standalone',
+    platform: 'linux',
+    bindings: [
+      {
+        ...clearChord,
+        keys: 'Ctrl+B',
+        command: 'terminal.sendKeystroke',
+        args: { text: 'private' },
+      },
+      clearChord,
+    ],
+  })
+  key('keydown', 'x')
+  expect(output).toEqual(['\x18'])
+})
+
 it('keeps local scrolling and clear chords active while input is off', async () => {
   const clear = vi.fn()
   const { terminal, key, output } = await open(
@@ -104,9 +214,7 @@ it('keeps local scrolling and clear chords active while input is off', async () 
       mode: 'standalone',
       platform: 'linux',
       clear,
-      bindings: [
-        { keys: 'Ctrl+B Ctrl+L', command: 'terminal.clear', context: 'Terminal', source: 'user' },
-      ],
+      bindings: [clearChord],
     },
     () => true,
   )

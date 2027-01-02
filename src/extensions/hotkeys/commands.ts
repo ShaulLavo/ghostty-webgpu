@@ -52,6 +52,7 @@ export interface TerminalCommandOptions {
   readonly signal: AbortSignal
   readonly connection: Pick<TerminalInputConnection, 'capture' | 'disabled'>
   readonly onError: (cause: unknown, operation: TerminalCommandId) => void
+  readonly blockedKeys: WeakSet<KeyboardEvent>
   readonly sendKeystroke: CommandHandler<KeyboardEvent>
 }
 
@@ -83,6 +84,12 @@ export function createTerminalCommands(
     const handler = action(id, run)
     return (event) => (event.source?.repeat ? !options.signal.aborted : handler(event))
   }
+  function inputCommand(handler: CommandHandler<KeyboardEvent>): CommandHandler<KeyboardEvent> {
+    return (event) => {
+      if (event.source && options.blockedKeys.has(event.source)) return true
+      return handler(event)
+    }
+  }
   async function copy(): Promise<void> {
     const text = await terminal.getSelection()
     if (options.signal.aborted || text === undefined) return
@@ -111,7 +118,7 @@ export function createTerminalCommands(
       if (!options.clipboard || options.hasSelection?.() === false) return false
       return copyAction(event)
     },
-    'terminal.paste': options.clipboard ? once('terminal.paste', paste) : () => false,
+    'terminal.paste': options.clipboard ? inputCommand(once('terminal.paste', paste)) : () => false,
     'terminal.selectAll': action('terminal.selectAll', () => terminal.selectAll()),
     'terminal.clear': action('terminal.clear', clear),
     'terminal.scrollToTop': action('terminal.scrollToTop', () => terminal.scrollToTop()),
@@ -137,6 +144,6 @@ export function createTerminalCommands(
     'terminal.fontSizeReset': action('terminal.fontSizeReset', () =>
       fontSize(() => initialFontSize),
     ),
-    'terminal.sendKeystroke': options.sendKeystroke,
+    'terminal.sendKeystroke': inputCommand(options.sendKeystroke),
   }
 }
