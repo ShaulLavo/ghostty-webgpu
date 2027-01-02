@@ -1,5 +1,11 @@
 # ghostty-webgpu
 
+## 0.3.61
+
+### Patch Changes
+
+- Hotkeys no longer send a buffered key or read the clipboard for a paste binding if the key was pressed while input was disabled. Local shortcuts still work.
+
 ## 0.3.60
 
 ### Patch Changes
