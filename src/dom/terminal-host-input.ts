@@ -3,7 +3,7 @@ import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { TerminalFittedFont, TerminalInputData, TerminalRendererTheme } from '../term/types.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
 import { targetCopyMenu, writeUserSelectionToClipboard } from './clipboard.js'
-import { TouchMenuController, type TouchRelease } from './touch/menu.js'
+import { TouchMenuController } from './touch/menu.js'
 import type { TerminalElements } from './elements.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import {
@@ -197,8 +197,8 @@ export class TerminalHostInput {
     this.options.inputHooks?.inputReady?.()
   }
 
-  openTouchMenu(event: PointerEvent, release: TouchRelease): void {
-    void this.menu?.open(event, release)
+  get touchMenu() {
+    return this.menu
   }
 
   retire(): void {
@@ -234,6 +234,7 @@ export class TerminalHostInput {
         hasSelection,
         copy,
         customize: this.options.touchMenu,
+        canPaste: () => this.input?.disabled === false,
         paste: (text) => this.input?.paste(text),
         onError: this.source.onError,
       })
@@ -251,7 +252,7 @@ export class TerminalHostInput {
       if (event.defaultPrevented || (event.target !== elements.canvas && event.target !== root))
         return
       if ('pointerType' in event && event.pointerType === 'touch') {
-        event.preventDefault()
+        if (this.menu) event.preventDefault()
         return
       }
       if (this.input?.showSelection(hasSelection())) targetCopyMenu(textarea, event, view)

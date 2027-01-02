@@ -1,14 +1,14 @@
 import type { TerminalSelectionController } from '../selection.js'
 import { createGhosttyError } from '../../core/error.js'
 
-export type TouchRelease = ReturnType<TerminalSelectionController['release']>
+type TouchRelease = ReturnType<TerminalSelectionController['release']>
 
 /** Customize the supplied controls or replace them with your own click targets. */
 export interface TerminalTouchMenu {
   readonly element: HTMLDivElement
   readonly signal: AbortSignal
   readonly copy?: (event: MouseEvent) => void
-  readonly paste: (event: MouseEvent) => void
+  readonly paste?: (event: MouseEvent) => void
   readonly dismiss: () => void
 }
 
@@ -17,6 +17,7 @@ interface MenuHost {
   readonly signal: AbortSignal
   readonly view: Window
   readonly customize?: (menu: TerminalTouchMenu) => void
+  canPaste(): boolean
   hasSelection(): boolean
   copy(): Promise<void>
   paste(text: string): void
@@ -29,13 +30,18 @@ function position(menu: HTMLElement, event: PointerEvent, view: Window): void {
   const top = viewport?.offsetTop ?? 0
   const right = left + (viewport?.width ?? view.innerWidth)
   const bottom = top + (viewport?.height ?? view.innerHeight)
-  const { width, height } = menu.getBoundingClientRect()
+  // WebKit lacks currentCSSZoom and rounds offsetWidth. Measure a known fixed offset.
+  const reference = 100
+  if (!menu.currentCSSZoom) menu.style.left = `${reference}px`
+  const { width, height, left: measured } = menu.getBoundingClientRect()
   const margin = 6
   const gap = 24
   const above = event.clientY - gap - height
   const y = above < top + margin ? event.clientY + gap : above
-  menu.style.left = `${Math.max(left + margin, Math.min(event.clientX - width / 2, right - width - margin))}px`
-  menu.style.top = `${Math.max(top + margin, Math.min(y, bottom - height - margin))}px`
+  const zoom = menu.currentCSSZoom || measured / reference || 1
+  const x = Math.max(left + margin, Math.min(event.clientX - width / 2, right - width - margin))
+  menu.style.left = `${x / zoom}px`
+  menu.style.top = `${Math.max(top + margin, Math.min(y, bottom - height - margin)) / zoom}px`
 }
 
 function button(menu: TerminalTouchMenu, label: string, action: (event: MouseEvent) => void) {
@@ -47,6 +53,54 @@ function button(menu: TerminalTouchMenu, label: string, action: (event: MouseEve
   if (menu.element.firstChild) item.style.borderInlineStart = '1px solid #8886'
   item.addEventListener('click', action, { signal: menu.signal })
   menu.element.append(item)
+}
+
+function watchDismissal(
+  { root, view }: MenuHost,
+  element: HTMLElement,
+  signal: AbortSignal,
+  dismiss: () => void,
+): void {
+  // A closed shadow root hides its descendants from the window's composed path.
+  let inside: Event | undefined
+  const remember = (event: Event) => {
+    inside = event
+  }
+  const capture = { capture: true, signal }
+  element.addEventListener('pointerdown', remember, capture)
+  element.addEventListener('keydown', remember, capture)
+  view.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event !== inside) dismiss()
+    },
+    { signal },
+  )
+  root.addEventListener(
+    'keydown',
+    (event) => {
+      // Let Tab move from terminal input to the buttons instead of encoding it for the program.
+      if (event.key === 'Tab' && !event.composedPath().includes(element)) event.stopPropagation()
+    },
+    capture,
+  )
+  view.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.key === 'Escape' || (event.key !== 'Tab' && event !== inside)) dismiss()
+    },
+    { signal },
+  )
+  view.addEventListener('blur', dismiss, { signal })
+  view.addEventListener('resize', dismiss, { signal })
+  view.visualViewport?.addEventListener('resize', dismiss, { signal })
+  view.visualViewport?.addEventListener('scroll', dismiss, { signal })
+  // Scroll events do not bubble. Only ancestors can move the menu's anchor.
+  let node: Node | null = root
+  while (node) {
+    node.addEventListener('scroll', dismiss, { signal })
+    node = node instanceof ShadowRoot ? node.host : node.parentNode
+  }
 }
 
 export class TouchMenuController {
@@ -61,9 +115,9 @@ export class TouchMenuController {
     this.current = undefined
   }
 
-  async open(event: PointerEvent, release: TouchRelease): Promise<void> {
+  readonly open = async (event: PointerEvent, release: TouchRelease): Promise<void> => {
     this.dismiss()
-    const { view, root, signal: lifetime } = this.host
+    const { root, signal: lifetime } = this.host
     if (lifetime.aborted) return
     const controller = new AbortController()
     this.current = controller
@@ -71,20 +125,7 @@ export class TouchMenuController {
     const dismiss = () => controller.abort()
     const element = root.ownerDocument.createElement('div')
     signal.addEventListener('abort', () => element.remove(), { once: true })
-    const options = { capture: true, signal }
-    view.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!e.composedPath().includes(element)) dismiss()
-      },
-      options,
-    )
-    view.addEventListener('keydown', dismiss, options)
-    view.addEventListener('blur', dismiss, { signal })
-    view.addEventListener('resize', dismiss, { signal })
-    view.addEventListener('scroll', dismiss, options)
-    view.visualViewport?.addEventListener('resize', dismiss, { signal })
-    view.visualViewport?.addEventListener('scroll', dismiss, { signal })
+    watchDismissal(this.host, element, signal, dismiss)
     try {
       // Selection reports stale worker projections itself. Paste still works after a redraw.
       await Promise.resolve(release).catch(() => {})
@@ -103,10 +144,12 @@ export class TouchMenuController {
     dismiss: () => void,
   ) {
     const { root, view, customize } = this.host
+    element.role = 'group'
+    element.ariaLabel = 'Terminal clipboard'
     element.className = 'ghostty-webgpu-touch-menu'
     element.popover = 'manual'
     element.style.cssText =
-      'position:fixed;inset:auto;margin:0;padding:0;border:1px solid #8885;border-radius:14px;box-shadow:0 3px 16px #0003;background:Canvas;color:CanvasText;color-scheme:light dark;font:500 16px system-ui;display:flex;user-select:none;touch-action:manipulation'
+      'position:fixed;inset:auto;width:max-content;margin:0;padding:0;border:1px solid #8885;border-radius:14px;box-shadow:0 3px 16px #0003;background:Canvas;color:CanvasText;color-scheme:light dark;font:500 16px system-ui;display:flex;user-select:none;touch-action:manipulation'
     // A compatibility mousedown can blur the input and close the software keyboard.
     element.addEventListener('mousedown', (e) => e.preventDefault(), { signal })
     const action = (run: () => Promise<void>, operation: string) => (click: MouseEvent) => {
@@ -125,10 +168,11 @@ export class TouchMenuController {
       signal,
       dismiss,
       copy: this.host.hasSelection() ? action(this.host.copy, 'input.copy') : undefined,
-      paste: action(() => this.readClipboard(), 'input.paste'),
+      paste: this.host.canPaste() ? action(() => this.readClipboard(), 'input.paste') : undefined,
     }
     if (menu.copy) button(menu, 'Copy', menu.copy)
-    button(menu, 'Paste', menu.paste)
+    if (menu.paste) button(menu, 'Paste', menu.paste)
+    if (!menu.copy && !menu.paste) return dismiss()
     customize?.(menu)
     if (signal.aborted) return
     root.append(element)
@@ -138,6 +182,7 @@ export class TouchMenuController {
 
   private async readClipboard(): Promise<void> {
     const { view, signal, paste } = this.host
+    if (!this.host.canPaste() || signal.aborted) return
     const clipboard = view.navigator.clipboard
     if (!clipboard?.readText)
       throw createGhosttyError('clipboard.read', 'Text clipboard reads are unavailable')

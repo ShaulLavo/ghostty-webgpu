@@ -527,7 +527,11 @@ reads the mouse receives other taps as clicks. Drag vertically to scroll, or pin
 Hold a word for half a second to select it. Drag before lifting to extend the selection.
 Holding inside a selection or on empty space keeps the current selection. Lift to see Paste
 and, when text is selected, Copy. This gesture stays local on both screens, including in
-programs that read the mouse. The menu leaves keyboard focus where it was.
+programs that read the mouse. The menu leaves keyboard focus where it was. Tab moves to
+the controls, Enter activates a button and Escape dismisses the menu.
+
+When the host disables input, only Copy is available. With no selection the menu stays
+closed. Disabling input while the menu is open also prevents a new clipboard read.
 
 Paste reads plain text in the button click. The browser may ask for confirmation. Paste goes
 through the same input owner, extensions and encoding as a browser paste, including bracketed
@@ -536,8 +540,8 @@ in a secure context. A failed read reports `input.paste` through the terminal's 
 
 Both entries accept `touchMenu: false` to hide the menu. Disabling built-in input with
 `keyboard: false` also hides it. To customize the menu, pass a function receiving a
-`TerminalTouchMenu` before display. Style `element` or replace its children. Attach `paste`
-and the optional `copy` as click listeners inside the element. Each action requires a trusted
+`TerminalTouchMenu` before display. Style `element` or replace its children. Attach the available actions
+(`paste` and `copy` are both optional) as click listeners inside the element. Each action requires a trusted
 click and dismisses the menu. Call `dismiss()` to close it yourself. The menu's `signal` aborts
 on dismissal.
 

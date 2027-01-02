@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { Terminal, type GhosttyWebGpuTerminalOptions } from '../../../dist/index.js'
+import { Terminal } from '../../../dist/index.js'
+import type { GhosttyWebGpuTerminalFromSessionOptions } from '../../../dist/dom/types.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
@@ -15,8 +16,8 @@ afterEach(async () => {
 async function open(
   activateUri?: (uri: string) => void,
   options: Pick<
-    GhosttyWebGpuTerminalOptions,
-    'bidi' | 'scrollbar' | 'touchMenu' | 'copySelection' | 'keyboard'
+    GhosttyWebGpuTerminalFromSessionOptions,
+    'bidi' | 'scrollbar' | 'touchMenu' | 'copySelection' | 'keyboard' | 'inputHooks'
   > = {},
 ) {
   const terminal = await Terminal.create({
@@ -516,11 +517,11 @@ function stubClipboard(readText: () => Promise<string>) {
 
 type Touch = Awaited<ReturnType<typeof open>>['touch']
 
-async function hold(touch: Touch, x?: number) {
+async function hold(touch: Touch, x?: number, root: ParentNode = document) {
   touch('pointerdown', 0, 1, x)
   touch('pointerup', 0, 1, x, 900)
-  await expect.poll(() => document.querySelector('.ghostty-webgpu-touch-menu')).toBeTruthy()
-  return document.querySelector<HTMLElement>('.ghostty-webgpu-touch-menu')!
+  await expect.poll(() => root.querySelector('.ghostty-webgpu-touch-menu')).toBeTruthy()
+  return root.querySelector<HTMLElement>('.ghostty-webgpu-touch-menu')!
 }
 
 it.each(['main', 'worker'])(
@@ -593,7 +594,7 @@ it('lets a page replace the actions and ignores pending paste after disposal', a
     touchMenu({ element, paste, signal }) {
       const button = document.createElement('button')
       button.textContent = 'Insert'
-      button.addEventListener('click', paste, { signal })
+      if (paste) button.addEventListener('click', paste, { signal })
       element.replaceChildren(button)
     },
   })
@@ -666,4 +667,160 @@ it('distinguishes a visual word from blank space in a bidirectional row', async 
   expect((await hold(touch, 2.5 * width)).textContent).toBe('Paste')
   await hold(touch, 3.5 * width)
   expect(terminal.getSelection()).toBe('אבג')
+})
+
+it('honors a short tap queued behind a blocked page and an overdue hold timer', async () => {
+  const { terminal, touch, data } = await open()
+  terminal.write('\x1b[?1000h\x1b[?1006h')
+  touch('pointerdown', 0)
+  // Queue the 120 ms tap behind the hold deadline, then block until both tasks are ready.
+  const release = new Promise<void>((resolve) => {
+    setTimeout(() => {
+      touch('pointerup', 0, 1, undefined, 220)
+      resolve()
+    }, 510)
+  })
+  const until = performance.now() + 650
+  while (performance.now() < until) {
+    /* Keep the main thread in the pointerdown task. */
+  }
+  await release
+  expect(document.activeElement).toBe(terminal.textarea)
+  expect(data).toEqual(['\x1b[<0;2;1M', '\x1b[<0;2;1m'])
+  expect(terminal.getSelection()).toBeUndefined()
+  expect(terminal.element!.querySelector('button')).toBeNull()
+})
+
+it('lets a keyboard navigate and activate the named touch controls', async () => {
+  const { touch, data, terminal } = await open()
+  const read = vi.fn(async () => 'insert')
+  stubClipboard(read)
+  terminal.focus()
+  const menu = await hold(touch)
+  expect(menu.getAttribute('role')).toBe('group')
+  expect(menu.getAttribute('aria-label')).toBeTruthy()
+  const tab = new KeyboardEvent('keydown', {
+    key: 'Tab',
+    code: 'Tab',
+    bubbles: true,
+    cancelable: true,
+  })
+  terminal.textarea!.dispatchEvent(tab)
+  expect(tab.defaultPrevented).toBe(false)
+  expect(menu.isConnected).toBe(true)
+  menu.querySelectorAll('button')[1]!.focus()
+  await userEvent.keyboard('{Enter}')
+  expect(read).toHaveBeenCalledOnce()
+  expect(data).toEqual(['insert'])
+  expect(menu.isConnected).toBe(false)
+})
+
+it('keeps custom keyboard interactions inside the menu until Escape', async () => {
+  const { touch } = await open(undefined, {
+    touchMenu({ element }) {
+      element.replaceChildren(document.createElement('input'))
+    },
+  })
+  const menu = await hold(touch)
+  const input = menu.querySelector('input')!
+  input.focus()
+  await userEvent.keyboard('x')
+  expect(input.value).toBe('x')
+  expect(menu.isConnected).toBe(true)
+  await userEvent.keyboard('{Escape}')
+  expect(menu.isConnected).toBe(false)
+})
+
+it('keeps Copy alone when input is disabled and checks again before a read', async () => {
+  let disabled = false
+  const read = vi.fn(async () => 'ignored')
+  stubClipboard(read)
+  const { touch, terminal } = await open(undefined, {
+    inputHooks: { inputDisabled: () => disabled },
+  })
+  const first = await hold(touch, 200)
+  disabled = true
+  await userEvent.click(first.querySelector('button')!)
+  expect(read).not.toHaveBeenCalled()
+  const second = await hold(touch)
+  expect(second.textContent).toBe('Copy')
+  terminal.clearSelection()
+  touch('pointerdown', 0, 1, 200)
+  touch('pointerup', 0, 1, 200, 900)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(terminal.element!.querySelector('.ghostty-webgpu-touch-menu')).toBeNull()
+})
+
+it.each([0.5, 2])('places the menu at the finger near the right edge at zoom %s', async (zoom) => {
+  const { host, canvas, terminal } = await open()
+  host.style.zoom = String(zoom)
+  const bounds = canvas.getBoundingClientRect()
+  const x = Math.min(bounds.right, window.innerWidth) - 12
+  const y = bounds.top + bounds.height / 2
+  dispatchPointTouch(canvas, 'pointerdown', x, y)
+  dispatchPointTouch(canvas, 'pointerup', x, y, 1, 900)
+  await expect.poll(() => terminal.element!.querySelector('button')).toBeTruthy()
+  const rect = terminal
+    .element!.querySelector('.ghostty-webgpu-touch-menu')!
+    .getBoundingClientRect()
+  expect(rect.left).toBeLessThan(x)
+  expect(rect.right).toBeGreaterThan(x)
+  expect(rect.right).toBeLessThanOrEqual(window.innerWidth)
+  expect(rect.top).toBeGreaterThanOrEqual(0)
+  expect(Math.min(Math.abs(rect.bottom - y), Math.abs(rect.top - y))).toBeCloseTo(24, 0)
+})
+
+it('scrolls without showing a menu after holding the exposed strip', async () => {
+  const { host, terminal, height, offsets } = await open()
+  const { hit, x, y } = await exposeBottomStrip(host, terminal)
+  dispatchPointTouch(hit, 'pointerdown', x, y)
+  dispatchPointTouch(hit, 'pointermove', x, y + height * 2, 1, 800)
+  dispatchPointTouch(hit, 'pointerup', x, y + height * 2, 1, 900)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(offsets.length).toBeGreaterThan(0)
+  expect(terminal.element!.querySelector('button')).toBeNull()
+})
+
+it('dismisses for an ancestor scroll but ignores an unrelated scrolling log', async () => {
+  const { host, touch } = await open()
+  const log = document.createElement('div')
+  document.body.append(log)
+  cleanups.push(() => log.remove())
+  const menu = await hold(touch)
+  log.dispatchEvent(new Event('scroll'))
+  expect(menu.isConnected).toBe(true)
+  host.dispatchEvent(new Event('scroll'))
+  expect(menu.isConnected).toBe(false)
+})
+
+it('leaves touch context menus to the page when disabled', async () => {
+  const { canvas, terminal, touch } = await open(undefined, { touchMenu: false })
+  terminal.focus()
+  expect(touch('pointerdown', 0).defaultPrevented).toBe(false)
+  expect(canvas.style.getPropertyValue('-webkit-touch-callout')).toBe('')
+  const event = new PointerEvent('contextmenu', {
+    pointerType: 'touch',
+    bubbles: true,
+    cancelable: true,
+  })
+  canvas.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
+})
+
+it('keeps Paste clickable inside a closed shadow root', async () => {
+  const wrapper = document.createElement('div')
+  wrapper.style.cssText = 'width:360px;height:240px'
+  document.body.append(wrapper)
+  cleanups.push(() => wrapper.remove())
+  const shadow = wrapper.attachShadow({ mode: 'closed' })
+  const { host, touch, data } = await open()
+  shadow.append(host)
+  stubClipboard(async () => 'shadow')
+  const menu = await hold(touch, 200, shadow)
+  const rect = menu.querySelector('button')!.getBoundingClientRect()
+  const box = wrapper.getBoundingClientRect()
+  await userEvent.click(wrapper, {
+    position: { x: rect.left + rect.width / 2 - box.left, y: rect.top + rect.height / 2 - box.top },
+  })
+  expect(data).toEqual(['shadow'])
 })

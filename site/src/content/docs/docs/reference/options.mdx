@@ -96,9 +96,9 @@ With built-in input enabled, use Copy in the focused terminal, Cmd+C on Mac or C
 
 Hold a word to select it. Drag before lifting to extend the selection. Lift to see Paste and, if text is selected, Copy. A hold on empty space keeps the current selection. This also works on the alternate screen and in programs that read the mouse.
 
-Paste needs a secure context and reads the clipboard only when tapped. The browser may ask for confirmation. The terminal applies the same rules as for keyboard paste, including bracketed paste.
+Paste needs a secure context and reads the clipboard only when tapped. The browser may ask for confirmation. With the menu open, use Tab to reach the buttons and Escape to dismiss it. The terminal applies the same rules as for keyboard paste, including bracketed paste.
 
-Pass a `touchMenu` callback to style the supplied `element` or replace its children. Attach `paste` and the optional `copy` to buttons inside the element as click listeners. Both require a trusted click. Call `dismiss()` to close the menu. Its `signal` aborts when it closes. Either `touchMenu: false` or `keyboard: false` hides the menu.
+Pass a `touchMenu` callback to style the supplied `element` or replace its children. Attach the available actions to buttons inside the element as click listeners. The callback receives `copy` when text is selected and `paste` when input is enabled. Both require a trusted click. Call `dismiss()` to close the menu. Its `signal` aborts when it closes. Either `touchMenu: false` or `keyboard: false` hides the menu.
 
 ## Streaming & telemetry
 

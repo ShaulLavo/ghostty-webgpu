@@ -1,4 +1,4 @@
-import type { TouchRelease } from './touch/menu.js'
+import type { TouchMenuController } from './touch/menu.js'
 import type {
   TerminalModifiers,
   TerminalMouseAction,
@@ -59,7 +59,7 @@ export interface TerminalPointerControllerOptions {
   readonly getLayout: () => CommittedPointerLayout | undefined
   readonly onError?: (cause: unknown, operation: string) => void
   readonly onOwnerChange?: (owner: TerminalPointerOwner) => void
-  readonly onTouchMenu?: (event: PointerEvent, release: TouchRelease) => void
+  readonly onTouchMenu?: TouchMenuController['open']
   readonly shouldSelectWord?: (
     projection: TerminalPointerProjection,
     layout: CommittedPointerLayout,
@@ -537,15 +537,16 @@ class PointerRoutingController implements TerminalPointerController {
     const touch = this.touch
     touch?.update(event)
     if (!touch || touch !== this.touch) return
+    const rootTouch = this.isRootTouch(event.pointerId)
+    if (rootTouch && touch.dragging) return this.finishPointer(event.pointerId)
     if (touch.holding) {
       const release = this.selection.release(this.projectionFor(event)?.selection)
       if (touch !== this.touch) return
       this.finishPointer(event.pointerId)
-      if (!this.disposed) this.onTouchMenu?.(event, release)
+      if (!this.disposed) this.observe(this.onTouchMenu?.(event, release), 'pointer.touchMenu')
       return
     }
-    const tap = this.isTouchTap(event)
-    const rootTouch = this.isRootTouch(event.pointerId)
+    const tap = touch.isTap(event)
     this.finishPointer(event.pointerId)
     if (!tap) return
     const pendingLink = this.onTouchTap?.()

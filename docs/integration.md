@@ -117,6 +117,7 @@ Paste button without handling clipboard access or encoding input.
 ```ts
 const terminal = await Terminal.create({
   touchMenu({ element, paste, signal }) {
+    if (!paste) return
     const button = element.ownerDocument.createElement('button')
     button.type = 'button'
     button.textContent = 'Paste here'

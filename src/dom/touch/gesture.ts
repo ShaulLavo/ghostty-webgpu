@@ -2,6 +2,7 @@ export const terminalTouchAction = 'pinch-zoom'
 
 const tapSlop = 6
 const holdMilliseconds = 500
+const queuedInputMilliseconds = 32
 
 export function isTouch(event: PointerEvent): boolean {
   return event.pointerType === 'touch'
@@ -20,7 +21,10 @@ export class TouchGesture {
     private readonly view: Window,
     private readonly hold: () => void,
   ) {
-    this.timer = view.setTimeout(() => this.beginHold(), holdMilliseconds)
+    // After a blocked task the deadline may run ahead of a queued move or release.
+    this.timer = view.setTimeout(() => {
+      this.timer = view.setTimeout(() => this.beginHold(), queuedInputMilliseconds)
+    }, holdMilliseconds)
     this.anchorY = start.clientY
   }
 
