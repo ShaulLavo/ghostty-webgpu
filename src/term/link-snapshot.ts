@@ -7,11 +7,12 @@ import {
   type LinkDiscoveryHit,
   type LinkProvider,
   type LinkProviderRegistration,
-  type LinkRange,
+  type LinkHit,
   type LinkResolution,
   type LinkResolverOptions,
   type ProjectedLogicalLinkLine,
 } from './links.js'
+import { readOsc8Range, type Osc8Range } from './osc8.js'
 import type { TerminalLinkRequest } from './types.js'
 
 export interface LinkProjection {
@@ -30,8 +31,8 @@ export interface NativeLinkRequest {
 export interface NativeLinkSnapshot extends NativeLinkRequest {
   readonly line: readonly LinkCell[]
   readonly osc8Uri?: string
-  readonly osc8Range?: LinkRange
-  readonly logical?: ProjectedLogicalLinkLine
+  readonly osc8Range?: Osc8Range
+  readonly logical?: ProjectedLogicalLinkLine | null
 }
 
 export interface NativeLinkSnapshotSource {
@@ -39,7 +40,7 @@ export interface NativeLinkSnapshotSource {
   readonly grid: { readonly columns: number; readonly rows: number }
   readonly renderState: Pick<RenderStateSource, 'readTextRows'>
   linkAt(column: number, row: number): string | undefined
-  logicalLineAt?(row: number): ProjectedLogicalLinkLine | undefined
+  logicalLineAt?(row: number): ProjectedLogicalLinkLine | null | undefined
 }
 
 export function linkProjectionEquals(
@@ -66,6 +67,13 @@ export function linkCellsForRow(row: RendererTextFrameRow): readonly LinkCell[] 
   )
 }
 
+function snapshotLogicalLine(source: NativeLinkSnapshotSource, row: number, include?: boolean) {
+  const logical = source.logicalLineAt?.(row)
+  // Without providers a single row already carries all the text the host needs.
+  if (logical && !include && logical.line.firstRow === logical.line.lastRow) return undefined
+  return logical
+}
+
 /** Reads the existing session's committed render state without updating or acknowledging it. */
 export function captureNativeLinkSnapshot(
   source: NativeLinkSnapshotSource,
@@ -84,16 +92,11 @@ export function captureNativeLinkSnapshot(
   if (!nativeRow || column >= nativeRow.cells.length) return undefined
   const line = linkCellsForRow(nativeRow)
   const osc8Uri = source.linkAt(column, row)
-  let osc8Range: LinkRange | undefined
-  if (osc8Uri !== undefined) {
-    let start = column
-    while (start > 0 && source.linkAt(start - 1, row) === osc8Uri) start -= 1
-    let end = column
-    while (end + 1 < line.length && source.linkAt(end + 1, row) === osc8Uri) end += 1
-    osc8Range = Object.freeze({ start, end })
-  }
-  const logical =
-    request.includeLogicalLine && osc8Uri === undefined ? source.logicalLineAt?.(row) : undefined
+  const logical = snapshotLogicalLine(source, row, request.includeLogicalLine)
+  const osc8Range =
+    osc8Uri === undefined
+      ? undefined
+      : readOsc8Range(source.linkAt, row, column, line.length, osc8Uri, logical)
   if (source.revision !== projection.revision) return undefined
   if (!linkProjectionEquals(projection, getProjection())) return undefined
   return Object.freeze({ column, row, projection, line, osc8Uri, osc8Range, logical })
@@ -108,8 +111,8 @@ export interface NativeLinkDiscoveryRequest {
 interface NativeLinkDiscoveryRow {
   readonly row: number
   readonly line: readonly LinkCell[]
-  readonly osc8Links: readonly { readonly range: LinkRange; readonly uri: string }[]
-  readonly logical?: ProjectedLogicalLinkLine
+  readonly osc8Links: readonly { readonly range: Osc8Range; readonly uri: string }[]
+  readonly logical?: ProjectedLogicalLinkLine | null
 }
 
 export interface NativeLinkDiscoverySnapshot {
@@ -133,19 +136,28 @@ export function captureNativeLinkDiscovery(
   const nativeRows = source.renderState.readTextRows?.({ dirtyOnly: false, rows: requestedRows })
   if (!nativeRows) return undefined
   const rows: NativeLinkDiscoveryRow[] = []
+  const continuations = new Map<number, Osc8Range>()
   for (const row of requestedRows) {
     const nativeRow = nativeRows.find((candidate) => candidate.y === row)
     if (!nativeRow) return undefined
     const line = linkCellsForRow(nativeRow)
-    const osc8Links: Array<{ readonly range: LinkRange; readonly uri: string }> = []
+    const osc8Links: Array<{ readonly range: Osc8Range; readonly uri: string }> = []
+    const logical = snapshotLogicalLine(source, row, request.includeLogicalLine)
     for (let column = 0; column < line.length; column += 1) {
       const uri = source.linkAt(column, row)
       if (uri === undefined) continue
-      const start = column
-      while (column + 1 < line.length && source.linkAt(column + 1, row) === uri) column += 1
-      osc8Links.push(Object.freeze({ uri, range: Object.freeze({ start, end: column }) }))
+      const range = readOsc8Range(
+        source.linkAt,
+        row,
+        column,
+        line.length,
+        uri,
+        logical,
+        continuations,
+      )
+      osc8Links.push(Object.freeze({ uri, range }))
+      column = range.end
     }
-    const logical = request.includeLogicalLine ? source.logicalLineAt?.(row) : undefined
     rows.push(Object.freeze({ row, line, osc8Links: Object.freeze(osc8Links), logical }))
   }
   if (source.revision !== projection.revision) return undefined
@@ -153,7 +165,7 @@ export function captureNativeLinkDiscovery(
   return Object.freeze({ projection, rows: Object.freeze(rows) })
 }
 
-function ownedLogicalProjection(projection: ProjectedLogicalLinkLine | undefined) {
+function ownedLogicalProjection(projection: ProjectedLogicalLinkLine | null | undefined) {
   if (!projection || Object.isFrozen(projection.line)) return projection
   const { line } = projection
   for (const cell of line.cells) Object.freeze(cell)
@@ -178,6 +190,7 @@ export interface ProjectedLinkSessionOptions<TEvent> extends LinkResolverOptions
 }
 
 export interface ProjectedLinkSession<TEvent> {
+  canActivateLink(hit?: LinkHit<TEvent>): boolean
   activateLink(resolution: LinkResolution<TEvent>, event: TEvent): Promise<boolean>
   cancelLinkResolution(): void
   dispose(): void
@@ -299,6 +312,10 @@ class HostLinkSession<TEvent> implements ProjectedLinkSession<TEvent> {
     if (this.disposed || !this.resolver.isCurrent(resolution)) return false
     const request = this.resolvedRequests.get(resolution)
     return request !== undefined && this.isCurrentRequest(request.epoch, request.projection)
+  }
+
+  canActivateLink(hit?: LinkHit<TEvent>): boolean {
+    return this.resolver.canActivateLink(hit)
   }
 
   async activateLink(resolution: LinkResolution<TEvent>, event: TEvent): Promise<boolean> {
