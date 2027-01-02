@@ -74,6 +74,7 @@ import {
   type NativeLinkRequest,
   type NativeLinkDiscoveryRequest,
 } from './link-snapshot.js'
+import { readOsc8Range, type Osc8Range } from './osc8.js'
 import { EffectQueue } from './effect-queue.js'
 import {
   LinkResolver,
@@ -81,7 +82,7 @@ import {
   type LinkDiscoveryHit,
   type LinkProvider,
   type LinkProviderRegistration,
-  type LinkRange,
+  type LinkHit,
   type LinkLineSnapshot,
   type LinkResolution,
   type LinkResolverError,
@@ -164,7 +165,7 @@ interface NativeResources {
 
 interface Osc8RangeCache {
   readonly cellCount: number
-  readonly range: LinkRange
+  readonly range: Osc8Range
   readonly row: number
   readonly uri: string
 }
@@ -1153,11 +1154,15 @@ export class TerminalSession<TEvent = unknown> {
     }
   }
 
-  private projectedLogicalLine(row: number): ProjectedLogicalLinkLine | undefined {
+  private projectedLogicalLine(row: number): ProjectedLogicalLinkLine | null {
     const { offset, length } = this.scrollbar
     const line = this.readLogicalLine(offset + row)
-    if (!line) return undefined
+    if (!line) return null
     return { line, viewportFirstRow: offset, viewportRows: length }
+  }
+
+  canActivateLink(hit?: LinkHit<TEvent>): boolean {
+    return this.links.canActivateLink(hit)
   }
 
   resolveLink(
@@ -1166,12 +1171,10 @@ export class TerminalSession<TEvent = unknown> {
   ): Promise<LinkResolution<TEvent>> {
     return this.runOperation(() => {
       const osc8 = this.osc8At(request, request.line.length)
-      const logical =
-        !osc8 && this.links.hasProviders ? this.projectedLogicalLine(request.row) : undefined
       return this.links.resolve(
         { ...request, osc8Range: osc8?.range, osc8Uri: osc8?.uri },
         isRequestCurrent,
-        logical,
+        osc8 ? undefined : { logical: this.projectedLogicalLine(request.row) },
       )
     })
   }
@@ -1200,42 +1203,23 @@ export class TerminalSession<TEvent = unknown> {
   private osc8At(cell: LinkDiscoveryCell, cellCount: number) {
     const uri = this.selection.linkAt({ x: cell.column, y: cell.row })
     if (uri === undefined) return undefined
-    return { uri, range: this.osc8Range(cell, cellCount, uri) }
-  }
 
-  private osc8Range(request: LinkDiscoveryCell, cellCount: number, uri: string): LinkRange {
     const cached = this.osc8RangeCache
     if (
       cached &&
       cached.cellCount === cellCount &&
-      cached.row === request.row &&
+      cached.row === cell.row &&
       cached.uri === uri &&
-      request.column >= cached.range.start &&
-      request.column <= cached.range.end
+      cell.column >= cached.range.start &&
+      cell.column <= cached.range.end
     ) {
-      return cached.range
+      return cached
     }
 
-    let start = request.column
-    while (start > 0) {
-      const adjacent = this.selection.linkAt({ x: start - 1, y: request.row })
-      if (adjacent !== uri) break
-      start -= 1
-    }
-    let end = request.column
-    while (end + 1 < cellCount) {
-      const adjacent = this.selection.linkAt({ x: end + 1, y: request.row })
-      if (adjacent !== uri) break
-      end += 1
-    }
-    const range = Object.freeze({ end, start })
-    this.osc8RangeCache = Object.freeze({
-      cellCount,
-      range,
-      row: request.row,
-      uri,
-    })
-    return range
+    const range = readOsc8Range(this.nativeLinkSource(), cell.row, cell.column, cellCount, uri)
+    if (!range) return undefined
+    this.osc8RangeCache = Object.freeze({ cellCount, range, row: cell.row, uri })
+    return this.osc8RangeCache
   }
 
   isLinkCurrent(resolution: LinkResolution<TEvent>): boolean {

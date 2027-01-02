@@ -1,3 +1,4 @@
+import { mountHandles, type HandleSource } from './handles.js'
 import type { TerminalSelectionController } from '../selection.js'
 import { createGhosttyError } from '../../core/error.js'
 
@@ -26,7 +27,7 @@ interface MenuHost {
   onError(cause: unknown, operation: string): void
 }
 
-function position(menu: HTMLElement, event: PointerEvent, view: Window): void {
+function position(menu: HTMLElement, event: PointerEvent, view: Window, gap = 24): number {
   const viewport = view.visualViewport
   const left = viewport?.offsetLeft ?? 0
   const top = viewport?.offsetTop ?? 0
@@ -44,13 +45,13 @@ function position(menu: HTMLElement, event: PointerEvent, view: Window): void {
     zoom = (menu.getBoundingClientRect().left - origin.left) / reference || 1
   }
   const margin = 6
-  const gap = 24
   const above = event.clientY - gap - height
   const y = above < top + margin ? event.clientY + gap : above
   const x = Math.max(left + margin, Math.min(event.clientX - width / 2, right - width - margin))
   const clampedY = Math.max(top + margin, Math.min(y, bottom - height - margin))
   menu.style.left = `${(x - origin.left) / zoom}px`
   menu.style.top = `${(clampedY - origin.top) / zoom}px`
+  return zoom
 }
 
 function button(menu: TerminalTouchMenu, label: string, action: (event: MouseEvent) => void) {
@@ -113,6 +114,12 @@ function watchDismissal(
 
 export class TouchMenuController {
   private current?: AbortController
+  private element?: HTMLElement
+  refresh?: () => void
+
+  contains(event: PointerEvent): boolean {
+    return this.element !== undefined && event.composedPath().includes(this.element)
+  }
 
   constructor(private readonly host: MenuHost) {
     host.signal.addEventListener('abort', () => this.cancel(), { once: true })
@@ -123,7 +130,11 @@ export class TouchMenuController {
     this.current = undefined
   }
 
-  readonly open = async (event: PointerEvent, release: TouchRelease): Promise<void> => {
+  readonly open = async (
+    event: PointerEvent,
+    release: TouchRelease,
+    handles?: HandleSource,
+  ): Promise<void> => {
     this.cancel()
     const { root, signal: lifetime } = this.host
     if (lifetime.aborted) return
@@ -136,13 +147,24 @@ export class TouchMenuController {
       controller.abort()
       if (restore && !lifetime.aborted) this.host.textarea.focus({ preventScroll: true })
     }
-    signal.addEventListener('abort', () => element.remove(), { once: true })
+    this.element = element
+    signal.addEventListener(
+      'abort',
+      () => {
+        if (this.element === element) {
+          this.element = undefined
+          this.refresh = undefined
+        }
+        element.remove()
+      },
+      { once: true },
+    )
     watchDismissal(this.host, element, signal, dismiss)
     try {
       // Selection reports stale worker projections itself. Paste still works after a redraw.
       await Promise.resolve(release).catch(() => {})
       if (signal.aborted || !root.isConnected) return dismiss()
-      this.mount(element, event, signal, dismiss)
+      this.mount(element, event, signal, dismiss, handles)
     } catch (cause) {
       dismiss()
       this.host.onError(cause, 'input.touchMenu')
@@ -154,6 +176,7 @@ export class TouchMenuController {
     event: PointerEvent,
     signal: AbortSignal,
     dismiss: () => void,
+    handles?: HandleSource,
   ) {
     const { root, view, customize } = this.host
     element.role = 'group'
@@ -193,7 +216,9 @@ export class TouchMenuController {
     if (signal.aborted) return
     root.append(element)
     element.showPopover()
-    position(element, event, view)
+    const reposition = (point: PointerEvent) => position(element, point, view, menu.copy ? 54 : 24)
+    const zoom = reposition(event)
+    if (menu.copy && handles) this.refresh = mountHandles(menu, handles, reposition, zoom)
   }
 
   private async readClipboard(current: () => boolean): Promise<void> {

@@ -3,6 +3,7 @@ import { TerminalSession } from '../session.js'
 import {
   assertSelectionIdentity,
   NativeSelectionHistory,
+  SelectionEnd,
   ownedSelectionCoordinates,
 } from '../selection-history.js'
 
@@ -59,6 +60,24 @@ describe('native selection and history requests', () => {
     expect(await requests.getSelection()).toBe('one')
     expect(await requests.selectAll()).toBe(true)
     expect(await requests.getSelection()).toBe('one\ntwo\nthree\nfour')
+  })
+
+  it('keeps the live anchor when a displayed edit predates a crossing', async () => {
+    const { session, requests } = await native()
+    session.write('abc defg')
+    requests.selectRange({ x: 4, y: 0 }, { x: 7, y: 0 })
+    const initial = requests.selectionSnapshot()
+    const fixed = requests.selectionAdjust(SelectionEnd.start, { x: 6, y: 0 }, initial)
+    expect(fixed).toBe(SelectionEnd.start)
+    const delayed = requests.selectionSnapshot()
+    const crossed = requests.selectionAdjust(fixed!, { x: 1, y: 0 }, initial)
+    expect(crossed).toBe(SelectionEnd.end)
+    requests.selectionAdjust(crossed!, { x: 2, y: 0 }, delayed)
+    expect(requests.getSelection()).toBe('c d')
+    session.write('!')
+    expect(() => requests.selectionAdjust(crossed!, { x: 0, y: 0 }, delayed)).toThrow(
+      'identity changed',
+    )
   })
 
   it('owns nested selection and history values through later native writes, scrolls and disposal', async () => {

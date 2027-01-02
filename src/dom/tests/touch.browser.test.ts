@@ -1,91 +1,15 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { Terminal, type GhosttyWebGpuTerminalOptions } from '../../../dist/index.js'
-import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
-import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
-import { testFontUrl } from '../../tests/fonts.js'
+import {
+  open,
+  openWorker,
+  cleanups,
+  dispatchPointTouch,
+  pointTouch,
+  hold,
+} from './touch-fixture.js'
 import { deferred } from '../../tests/deferred.js'
-
-const cleanups: (() => void | Promise<void>)[] = []
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
-})
-
-async function open(
-  activateUri?: (uri: string) => void,
-  options: Pick<
-    GhosttyWebGpuTerminalOptions,
-    'bidi' | 'scrollbar' | 'touchMenu' | 'copySelection' | 'keyboard' | 'inputHooks'
-  > = {},
-) {
-  const terminal = await Terminal.create({
-    appearance: { font: { family: 'monospace', size: 12 }, cursor: { blink: false } },
-    fitEnvironment: { getPixelRatio: () => 2 },
-    rendererMode: 'canvas2d-fill-text',
-    links: { activateUri },
-    linkActivationModifier: activateUri ? () => true : undefined,
-    ...options,
-  })
-  return mount(terminal)
-}
-
-async function mount<T extends TerminalApi>(terminal: T) {
-  const host = document.createElement('div')
-  host.style.cssText = 'width:320px;height:120px;font-size:12px'
-  document.body.append(host)
-  cleanups.push(() => host.remove())
-  cleanups.push(() => terminal.dispose())
-  await terminal.open(host)
-  await terminal.write(Array.from({ length: 30 }, (_, i) => 'line ' + i).join('\r\n'))
-  await expect.poll(() => terminal.submittedFrame?.scrollbar.offset).toBeGreaterThan(4)
-  const canvas = terminal.canvas!
-  const bounds = canvas.getBoundingClientRect()
-  const frame = terminal.submittedFrame!
-  const height = frame.grid.cellHeight
-  const data: string[] = []
-  const offsets: number[] = []
-  terminal.onData(({ bytes }) => data.push(new TextDecoder().decode(bytes)))
-  terminal.on('scroll', ({ scrollbar }) => offsets.push(scrollbar.offset))
-  function touch(type: string, y: number, id = 1, x = frame.grid.cellWidth * 1.5, time = 100) {
-    return dispatchPointTouch(canvas, type, bounds.left + x, bounds.top + height / 2 + y, id, time)
-  }
-  return { host, terminal, canvas, height, data, offsets, bottom: frame.scrollbar.offset, touch }
-}
-
-function dispatchPointTouch(
-  target: Element,
-  type: string,
-  clientX: number,
-  clientY: number,
-  id = 1,
-  time = 100,
-): PointerEvent {
-  const event = pointTouch(type, clientX, clientY, id, time)
-  target.dispatchEvent(event)
-  return event
-}
-
-function pointTouch(
-  type: string,
-  clientX: number,
-  clientY: number,
-  id: number,
-  time: number,
-): PointerEvent {
-  const event = new PointerEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    pointerId: id,
-    pointerType: 'touch',
-    isPrimary: id === 1,
-    buttons: type === 'pointerup' || type === 'pointercancel' ? 0 : 1,
-    clientX,
-    clientY,
-  })
-  Object.defineProperty(event, 'timeStamp', { value: time })
-  return event
-}
 
 async function exposeBottomStrip(host: HTMLDivElement, terminal: TerminalApi) {
   const frame = terminal.submittedFrame!
@@ -158,23 +82,6 @@ it('scrolls by displayed rows after the terminal is scaled vertically', async ()
   dispatchPointTouch(canvas, 'pointerup', x, y + delta)
   expect(offsets).toEqual([bottom - 2])
 })
-
-async function openWorker(copySelection?: (text: string) => void, inputDisabled?: () => boolean) {
-  await requireWorkerWebGl()
-  const family = 'WorkerTouch'
-  const worker = await WorkerTerminal.create({
-    copySelection,
-    inputHooks: { inputDisabled },
-    appearance: { font: { family, size: 12 }, cursor: { blink: false } },
-    assets: {
-      wasm: new URL('../../../ghostty-vt.wasm', import.meta.url).href,
-      bridge: new URL('../../../bridge.wasm', import.meta.url).href,
-    },
-    backend: 'webgl',
-    fonts: [{ family, source: { url: testFontUrl } }],
-  })
-  return mount(worker)
-}
 
 it('pans the worker viewport and reveals its scrollbar', async () => {
   const { terminal: worker, touch, height, bottom, data } = await openWorker()
@@ -312,6 +219,7 @@ it('keeps configured link taps and lets pans start over a link', async () => {
   await expect.poll(() => activated).toEqual([uri])
   touch('pointerdown', 0)
   touch('pointermove', height)
+  expect(terminal.hasPendingLinkResolution).toBe(false)
   touch('pointerup', 0)
   const click = new MouseEvent('click', tap)
   canvas.dispatchEvent(click)
@@ -514,15 +422,6 @@ function stubClipboard(readText: () => Promise<string>) {
   })
 }
 
-type Touch = Awaited<ReturnType<typeof open>>['touch']
-
-async function hold(touch: Touch, x?: number, root: ParentNode = document) {
-  touch('pointerdown', 0, 1, x)
-  touch('pointerup', 0, 1, x, 900)
-  await expect.poll(() => root.querySelector('.ghostty-webgpu-touch-menu')).toBeTruthy()
-  return root.querySelector<HTMLElement>('.ghostty-webgpu-touch-menu')!
-}
-
 it.each(['main', 'worker'])(
   'selects and copies a word, then pastes into a mouse app on %s',
   async (mode) => {
@@ -630,6 +529,7 @@ it('retains focus on a held link without activating it or reporting a mouse clic
   terminal.focus()
   const down = touch('pointerdown', 0)
   expect(down.defaultPrevented).toBe(true)
+  await expect.poll(() => terminal.getSelection()).toBe('open link')
   const context = new PointerEvent('contextmenu', {
     pointerType: 'touch',
     bubbles: true,
@@ -640,7 +540,7 @@ it('retains focus on a held link without activating it or reporting a mouse clic
   touch('pointerup', 0, 1, undefined, 900)
   canvas.dispatchEvent(new MouseEvent('click', down))
   await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
-  expect(terminal.getSelection()).toBe('open')
+  expect(terminal.getSelection()).toBe('open link')
   expect(activate).not.toHaveBeenCalled()
   expect(data).toEqual([])
   expect(document.activeElement).toBe(terminal.textarea)

@@ -1,4 +1,5 @@
 import type { TerminalLogicalCell, TerminalLogicalLine } from '../core/types.js'
+import type { Osc8Range } from './osc8.js'
 
 const builtInUrlPattern = /\bhttps?:\/\/[^\s<>"'`]+/giu
 const sentencePunctuation = '.,;:!?'
@@ -92,15 +93,16 @@ export interface LinkDiscoveryHit<TEvent> {
 }
 
 export interface LinkDiscoveryRow {
+  readonly urls?: readonly BuiltInUrlSpan[]
   readonly line: LinkLineSnapshot
-  getOsc8(column: number): { readonly range: LinkRange; readonly uri: string } | undefined
-  getLogicalLine(): ProjectedLogicalLinkLine | undefined
+  getOsc8(column: number): { readonly range: Osc8Range; readonly uri: string } | undefined
+  getLogicalLine(): ProjectedLogicalLinkLine | null | undefined
 }
 
 export interface LinkRequest extends LinkDiscoveryCell {
   readonly line: readonly LinkCell[]
   /** Native OSC 8 URI reported at the queried cell. */
-  readonly osc8Range?: LinkRange
+  readonly osc8Range?: Osc8Range
   readonly osc8Uri?: string
 }
 
@@ -140,13 +142,17 @@ export interface LinkResolverOptions<TEvent = unknown> {
   readonly onError?: (error: LinkResolverError) => Promise<void> | void
 }
 
-interface NormalizedRequest {
+export interface LinkContext {
+  readonly logical?: ProjectedLogicalLinkLine | null
+  readonly urls?: readonly BuiltInUrlSpan[]
+}
+
+interface NormalizedRequest extends LinkContext {
   readonly column: number
   readonly line: LinkLineSnapshot
-  readonly osc8Range?: LinkRange
+  readonly osc8Range?: Osc8Range
   readonly osc8Uri?: string
   readonly row: number
-  readonly logical?: ProjectedLogicalLinkLine
 }
 
 interface ProviderEntry<TEvent> {
@@ -159,16 +165,15 @@ interface ProviderMemo<TEvent> {
   errorReported: boolean
 }
 
-interface BuiltInUrlSpan {
-  readonly range: LinkRange
+interface BuiltInUrlSpan extends LinkHitBase {
   readonly uri: string
 }
 
 interface RowDiscoveryMemo<TEvent> {
   readonly source: LinkDiscoveryRow
   readonly providers: Map<symbol, ProviderMemo<TEvent>>
-  logical?: ProjectedLogicalLinkLine
-  builtInUrlIter?: Iterator<RegExpMatchArray, unknown> | null
+  logical?: ProjectedLogicalLinkLine | null
+  builtInUrlIter?: Iterator<BuiltInUrlSpan, unknown> | null
   readonly builtInUrlSpans: BuiltInUrlSpan[]
 }
 
@@ -240,10 +245,7 @@ export function createLinkLineSnapshot(line: readonly LinkCell[]): LinkLineSnaps
   })
 }
 
-function normalizeRequest(
-  request: LinkRequest,
-  logical?: ProjectedLogicalLinkLine,
-): NormalizedRequest {
+function normalizeRequest(request: LinkRequest, context?: LinkContext): NormalizedRequest {
   const row = validateIndex('row', request.row)
   const column = validateIndex('column', request.column)
   const line = createLinkLineSnapshot(request.line)
@@ -260,7 +262,14 @@ function normalizeRequest(
   if (osc8Range && !containsColumn(osc8Range, column)) {
     throw new RangeError('osc8Range must contain the queried column')
   }
-  return { column, line, osc8Range, osc8Uri: request.osc8Uri, row, logical }
+  return {
+    column,
+    line,
+    osc8Range: osc8Range && { ...osc8Range, wrapped: request.osc8Range?.wrapped },
+    osc8Uri: request.osc8Uri,
+    row,
+    ...context,
+  }
 }
 
 function copyRange(range: LinkRange, cellCount: number): LinkRange {
@@ -283,6 +292,18 @@ function linkText(line: LinkLineSnapshot, range: LinkRange): string {
   return line.text.slice(start, end)
 }
 
+export function cellIndex(cells: readonly TerminalLogicalCell[], y: number, column: number) {
+  let low = 0
+  let high = cells.length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    const cell = cells[mid]!
+    if (cell.y < y || (cell.y === y && cell.x + cell.width <= column)) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
 function firstCellEndingAfter(cells: readonly TerminalLogicalCell[], offset: number): number {
   let low = 0
   let high = cells.length
@@ -294,19 +315,22 @@ function firstCellEndingAfter(cells: readonly TerminalLogicalCell[], offset: num
   return low
 }
 
-function logicalViewportRanges(
+export function logicalViewportRanges(
   logical: ProjectedLogicalLinkLine,
   start: number,
   end: number,
 ): readonly LinkViewportRange[] {
   const { cells } = logical.line
   const ranges: Array<{ row: number; start: number; end: number }> = []
-  for (let index = firstCellEndingAfter(cells, start); index < cells.length; index += 1) {
+  const first = Math.max(
+    firstCellEndingAfter(cells, start),
+    cellIndex(cells, logical.viewportFirstRow, 0),
+  )
+  for (let index = first; index < cells.length; index += 1) {
     const cell = cells[index]!
     if (cell.textStart >= end) break
     const row = cell.y - logical.viewportFirstRow
     if (row >= logical.viewportRows) break
-    if (row < 0) continue
     const last = ranges.at(-1)
     const endColumn = cell.x + cell.width - 1
     if (last?.row === row) {
@@ -317,6 +341,35 @@ function logicalViewportRanges(
   }
   for (const range of ranges) Object.freeze(range)
   return Object.freeze(ranges)
+}
+
+function logicalLocation(
+  logical: ProjectedLogicalLinkLine,
+  row: number,
+  textStart: number,
+  textEnd: number,
+) {
+  const ranges = logicalViewportRanges(logical, textStart, textEnd)
+  const segment = ranges.find((span) => span.row === row)
+  if (!segment) return undefined
+  return {
+    range: { start: segment.start, end: segment.end },
+    row,
+    text: logical.line.text.slice(textStart, textEnd),
+    ...(ranges.length > 1 ? { viewportRanges: ranges } : {}),
+  }
+}
+
+// Custom renderers can submit a different row while providers still need native context.
+function matchesWrappedRow(logical: ProjectedLogicalLinkLine, row: number, line: LinkLineSnapshot) {
+  const { cells, firstRow, lastRow, text } = logical.line
+  if (firstRow === lastRow) return false
+  const y = logical.viewportFirstRow + row
+  const first = cellIndex(cells, y, 0)
+  const last = cellIndex(cells, y + 1, 0) - 1
+  if (first > last) return false
+  const native = text.slice(cells[first]!.textStart, cells[last]!.textEnd)
+  return native.trimEnd() === line.text.trimEnd()
 }
 
 function providedLocation(
@@ -333,30 +386,24 @@ function providedLocation(
   const textEnd = validateIndex('range.textEnd', range.textEnd)
   if (!logical || textEnd > logical.line.text.length || textStart >= textEnd)
     throw new RangeError('Logical link range must name a nonempty span of the logical line')
-  const ranges = logicalViewportRanges(logical, textStart, textEnd)
-  const segment = ranges.find((span) => span.row === row && containsColumn(span, column))
-  if (!segment) return undefined
-  return {
-    range: { start: segment.start, end: segment.end },
-    row,
-    text: logical.line.text.slice(textStart, textEnd),
-    ...(ranges.length > 1 ? { viewportRanges: ranges } : {}),
-  }
+  const location = logicalLocation(logical, row, textStart, textEnd)
+  return location && containsColumn(location.range, column) ? location : undefined
 }
 
 function resolveOsc8<TEvent>(
   line: LinkLineSnapshot,
   row: number,
-  range: LinkRange,
+  range: Osc8Range,
   uri: string,
 ): LinkHit<TEvent> {
   if (uri.length === 0) throw new TypeError('osc8Uri must be non-empty')
+  const { start, end, wrapped } = range
   return {
-    range,
+    range: { start, end },
     row,
+    ...(wrapped ?? { text: linkText(line, range) }),
     source: 'osc8',
-    text: linkText(line, range),
-    uri: uri.slice(),
+    uri,
   }
 }
 
@@ -383,32 +430,31 @@ function resolveProvidedLink<TEvent>(
   return undefined
 }
 
-function unmatchedClosingDelimiter(value: string, end: number, closing: string): boolean {
+function lastBalancedEnd(value: string, closing: string): number {
   const opening = closingDelimiters[closing]
-  if (!opening) return false
   let balance = 0
-  for (let index = 0; index < end - 1; index += 1) {
+  let end = 0
+  for (let index = 0; index < value.length; index += 1) {
     const character = value[index]
-    if (character === opening) {
-      balance += 1
-      continue
-    }
-    if (character !== closing) continue
-    if (balance > 0) balance -= 1
+    if (character === opening) balance += 1
+    if (character !== closing || balance === 0) continue
+    balance -= 1
+    end = index + 1
   }
-  return balance === 0
+  return end
 }
 
 function trimUrl(value: string): string {
   let end = value.length
   while (end > 0) {
     const character = value[end - 1]!
-    if (sentencePunctuation.includes(character)) {
-      end -= 1
-      continue
-    }
-    if (!unmatchedClosingDelimiter(value, end, character)) break
+    if (!sentencePunctuation.includes(character) && !closingDelimiters[character]) break
     end -= 1
+  }
+  if (end === value.length) return value
+  // A wrapped URL can have a long suffix. Scan at most once per delimiter kind.
+  for (const closing of Object.keys(closingDelimiters)) {
+    if (value.includes(closing, end)) end = Math.max(end, lastBalancedEnd(value, closing))
   }
   return value.slice(0, end)
 }
@@ -424,24 +470,46 @@ function rangeForTextSpan(
   return { end, start }
 }
 
-function builtInUrlSpan(
-  line: LinkLineSnapshot,
-  match: RegExpMatchArray,
-): BuiltInUrlSpan | undefined {
-  const uri = trimUrl(match[0])
-  if (uri.length === 0 || match.index === undefined) return undefined
-  const range = rangeForTextSpan(line, match.index, match.index + uri.length)
-  return range && { range, uri }
+function* urlMatches(text: string) {
+  for (const match of text.matchAll(builtInUrlPattern)) {
+    const uri = trimUrl(match[0])
+    if (uri.length === 0 || match.index === undefined) continue
+    yield { uri, start: match.index, end: match.index + uri.length }
+  }
 }
 
-function urlHit<TEvent>({ range, uri }: BuiltInUrlSpan, row: number): LinkHit<TEvent> {
-  return { range, row, source: 'url', text: uri, uri }
+export function* wrappedUrlSpans(
+  logical: ProjectedLogicalLinkLine,
+  row: number,
+  column?: number,
+): Generator<BuiltInUrlSpan> {
+  for (const { uri, start, end } of urlMatches(logical.line.text)) {
+    const location = logicalLocation(logical, row, start, end)
+    if (!location || (column !== undefined && !containsColumn(location.range, column))) continue
+    yield { ...location, uri }
+    if (column !== undefined) return
+  }
+}
+
+function* builtInUrlSpans({
+  logical,
+  line,
+  row,
+  urls,
+}: NormalizedRequest): Generator<BuiltInUrlSpan> {
+  // A rejected native snapshot cannot prove where a URL ends. Standalone row readers omit it.
+  if (logical === null) return
+  if (urls) return yield* urls
+  if (logical && matchesWrappedRow(logical, row, line)) return yield* wrappedUrlSpans(logical, row)
+  for (const { uri, start, end } of urlMatches(line.text)) {
+    const range = rangeForTextSpan(line, start, end)
+    if (range) yield { range, row, text: uri, uri }
+  }
 }
 
 function resolveBuiltInUrl<TEvent>(request: NormalizedRequest): LinkHit<TEvent> | undefined {
-  for (const match of request.line.text.matchAll(builtInUrlPattern)) {
-    const span = builtInUrlSpan(request.line, match)
-    if (span && containsColumn(span.range, request.column)) return urlHit(span, request.row)
+  for (const span of builtInUrlSpans(request)) {
+    if (containsColumn(span.range, request.column)) return { ...span, source: 'url' }
   }
   return undefined
 }
@@ -462,24 +530,23 @@ function firstUrlEndingAtOrAfter(
 
 function discoverBuiltInUrl<TEvent>(
   memo: RowDiscoveryMemo<TEvent>,
-  { column, row }: LinkDiscoveryCell,
+  request: NormalizedRequest,
 ): LinkHit<TEvent> | undefined {
+  const { column } = request
   const spans = memo.builtInUrlSpans
   let span = firstUrlEndingAtOrAfter(spans, column)
-  const { line } = memo.source
-  if (memo.builtInUrlIter === undefined) memo.builtInUrlIter = line.text.matchAll(builtInUrlPattern)
+  if (memo.builtInUrlIter === undefined) memo.builtInUrlIter = builtInUrlSpans(request)
   while (!span && memo.builtInUrlIter) {
     const next = memo.builtInUrlIter.next()
     if (next.done) {
       memo.builtInUrlIter = null
       break
     }
-    const candidate = builtInUrlSpan(line, next.value)
-    if (!candidate) continue
+    const candidate = next.value
     spans.push(candidate)
     if (candidate.range.end >= column) span = candidate
   }
-  if (span && containsColumn(span.range, column)) return urlHit(span, row)
+  if (span && containsColumn(span.range, column)) return { ...span, source: 'url' }
   return undefined
 }
 
@@ -501,6 +568,12 @@ export class LinkResolver<TEvent = unknown> {
 
   get hasProviders(): boolean {
     return this.providers.length > 0
+  }
+
+  canActivateLink(hit?: LinkHit<TEvent>): boolean {
+    if (this.disposed) return false
+    if (this.activateUri) return true
+    return hit ? hit.source === 'provider' : this.hasProviders
   }
 
   invalidate(): number {
@@ -530,10 +603,10 @@ export class LinkResolver<TEvent = unknown> {
   async resolve(
     requestValue: LinkRequest,
     isRequestCurrent?: () => boolean,
-    logical?: ProjectedLogicalLinkLine,
+    context?: LinkContext,
   ): Promise<LinkResolution<TEvent>> {
     this.ensureActive('resolve')
-    const request = normalizeRequest(requestValue, logical)
+    const request = normalizeRequest(requestValue, context)
     const generation = this.invalidate()
     if (!this.canContinue(generation, isRequestCurrent)) return { generation }
     const { column, line, osc8Range, osc8Uri, row } = request
@@ -576,8 +649,8 @@ export class LinkResolver<TEvent = unknown> {
         const hit = resolveOsc8<TEvent>(line, row, osc8.range, osc8.uri)
         return { cell, resolution: { generation, hit } }
       }
-      if (providers.length && memo.providers.size === 0) memo.logical = memo.source.getLogicalLine()
-      const request = { column, row, line, logical: memo.logical }
+      if (!('logical' in memo)) memo.logical = memo.source.getLogicalLine()
+      const request = { column, row, line, logical: memo.logical, urls: memo.source.urls }
       for (const entry of providers) {
         if (!isCurrent()) return undefined
         const cached = memo.providers.get(entry.token)
@@ -588,7 +661,7 @@ export class LinkResolver<TEvent = unknown> {
         if (hit && isCurrent()) return { cell, resolution: { generation, hit } }
       }
       if (!isCurrent()) return undefined
-      const hit = discoverBuiltInUrl(memo, cell)
+      const hit = discoverBuiltInUrl(memo, request)
       if (hit) return { cell, resolution: { generation, hit } }
     }
     return undefined
@@ -647,7 +720,7 @@ export class LinkResolver<TEvent = unknown> {
     isCurrent: () => boolean,
   ): Promise<ProviderMemo<TEvent> | undefined> {
     try {
-      const logical = request.logical
+      const logical = request.logical ?? undefined
       const context = logical && {
         logicalLine: logical.line,
         bufferRow: logical.viewportFirstRow + request.row,

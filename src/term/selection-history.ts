@@ -12,6 +12,9 @@ import type {
   TerminalSelectionReleaseInput,
 } from './types.js'
 
+export const SelectionEnd = { start: 'start', end: 'end' } as const
+export type SelectionEnd = (typeof SelectionEnd)[keyof typeof SelectionEnd]
+
 export interface SelectionIdentity {
   readonly generation: number
   readonly layout: number
@@ -48,6 +51,8 @@ export function ownedSelectionCoordinates(
   })
 }
 
+export const staleSelection = 'selection.identity'
+
 export function assertSelectionIdentity(
   expected: SelectionIdentity,
   actual: SelectionIdentity,
@@ -59,7 +64,7 @@ export function assertSelectionIdentity(
   )
     return
   throw createGhosttyError(
-    'selection.identity',
+    staleSelection,
     `Selection identity changed (${expected.generation}/${expected.layout}/${expected.revision} to ${actual.generation}/${actual.layout}/${actual.revision})`,
   )
 }
@@ -109,6 +114,19 @@ export class NativeSelectionHistory {
   selectRange(start: SelectionPoint, end: SelectionPoint): boolean {
     return this.session.selectRange(start, end).selectionInstalled
   }
+
+  selectionAdjust(fixed: SelectionEnd, point: SelectionPoint, expected: SelectionIdentity) {
+    // A worker can accept several moves before displaying the first one.
+    const selection = this.session.selectionCoordinates()
+    if (!selection || selection.rectangle) return undefined
+    const anchor = selection[fixed]
+    const before = (point.y - anchor.y || point.x - anchor.x) < 0
+    const start = before ? point : anchor
+    const end = before ? anchor : point
+    this.updateGesture(expected, () => this.session.selectRange(start, end))
+    return before ? SelectionEnd.end : SelectionEnd.start
+  }
+
   selectLines(startRow: number, endRow: number): boolean {
     return this.session.selectLines(startRow, endRow).selectionInstalled
   }

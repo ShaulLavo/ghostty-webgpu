@@ -416,3 +416,17 @@ it('keeps a direct word press independent of mouse click history', async () => {
   performClick(gesture!, 8, 0, 500n)
   expect(gesture!.getSelection()).toBe('alpha')
 })
+
+it('keeps the word drag active after selecting a link label on press', async () => {
+  const terminal = await createSelectionTerminal(24, 3)
+  terminal.write('open link here')
+  gesture!.press({
+    ...pressEvent(1, 0, 100n),
+    word: true,
+    initialRange: { start: { x: 0, y: 0 }, end: { x: 8, y: 0 } },
+  })
+  expect(gesture!.getSelection()).toBe('open link')
+  gesture!.drag(dragEvent(24, 3, 11, 0))
+  expect(gesture!.getSelection()).toBe('open link here')
+  gesture!.release()
+})

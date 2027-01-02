@@ -833,6 +833,8 @@ export class TerminalWorkerRuntime {
         return native.commands.getSelection(...request.args)
       case WorkerCommand.selectionSnapshot:
         return native.selectionSnapshot(...request.args)
+      case WorkerCommand.selectionAdjust:
+        return native.selectionGesture.selectionAdjust(...request.args)
       case WorkerCommand.selectionPress:
         return native.selectionGesture.selectionPress(...request.args)
       case WorkerCommand.selectionDrag:

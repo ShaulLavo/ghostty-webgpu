@@ -258,6 +258,7 @@ function createLinkHarness(session: TerminalSession<Event>, lines: readonly stri
     root,
     session: {
       activateLink: (resolution, event) => session.activateLink(resolution, event),
+      canActivateLink: (hit) => session.canActivateLink(hit),
       findNextLink: (cells) =>
         session.findNextLink(
           cells,

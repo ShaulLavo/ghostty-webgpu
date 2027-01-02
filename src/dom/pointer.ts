@@ -1,3 +1,4 @@
+import type { SelectionPressEvent } from '../core/selection.js'
 import type { TerminalScrollbar } from '../core/types.js'
 import type { TouchMenuController } from './touch/menu.js'
 import type {
@@ -61,6 +62,7 @@ export interface TerminalPointerControllerOptions {
   readonly onError?: (cause: unknown, operation: string) => void
   readonly onOwnerChange?: (owner: TerminalPointerOwner) => void
   readonly onTouchMenu?: TouchMenuController['open']
+  readonly touchLinkRange?: (pointerId: number) => SelectionPressEvent['initialRange']
   readonly shouldSelectWord?: (
     projection: TerminalPointerProjection,
     layout: CommittedPointerLayout,
@@ -335,6 +337,7 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly session: TerminalPointerSession
   private readonly signal?: AbortSignal
   private readonly onTouchMenu?: TerminalPointerControllerOptions['onTouchMenu']
+  private readonly touchLinkRange?: TerminalPointerControllerOptions['touchLinkRange']
   private readonly shouldSelectWord?: TerminalPointerControllerOptions['shouldSelectWord']
   private readonly onTouchScroll?: () => void
   private readonly onTouchTap?: TerminalPointerControllerOptions['onTouchTap']
@@ -359,6 +362,7 @@ class PointerRoutingController implements TerminalPointerController {
     this.onError = options.onError
     this.onOwnerChange = options.onOwnerChange
     this.onTouchMenu = options.onTouchMenu
+    this.touchLinkRange = options.touchLinkRange
     this.shouldSelectWord = options.shouldSelectWord
     this.onTouchScroll = options.onTouchScroll
     this.touchHistory = options.touchHistory
@@ -516,7 +520,7 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = projectPointerPosition(event, layout)
     if (this.shouldSelectWord?.(projection, layout) === false) return
     this.setOwner(TerminalPointerOwner.selection)
-    this.selection.press(projection.selection, true)
+    this.selection.press(projection.selection, true, this.touchLinkRange?.(event.pointerId))
   }
 
   private clearTouch(): void {
@@ -570,9 +574,9 @@ class PointerRoutingController implements TerminalPointerController {
     }
     const tap = touch.isTap(event)
     this.finishPointer(event.pointerId)
-    if (!tap) return
+    if (!tap || event.defaultPrevented) return
     const pendingLink = this.onTouchTap?.()
-    if (rootTouch || this.disposed || event.defaultPrevented || !this.routesToMouse(event)) return
+    if (rootTouch || this.disposed || !this.routesToMouse(event)) return
     const projection = this.projectionFor(event)
     if (!projection) return
     const report = (claimed: boolean) => {
