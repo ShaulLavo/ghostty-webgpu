@@ -233,6 +233,7 @@ class BrowserLinkController implements DomLinkController {
   private activation?: PointerLinkActivation
   private activationActive = false
   private activationSequence = 0
+  private touchRelease?: PointerLinkActivation
   private claimedClick?: PointerLinkActivation
   private claimedClickTimer?: number
   private pointerSequence?: number
@@ -303,7 +304,7 @@ class BrowserLinkController implements DomLinkController {
   }
 
   get pendingTouchLink(): Promise<boolean> | undefined {
-    const claimed = this.claimedClick
+    const claimed = this.touchRelease
     if (!claimed?.touch || !(claimed.target instanceof Promise)) return undefined
     return claimed.target.then(
       (target) => claimed.sequence !== this.activationSequence || this.canActivateTouch(target),
@@ -312,8 +313,12 @@ class BrowserLinkController implements DomLinkController {
 
   touchHit(pointerId: number): LinkHit<Event> | undefined {
     const active = this.activation
-    if (!active?.touch || active.pointerId !== pointerId || !this.sameFrame(active))
-      return undefined
+    if (!active?.touch || active.pointerId !== pointerId) return undefined
+    // Focusing may repaint the cursor between pointerdown and hold without changing any cells.
+    const sameContent = this.options.getProjection
+      ? linkProjectionEquals(active.projection, this.readProjection())
+      : active.frameRevision === this.frameRevision
+    if (!sameContent) return undefined
     const { target } = active
     if (target instanceof Promise || !target.resolution) return undefined
     const current = this.options.session.isLinkCurrent(target.resolution)
@@ -476,6 +481,7 @@ class BrowserLinkController implements DomLinkController {
 
   private readonly handleActivationPointerDown = (event: PointerEvent): void => {
     this.claimedClick = undefined
+    this.touchRelease = undefined
     this.activationSequence += 1
     this.finishActivationGesture()
     const touch = isTouch(event)
@@ -534,10 +540,18 @@ class BrowserLinkController implements DomLinkController {
     const claimed = this.activation
     if (claimed.touch && !this.options.isTouchTap?.(event)) return
     if (claimed.touch && !this.claimsTouchTap(claimed)) return this.finishActivationGesture()
-    this.lastPoint = claimed.touch ? undefined : { clientX: event.clientX, clientY: event.clientY }
+    if (claimed.touch) {
+      // Safari can skip the compatibility click entirely after touch capture.
+      this.lastPoint = undefined
+      this.touchRelease = claimed
+      if (!(claimed.target instanceof Promise)) event.preventDefault()
+      this.finishActivationGesture(true)
+      void this.activatePointer(claimed, event)
+      return
+    }
+    this.lastPoint = { clientX: event.clientX, clientY: event.clientY }
     this.claimedClick = claimed
-    if (!claimed.touch) this.consumeActivationEvent(event)
-    else if (!(claimed.target instanceof Promise)) event.preventDefault()
+    this.consumeActivationEvent(event)
     this.finishActivationGesture(true)
     this.scheduleClaimedClickExpiry(claimed)
   }
@@ -565,19 +579,13 @@ class BrowserLinkController implements DomLinkController {
 
   private readonly handleWindowBlur = (): void => {
     this.claimedClick = undefined
+    this.touchRelease = undefined
     this.activationSequence += 1
     this.finishActivationGesture()
   }
 
   private readonly handleClick = (event: MouseEvent): void => {
     const claimed = this.claimedClick
-    if (
-      claimed?.touch &&
-      event instanceof PointerEvent &&
-      isTouch(event) &&
-      event.pointerId !== claimed.pointerId
-    )
-      return
     this.clearClaimedClickTimer()
     this.claimedClick = undefined
     if (!claimed) {
@@ -756,6 +764,7 @@ class BrowserLinkController implements DomLinkController {
   private releasePointerActivation(activation: PointerLinkActivation): void {
     if (this.pointerSequence !== activation.sequence) return
     this.pointerSequence = undefined
+    this.touchRelease = undefined
     this.syncActivationState()
     if (this.lastPoint && !this.disposed) this.requestResolution(this.lastPoint)
   }
@@ -811,6 +820,7 @@ class BrowserLinkController implements DomLinkController {
     if (!preserveClick) this.clearClaimedClickTimer()
     if (!preserveClick && this.pointerSequence !== undefined) {
       this.pointerSequence = undefined
+      this.touchRelease = undefined
       this.claimedClick = undefined
       this.activationSequence += 1
       this.pendingGeneration = undefined
@@ -834,12 +844,7 @@ class BrowserLinkController implements DomLinkController {
     // Expire the claim if the embedding page suppresses click after pointerup.
     this.claimedClickTimer = this.view.setTimeout(() => {
       this.claimedClickTimer = undefined
-      if (this.claimedClick !== claimed) return
-      if (!claimed.touch || !(claimed.target instanceof Promise))
-        return this.finishActivationGesture()
-      // Release the click, but let the pending hit test decide whether the app gets a tap.
-      this.claimedClick = undefined
-      void claimed.target.then(() => this.releasePointerActivation(claimed))
+      if (this.claimedClick === claimed) this.finishActivationGesture()
     }, 0)
   }
 

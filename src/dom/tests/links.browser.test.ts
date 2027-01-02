@@ -165,18 +165,17 @@ describe('touch links', () => {
   const uri = 'https://native.test'
   const text = `\x1b]8;;${uri}\x07link label\x1b]8;;\x07`
 
-  it('passes one matching click to the opener without a keyboard modifier', async () => {
+  it('opens on touch release even without a click and ignores compatibility clicks', async () => {
     const activateUri = vi.fn()
     const { canvas, controller } = await touchHarness({ activateUri, text })
     sendTouch(canvas, 'pointerdown')
-    sendTouch(canvas, 'pointerup')
+    const release = sendTouch(canvas, 'pointerup')
     const pending = controller.pendingTouchLink
     sendTouch(canvas, 'pointerleave')
-    sendTouch(canvas, 'click', 2)
-    const click = sendTouch(canvas, 'click')
-    sendTouch(canvas, 'click')
     await expect(pending).resolves.toBe(true)
-    expect(activateUri.mock.calls).toEqual([[uri, click]])
+    expect(activateUri.mock.calls).toEqual([[uri, release]])
+    sendTouch(canvas, 'click')
+    expect(activateUri).toHaveBeenCalledTimes(1)
   })
 
   it('allows a hold when an explicit modifier rejects taps', async () => {
@@ -237,10 +236,10 @@ describe('touch links', () => {
     await expect.poll(() => controller.touchHit(1)?.source).toBe('provider')
     first.resolve([{ activate: stale, range }])
     await expect(pending).resolves.toBe(true)
-    sendTouch(canvas, 'pointerup')
-    const click = sendTouch(canvas, 'click')
+    const release = sendTouch(canvas, 'pointerup')
+    sendTouch(canvas, 'click')
     await expect.poll(() => activate.mock.calls.length).toBe(1)
-    expect(activate.mock.calls[0]![0]).toBe(click)
+    expect(activate.mock.calls[0]![0]).toBe(release)
     expect(stale).not.toHaveBeenCalled()
   })
 

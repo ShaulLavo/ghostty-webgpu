@@ -554,9 +554,9 @@ class PointerRoutingController implements TerminalPointerController {
     }
     const tap = touch.isTap(event)
     this.finishPointer(event.pointerId)
-    if (!tap) return
+    if (!tap || event.defaultPrevented) return
     const pendingLink = this.onTouchTap?.()
-    if (rootTouch || this.disposed || event.defaultPrevented || !this.routesToMouse(event)) return
+    if (rootTouch || this.disposed || !this.routesToMouse(event)) return
     const projection = this.projectionFor(event)
     if (!projection) return
     const report = (claimed: boolean) => {
