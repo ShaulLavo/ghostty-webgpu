@@ -71,7 +71,12 @@ export function registerTerminalHotkeys(
     dispatcher = options.dispatcher
   } else {
     let focus: { element: Element | null; current: () => boolean } | undefined
+    const blockedReplay = new WeakSet<KeyboardEvent>()
     const standalone = createBrowserDispatcher({
+      // Local chords still work while input is off, but their buffered keys must stay local.
+      beforeKey: (event) => {
+        if (event.type === 'keydown' && options.connection.disabled) blockedReplay.add(event)
+      },
       // Reset can replace the program without moving DOM focus. Drop any chord prefix too.
       currentFocus: () => {
         const element = options.element.ownerDocument.activeElement
@@ -82,13 +87,10 @@ export function registerTerminalHotkeys(
       root: options.element,
       platform,
       keymap: (options.keymap ?? defaults).concat(options.bindings ?? []),
-      replay: (_input, event) =>
-        send(() =>
-          options.terminal.sendGeneratedInput({
-            type: 'key',
-            input: keyFromEvent(event),
-          }),
-        ),
+      replay: (_input, event) => {
+        if (blockedReplay.has(event)) return
+        send(() => options.terminal.sendGeneratedInput({ type: 'key', input: keyFromEvent(event) }))
+      },
     })
     dispatcher = standalone
     disposeDispatcher = standalone.dispose

@@ -44,8 +44,10 @@ and local history scrolling keep working. On the alternate screen, scrolling sen
 The touch menu offers only Copy when there is a selection and stays closed otherwise.
 
 While input is disabled, `key()`, `paste()`, `sendInput()` and `sendGeneratedInput()` return
-empty bytes except for key releases. Output, focus reports and replies to terminal queries
-still work.
+empty bytes except for key releases. If you forward keys with `key()` or `sendGeneratedInput()`,
+send a release only for a press you sent to the program. Releases go through while input is
+off, so forwarding a release for a blocked press can give the program an unmatched key event.
+Output, focus reports and replies to terminal queries still work.
 
 Call `reset()` before starting a different program in the same terminal. Reset discards pending
 touch or hotkey clipboard reads and clicks waiting on link resolution. The browser may still

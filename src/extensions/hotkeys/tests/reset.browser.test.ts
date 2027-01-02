@@ -97,6 +97,30 @@ it('keeps an unfinished standalone chord from reaching the next program', async 
   expect(output).toEqual(['\x0c'])
 })
 
+const clearChord = {
+  keys: 'Ctrl+B Ctrl+L',
+  command: 'terminal.clear',
+  context: 'Terminal',
+  source: 'user',
+} as const
+
+it.each([true, false])(
+  'checks input at the time of a replayed prefix (disabled=%s)',
+  async (initiallyDisabled) => {
+    let disabled = initiallyDisabled
+    const { key, output } = await open(
+      { mode: 'standalone', platform: 'linux', bindings: [clearChord] },
+      () => disabled,
+    )
+    key('keydown', 'b')
+    key('keyup', 'b')
+    expect(output).toEqual([])
+    disabled = false
+    key('keydown', 'x')
+    expect(output).toEqual(initiallyDisabled ? ['\x18'] : ['\x02', '\x18'])
+  },
+)
+
 it('keeps local scrolling and clear chords active while input is off', async () => {
   const clear = vi.fn()
   const { terminal, key, output } = await open(
@@ -104,9 +128,7 @@ it('keeps local scrolling and clear chords active while input is off', async () 
       mode: 'standalone',
       platform: 'linux',
       clear,
-      bindings: [
-        { keys: 'Ctrl+B Ctrl+L', command: 'terminal.clear', context: 'Terminal', source: 'user' },
-      ],
+      bindings: [clearChord],
     },
     () => true,
   )
