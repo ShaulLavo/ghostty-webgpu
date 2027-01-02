@@ -378,8 +378,6 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   isTouchTap(event: PointerEvent): boolean {
-    // Resolve a queued hold before the link controller drops its hit on pointerup.
-    if (this.touch?.start.pointerId === event.pointerId) this.touch.update(event)
     return this.touch?.isTap(event) === true
   }
 

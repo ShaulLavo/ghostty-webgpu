@@ -83,7 +83,8 @@ function grip(menu: TerminalTouchMenu, end: End) {
     target.style.display = cell ? 'block' : 'none'
     if (!cell) return
     const x = cell.left + (start ? 0 : cell.width)
-    const y = cell.top + (start ? -radius : cell.height + radius)
+    const top = target.ownerDocument.defaultView?.visualViewport?.offsetTop ?? 0
+    const y = Math.max(top + radius, cell.top + (start ? -radius : cell.height + radius))
     const size = (radius * 2) / zoom
     target.style.width = target.style.height = size + 'px'
     target.style.left = (x - origin.left - radius) / zoom - menu.element.clientLeft + 'px'
@@ -109,7 +110,7 @@ function isStale(cause: unknown) {
 
 interface Drag {
   readonly pointerId: number
-  readonly identity: SelectionIdentity
+  identity: SelectionIdentity
   readonly dx: number
   readonly dy: number
   fixed: End
@@ -203,7 +204,11 @@ export function mountHandles(
     current.event = event
     current.lifted = event.type === 'pointerup'
     if (current.retry === grid.identity.revision) return
-    if (current.retry !== undefined) current.anchor = grid.selection[current.fixed]
+    // A submitted selection can move with output, including when history is pruned.
+    if (current.retry !== undefined || grid.identity.revision !== current.identity.revision) {
+      current.anchor = grid.selection[current.fixed]
+      current.identity = grid.identity
+    }
     if (current.retry === undefined && cell.x === current.last.x && cell.y === current.last.y)
       return settle(current)
     current.retry = undefined

@@ -72,18 +72,18 @@ Options controlling renderer backend selection, presentation scheduling, and WAS
 
 ## Input, links, clipboard & extensions
 
-| Option                     | Entry | Purpose                                                                                 | Default                         |
-| -------------------------- | ----- | --------------------------------------------------------------------------------------- | ------------------------------- |
-| `accessibility`            | Both  | Screen-reader text mirror and live-region config (`{}` to enable) or `false`            | Disabled                        |
-| `inputHooks.inputDisabled` | Both  | Return `true` to pause user and programmatic input while keeping selection and Copy     | Input enabled                   |
-| `keyboard`                 | Both  | Set `false` to disable built-in keyboard listeners                                      | `true`                          |
-| `links`                    | Both  | Link activation handler and custom resolution options                                   | Built-in URL and OSC 8 handling |
-| `linkActivationModifier`   | Both  | Predicate deciding when a click activates a link (for example `e => e.metaKey`)         | Unmodified click                |
-| `selectionModifier`        | Both  | Return `true` to select or scroll locally while a program reads the mouse               | Shift, also Option-drag on Mac  |
-| `clipboardWrite`           | Main  | Host policy for OSC 52 clipboard writes                                                 | Denied                          |
-| `copySelection`            | Both  | Receive selected text for touch Copy, browser Copy or Cut and copy shortcuts            | Browser clipboard               |
-| `touchMenu`                | Both  | Customize the long-press menu or set `false` to hide it                                 | Built-in with keyboard input    |
-| `extensions`               | Both  | Initial native extensions (for example `readline()` from `@ghostty-webgpu/line-editor`) | None                            |
+| Option                     | Entry | Purpose                                                                                 | Default                                                 |
+| -------------------------- | ----- | --------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `accessibility`            | Both  | Screen-reader text mirror and live-region config (`{}` to enable) or `false`            | Disabled                                                |
+| `inputHooks.inputDisabled` | Both  | Return `true` to pause user and programmatic input while keeping selection and Copy     | Input enabled                                           |
+| `keyboard`                 | Both  | Set `false` to disable built-in keyboard listeners                                      | `true`                                                  |
+| `links`                    | Both  | Link activation handler and custom resolution options                                   | Built-in URL and OSC 8 handling                         |
+| `linkActivationModifier`   | Both  | Predicate deciding when a click activates a link (for example `e => e.metaKey`)         | Tap, Cmd-click on Apple devices or Ctrl-click elsewhere |
+| `selectionModifier`        | Both  | Return `true` to select or scroll locally while a program reads the mouse               | Shift, also Option-drag on Mac                          |
+| `clipboardWrite`           | Main  | Host policy for OSC 52 clipboard writes                                                 | Denied                                                  |
+| `copySelection`            | Both  | Receive selected text for touch Copy, browser Copy or Cut and copy shortcuts            | Browser clipboard                                       |
+| `touchMenu`                | Both  | Customize the long-press menu or set `false` to hide it                                 | Built-in with keyboard input                            |
+| `extensions`               | Both  | Initial native extensions (for example `readline()` from `@ghostty-webgpu/line-editor`) | None                                                    |
 
 ### Select and copy text
 
@@ -95,11 +95,11 @@ With built-in input enabled, use Copy in the focused terminal, Cmd+C on Mac or C
 
 ### Touch clipboard
 
-Hold a word to select it. Drag before lifting to extend the selection. Lift to see Paste and, if text is selected, Copy. A hold on empty space keeps the current selection. This also works on the alternate screen and in programs that read the mouse.
+Hold a word or link to select it. Drag before lifting to extend by word, or lift and drag either handle to adjust the selection by cell. Lift to see Paste and, if text is selected, Copy. A hold on empty space keeps the current selection. This also works on the alternate screen and in programs that read the mouse.
 
 Paste needs a secure context and reads the clipboard only when tapped. A terminal reset discards any pending paste. The browser may ask for confirmation. With the menu open, use Tab to reach the buttons and Escape to dismiss it. The terminal applies the same rules as for keyboard paste, including bracketed paste.
 
-Pass a `touchMenu` callback to style the supplied `element` or replace its children. Attach the available actions to buttons inside the element as click listeners. The callback receives `copy` when text is selected and `paste` when input is enabled. Both require a trusted click. Call `dismiss()` to close the menu. Its `signal` aborts when it closes. Either `touchMenu: false` or `keyboard: false` hides the menu.
+Pass a `touchMenu` callback to style the supplied `element` or replace its children. Attach the available actions to buttons inside the element as click listeners. The callback receives `copy` when text is selected and `paste` when input is enabled. Both require a trusted click. Call `dismiss()` to close the menu. Its `signal` aborts when it closes. Either `touchMenu: false` or `keyboard: false` hides the menu and handles.
 
 ## Streaming & telemetry
 

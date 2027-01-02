@@ -609,7 +609,11 @@ class BrowserLinkController implements DomLinkController {
   }
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
-    if (isTouch(event)) return
+    if (isTouch(event)) {
+      if (this.activation?.pointerId === event.pointerId && !this.options.isTouchTap?.(event))
+        this.finishActivationGesture()
+      return
+    }
     // Click follows pointerup in the same task; a later move means it never arrived.
     if (this.claimedClick) this.finishActivationGesture()
     const point = { clientX: event.clientX, clientY: event.clientY }

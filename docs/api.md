@@ -544,12 +544,15 @@ with a delayed value. These user actions are independent of the OSC 52 `clipboar
 
 ### Touch selection and paste
 
-Tap to focus the input. A tap on a link follows the configured link policy. A program that
+Tap to focus the input. Tap a link to open it when a handler is configured. A custom
+`linkActivationModifier` applies to touch taps too. A program that
 reads the mouse receives other taps as clicks. Drag vertically to scroll, or pinch to zoom.
 
-Hold a word for half a second to select it. Drag before lifting to extend the selection.
-Holding inside a selection or on empty space keeps the current selection. Lift to see Paste
-and, when text is selected, Copy. This gesture stays local on both screens, including in
+Hold a word for half a second to select it. A code such as `AB12-CD34` stays together.
+Holding a resolved link selects its visible label. Drag before lifting to extend by word.
+Holding inside a selection or on empty space keeps the current selection. Lift to see Copy
+and Paste. Drag either handle to adjust a linear selection by cell. Only selected text can
+be copied. This gesture stays local on both screens, including in
 programs that read the mouse. Opening the menu leaves keyboard focus where it was.
 Use Tab to reach the controls, Enter to activate a button or Escape to dismiss the menu.
 If a control has focus when the menu closes, focus returns to the terminal input.
@@ -562,7 +565,7 @@ through the same input owner, extensions and encoding as a browser paste, includ
 paste mode. Copy uses `copySelection` when supplied. The default actions use the Clipboard API
 in a secure context. A failed read reports `input.paste` through the terminal's error event.
 
-Both entries accept `touchMenu: false` to hide the menu. Disabling built-in input with
+Both entries accept `touchMenu: false` to hide the menu and handles. Disabling built-in input with
 `keyboard: false` also hides it. To customize the menu, pass a function receiving a
 `TerminalTouchMenu` before display. Style `element` or replace its children. Attach the available actions
 (`paste` and `copy` are both optional) as click listeners inside the element. Each action requires a trusted
