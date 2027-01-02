@@ -1,7 +1,11 @@
 import type { TerminalLogicalCell } from '../core/types.js'
-import type { LinkRange, LinkViewportRange } from './links.js'
+import {
+  cellIndex,
+  logicalViewportRanges,
+  type LinkRange,
+  type LinkViewportRange,
+} from './links.js'
 import type { NativeLinkSnapshotSource } from './link-snapshot.js'
-import { cellIndex, logicalViewportRanges } from './link-projection.js'
 
 export interface Osc8Range extends LinkRange {
   readonly wrapped?: {
@@ -17,7 +21,7 @@ export function readOsc8Range(
   columns: number,
   uri: string,
   continuations?: Map<number, Osc8Range>,
-): Osc8Range {
+): Osc8Range | undefined {
   const cached = column === 0 && continuations?.get(row)
   if (cached) return cached
   const { linkAt, grid } = source
@@ -40,6 +44,12 @@ export function readOsc8Range(
   const y = logical.viewportFirstRow + row
   let first = cellIndex(cells, y, start)
   let last = cellIndex(cells, y, end)
+  // Ghostty can attach the URI to the spacer itself. Only real cells belong to the label.
+  if (cells[last]?.y !== y) {
+    if (column === end) return undefined
+    last -= 1
+    end -= 1
+  }
   if (cells[first]?.y !== y || cells[last]?.y !== y) return range
   const matches = (cell: TerminalLogicalCell | undefined) => {
     if (!cell) return false
@@ -48,7 +58,7 @@ export function readOsc8Range(
   }
   while (matches(cells[first - 1])) first -= 1
   while (matches(cells[last + 1])) last += 1
-  if (cells[first]!.y === cells[last]!.y) return range
+  if (cells[first]!.y === cells[last]!.y) return Object.freeze({ start, end })
   const textStart = cells[first]!.textStart
   const textEnd = cells[last]!.textEnd
   const wrapped = Object.freeze({

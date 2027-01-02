@@ -114,6 +114,24 @@ describe.each([{ worker: false }, { worker: true }])(
       expect((await resolve(2, 4)).hit).toBeUndefined()
     })
 
+    it('excludes the OSC 8 margin spacer before a wide glyph', async () => {
+      const { resolve, discover } = await setup(
+        worker,
+        '123456789 \x1b]8;;https://hidden.test\x07a界b\x1b]8;;\x07',
+      )
+      const viewportRanges = [
+        { row: 0, start: 10, end: 10 },
+        { row: 1, start: 0, end: 2 },
+      ]
+      for (const { row, start, end } of viewportRanges) {
+        const hit = { text: 'a界b', range: { start, end }, viewportRanges }
+        expect((await resolve(row, start)).hit).toMatchObject(hit)
+        expect((await discover({ row, column: start }))?.resolution.hit).toMatchObject(hit)
+      }
+      expect((await resolve(0, 11)).hit).toBeUndefined()
+      expect(await discover({ row: 0, column: 11 })).toBeUndefined()
+    })
+
     it('keeps provider priority and distinguishes a registered provider from a URI opener', async () => {
       const { api, resolve } = await setup(worker, 'https://example.test')
       expect(api.canActivateLink()).toBe(false)

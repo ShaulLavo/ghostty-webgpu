@@ -105,7 +105,15 @@ export function captureNativeLinkSnapshot(
     : snapshotLinkContext(source, row, request.includeLogicalLine, column)
   if (source.revision !== projection.revision) return undefined
   if (!linkProjectionEquals(projection, getProjection())) return undefined
-  return Object.freeze({ column, row, projection, line, osc8Uri, osc8Range, ...context })
+  return Object.freeze({
+    column,
+    row,
+    projection,
+    line,
+    osc8Uri: osc8Range && osc8Uri,
+    osc8Range,
+    ...context,
+  })
 }
 
 export interface NativeLinkDiscoveryRequest {
@@ -154,6 +162,7 @@ export function captureNativeLinkDiscovery(
       const uri = source.linkAt(column, row)
       if (uri === undefined) continue
       const range = readOsc8Range(source, row, column, line.length, uri, continuations)
+      if (!range) continue
       osc8Links.push(Object.freeze({ uri, range }))
       column = range.end
     }

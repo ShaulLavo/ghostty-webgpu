@@ -1217,6 +1217,7 @@ export class TerminalSession<TEvent = unknown> {
     }
 
     const range = readOsc8Range(this.nativeLinkSource(), cell.row, cell.column, cellCount, uri)
+    if (!range) return undefined
     this.osc8RangeCache = Object.freeze({ cellCount, range, row: cell.row, uri })
     return this.osc8RangeCache
   }
