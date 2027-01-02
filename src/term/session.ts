@@ -1170,12 +1170,11 @@ export class TerminalSession<TEvent = unknown> {
     isRequestCurrent?: () => boolean,
   ): Promise<LinkResolution<TEvent>> {
     return this.runOperation(() => {
-      const logical = this.projectedLogicalLine(request.row)
-      const osc8 = this.osc8At(request, request.line.length, logical)
+      const osc8 = this.osc8At(request, request.line.length)
       return this.links.resolve(
         { ...request, osc8Range: osc8?.range, osc8Uri: osc8?.uri },
         isRequestCurrent,
-        logical,
+        osc8 ? undefined : { logical: this.projectedLogicalLine(request.row) },
       )
     })
   }
@@ -1190,11 +1189,10 @@ export class TerminalSession<TEvent = unknown> {
         cells,
         (cell) => {
           const line = readLine(cell)
-          const logical = this.projectedLogicalLine(cell.row)
           return {
             line,
-            getOsc8: (column) => this.osc8At({ row: cell.row, column }, line.cells.length, logical),
-            getLogicalLine: () => logical,
+            getOsc8: (column) => this.osc8At({ row: cell.row, column }, line.cells.length),
+            getLogicalLine: () => this.projectedLogicalLine(cell.row),
           }
         },
         isRequestCurrent,
@@ -1202,11 +1200,7 @@ export class TerminalSession<TEvent = unknown> {
     )
   }
 
-  private osc8At(
-    cell: LinkDiscoveryCell,
-    cellCount: number,
-    logical: ProjectedLogicalLinkLine | null,
-  ) {
+  private osc8At(cell: LinkDiscoveryCell, cellCount: number) {
     const uri = this.selection.linkAt({ x: cell.column, y: cell.row })
     if (uri === undefined) return undefined
 
@@ -1222,14 +1216,7 @@ export class TerminalSession<TEvent = unknown> {
       return cached
     }
 
-    const range = readOsc8Range(
-      (x, y) => this.selection.linkAt({ x, y }),
-      cell.row,
-      cell.column,
-      cellCount,
-      uri,
-      logical,
-    )
+    const range = readOsc8Range(this.nativeLinkSource(), cell.row, cell.column, cellCount, uri)
     this.osc8RangeCache = Object.freeze({ cellCount, range, row: cell.row, uri })
     return this.osc8RangeCache
   }

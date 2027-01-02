@@ -1,4 +1,5 @@
-import type { TerminalLogicalCell, TerminalLogicalLine } from '../core/types.js'
+import type { TerminalLogicalLine } from '../core/types.js'
+import { logicalLocation, matchesWrappedRow } from './link-projection.js'
 import type { Osc8Range } from './osc8.js'
 
 const builtInUrlPattern = /\bhttps?:\/\/[^\s<>"'`]+/giu
@@ -93,6 +94,7 @@ export interface LinkDiscoveryHit<TEvent> {
 }
 
 export interface LinkDiscoveryRow {
+  readonly urls?: readonly BuiltInUrlSpan[]
   readonly line: LinkLineSnapshot
   getOsc8(column: number): { readonly range: Osc8Range; readonly uri: string } | undefined
   getLogicalLine(): ProjectedLogicalLinkLine | null | undefined
@@ -141,13 +143,17 @@ export interface LinkResolverOptions<TEvent = unknown> {
   readonly onError?: (error: LinkResolverError) => Promise<void> | void
 }
 
-interface NormalizedRequest {
+export interface LinkContext {
+  readonly logical?: ProjectedLogicalLinkLine | null
+  readonly urls?: readonly BuiltInUrlSpan[]
+}
+
+interface NormalizedRequest extends LinkContext {
   readonly column: number
   readonly line: LinkLineSnapshot
   readonly osc8Range?: Osc8Range
   readonly osc8Uri?: string
   readonly row: number
-  readonly logical?: ProjectedLogicalLinkLine | null
 }
 
 interface ProviderEntry<TEvent> {
@@ -240,10 +246,7 @@ export function createLinkLineSnapshot(line: readonly LinkCell[]): LinkLineSnaps
   })
 }
 
-function normalizeRequest(
-  request: LinkRequest,
-  logical?: ProjectedLogicalLinkLine | null,
-): NormalizedRequest {
+function normalizeRequest(request: LinkRequest, context?: LinkContext): NormalizedRequest {
   const row = validateIndex('row', request.row)
   const column = validateIndex('column', request.column)
   const line = createLinkLineSnapshot(request.line)
@@ -266,7 +269,7 @@ function normalizeRequest(
     osc8Range: osc8Range && { ...osc8Range, wrapped: request.osc8Range?.wrapped },
     osc8Uri: request.osc8Uri,
     row,
-    logical,
+    ...context,
   }
 }
 
@@ -288,59 +291,6 @@ function linkText(line: LinkLineSnapshot, range: LinkRange): string {
   const start = line.textStartByCell[range.start]!
   const end = line.textEndByCell[range.end]!
   return line.text.slice(start, end)
-}
-
-function firstCellEndingAfter(cells: readonly TerminalLogicalCell[], offset: number): number {
-  let low = 0
-  let high = cells.length
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2)
-    if (cells[mid]!.textEnd <= offset) low = mid + 1
-    else high = mid
-  }
-  return low
-}
-
-function logicalViewportRanges(
-  logical: ProjectedLogicalLinkLine,
-  start: number,
-  end: number,
-): readonly LinkViewportRange[] {
-  const { cells } = logical.line
-  const ranges: Array<{ row: number; start: number; end: number }> = []
-  for (let index = firstCellEndingAfter(cells, start); index < cells.length; index += 1) {
-    const cell = cells[index]!
-    if (cell.textStart >= end) break
-    const row = cell.y - logical.viewportFirstRow
-    if (row >= logical.viewportRows) break
-    if (row < 0) continue
-    const last = ranges.at(-1)
-    const endColumn = cell.x + cell.width - 1
-    if (last?.row === row) {
-      last.end = endColumn
-      continue
-    }
-    ranges.push({ row, start: cell.x, end: endColumn })
-  }
-  for (const range of ranges) Object.freeze(range)
-  return Object.freeze(ranges)
-}
-
-function logicalLocation(
-  logical: ProjectedLogicalLinkLine,
-  row: number,
-  textStart: number,
-  textEnd: number,
-): LinkHitBase | undefined {
-  const ranges = logicalViewportRanges(logical, textStart, textEnd)
-  const segment = ranges.find((span) => span.row === row)
-  if (!segment) return undefined
-  return {
-    range: { start: segment.start, end: segment.end },
-    row,
-    text: logical.line.text.slice(textStart, textEnd),
-    ...(ranges.length > 1 ? { viewportRanges: ranges } : {}),
-  }
 }
 
 function providedLocation(
@@ -366,14 +316,13 @@ function resolveOsc8<TEvent>(
   row: number,
   range: Osc8Range,
   uri: string,
-  logical?: ProjectedLogicalLinkLine | null,
 ): LinkHit<TEvent> {
   if (uri.length === 0) throw new TypeError('osc8Uri must be non-empty')
   const { start, end, wrapped } = range
-  const location =
-    wrapped && logical && logicalLocation(logical, row, wrapped.textStart, wrapped.textEnd)
   return {
-    ...(location ?? { range: { start, end }, row, text: linkText(line, range) }),
+    range: { start, end },
+    row,
+    ...(wrapped ?? { text: linkText(line, range) }),
     source: 'osc8',
     uri,
   }
@@ -442,20 +391,39 @@ function rangeForTextSpan(
   return { end, start }
 }
 
-function* builtInUrlSpans({ logical, line, row }: NormalizedRequest): Generator<BuiltInUrlSpan> {
-  // A rejected native snapshot cannot prove where a URL ends. Standalone row readers omit it.
-  if (logical === null) return
-  const text = logical?.line.text ?? line.text
+function* urlMatches(text: string) {
   for (const match of text.matchAll(builtInUrlPattern)) {
     const uri = trimUrl(match[0])
     if (uri.length === 0 || match.index === undefined) continue
-    const end = match.index + uri.length
-    if (logical) {
-      const location = logicalLocation(logical, row, match.index, end)
-      if (location) yield { ...location, uri }
-      continue
-    }
-    const range = rangeForTextSpan(line, match.index, end)
+    yield { uri, start: match.index, end: match.index + uri.length }
+  }
+}
+
+export function* wrappedUrlSpans(
+  logical: ProjectedLogicalLinkLine,
+  row: number,
+  column?: number,
+): Generator<BuiltInUrlSpan> {
+  for (const { uri, start, end } of urlMatches(logical.line.text)) {
+    const location = logicalLocation(logical, row, start, end)
+    if (!location || (column !== undefined && !containsColumn(location.range, column))) continue
+    yield { ...location, uri }
+    if (column !== undefined) return
+  }
+}
+
+function* builtInUrlSpans({
+  logical,
+  line,
+  row,
+  urls,
+}: NormalizedRequest): Generator<BuiltInUrlSpan> {
+  // A rejected native snapshot cannot prove where a URL ends. Standalone row readers omit it.
+  if (logical === null) return
+  if (urls) return yield* urls
+  if (logical && matchesWrappedRow(logical, row, line)) return yield* wrappedUrlSpans(logical, row)
+  for (const { uri, start, end } of urlMatches(line.text)) {
+    const range = rangeForTextSpan(line, start, end)
     if (range) yield { range, row, text: uri, uri }
   }
 }
@@ -556,16 +524,16 @@ export class LinkResolver<TEvent = unknown> {
   async resolve(
     requestValue: LinkRequest,
     isRequestCurrent?: () => boolean,
-    logical?: ProjectedLogicalLinkLine | null,
+    context?: LinkContext,
   ): Promise<LinkResolution<TEvent>> {
     this.ensureActive('resolve')
-    const request = normalizeRequest(requestValue, logical)
+    const request = normalizeRequest(requestValue, context)
     const generation = this.invalidate()
     if (!this.canContinue(generation, isRequestCurrent)) return { generation }
     const { column, line, osc8Range, osc8Uri, row } = request
     if (osc8Uri !== undefined) {
       const range = osc8Range ?? { end: column, start: column }
-      return { generation, hit: resolveOsc8(line, row, range, osc8Uri, logical) }
+      return { generation, hit: resolveOsc8(line, row, range, osc8Uri) }
     }
     const providers = this.providers.slice()
     const provided = await this.resolveProviders(providers, request, generation, isRequestCurrent)
@@ -599,12 +567,11 @@ export class LinkResolver<TEvent = unknown> {
       if (column < 0 || column >= line.cells.length) continue
       const osc8 = memo.source.getOsc8(column)
       if (osc8) {
-        const logical = osc8.range.wrapped ? memo.source.getLogicalLine() : undefined
-        const hit = resolveOsc8<TEvent>(line, row, osc8.range, osc8.uri, logical)
+        const hit = resolveOsc8<TEvent>(line, row, osc8.range, osc8.uri)
         return { cell, resolution: { generation, hit } }
       }
       if (!('logical' in memo)) memo.logical = memo.source.getLogicalLine()
-      const request = { column, row, line, logical: memo.logical }
+      const request = { column, row, line, logical: memo.logical, urls: memo.source.urls }
       for (const entry of providers) {
         if (!isCurrent()) return undefined
         const cached = memo.providers.get(entry.token)

@@ -32,6 +32,7 @@ async function setup(worker: boolean, output: string, activateUri?: (uri: string
   const line = (row: number) => linkCellsForRow(rows.find((item) => item.y === row)!)
   return {
     api,
+    session,
     resolve: (row: number, column: number) => api.resolveLink({ row, column, line: line(row) }),
     discover: (cell: LinkDiscoveryCell) => {
       if (worker) return host.findNextLink([cell])
@@ -74,6 +75,20 @@ describe.each([{ worker: false }, { worker: true }])(
       expect((await resolve(2, 4)).hit).toBeUndefined()
       const found = await discover({ row: 1, column: 3 })
       expect(found?.resolution.hit).toMatchObject({ source: 'url', uri, viewportRanges })
+    })
+
+    it('skips logical reads for an unwrapped OSC 8 hit even with providers', async () => {
+      const { api, session, resolve, discover } = await setup(
+        worker,
+        '\x1b]8;;https://hidden.test\x07label\x1b]8;;\x07',
+      )
+      const read = vi.spyOn(session, 'readLogicalLine')
+      const provideLinks = vi.fn(() => [])
+      api.registerLinkProvider({ provideLinks })
+      expect((await resolve(0, 1)).hit?.text).toBe('label')
+      expect((await discover({ row: 0, column: 1 }))?.resolution.hit?.text).toBe('label')
+      expect(provideLinks).not.toHaveBeenCalled()
+      expect(read).not.toHaveBeenCalled()
     })
 
     it('keeps a contiguous OSC 8 label across soft wraps and stops at plain text', async () => {
@@ -135,5 +150,63 @@ describe.each([{ worker: false }, { worker: true }])(
       const long = await setup(worker, 'x'.repeat(12 * 1024) + ' https://example.test')
       expect((await long.resolve(1, 2)).hit).toBeUndefined()
     })
+  },
+)
+
+it.each(['plain', 'https://unrelated.test'])(
+  'uses submitted text for built-in URLs while providers see %s',
+  async (native) => {
+    const { session } = await setup(false, native)
+    const uri = 'https://a.b'
+    const line = Array.from(uri, (text) => ({ text }))
+    const provideLinks = vi.fn(() => [])
+    session.registerLinkProvider({ provideLinks })
+    const cell = { column: 0, row: 0 }
+    expect((await session.resolveLink({ ...cell, line })).hit).toMatchObject({ uri })
+    const found = await session.findNextLink(
+      [cell],
+      () => createLinkLineSnapshot(line),
+      () => true,
+    )
+    expect(found?.resolution.hit).toMatchObject({ uri })
+    expect(provideLinks).toHaveBeenCalledWith(
+      expect.objectContaining({ text: uri }),
+      cell.row,
+      expect.objectContaining({ logicalLine: expect.objectContaining({ text: native }) }),
+    )
+  },
+)
+
+it.each([20_000, 60_000])(
+  'keeps %i wrapped cells out of provider-free worker replies',
+  async (size) => {
+    const session = await TerminalSession.create({
+      appearance: { grid: { columns: 100, rows: 3 } },
+    })
+    cleanups.push(() => session.dispose())
+    const uri = 'https://example.test/path'
+    session.write('x'.repeat(size - 10) + ' ' + uri + ' https://second.test')
+    session.renderState.update()
+    const projection = { generation: 1, layout: 1, revision: session.revision }
+    const getProjection = () => projection
+    const request = { column: 0, row: 2, projection }
+    const snapshot = (column: number) =>
+      structuredClone(session.resolveLinkSnapshot({ ...request, column }, getProjection))
+    expect(snapshot(0)).toMatchObject({ urls: [{ uri }] })
+    expect(snapshot(0)?.logical).toBeUndefined()
+    expect(snapshot(90)).toMatchObject({ urls: [] })
+    const batch = structuredClone(
+      session.resolveLinkDiscovery({ rows: [1, 2], projection }, getProjection),
+    )
+    expect(batch?.rows.map((row) => row.urls?.map((url) => url.uri))).toEqual([
+      [uri],
+      [uri, 'https://second.test'],
+    ])
+    expect(batch?.rows.every((row) => row.logical === undefined)).toBe(true)
+    const full = session.resolveLinkSnapshot(
+      { ...request, includeLogicalLine: true },
+      getProjection,
+    )
+    expect(full?.logical?.line.cells.length).toBeGreaterThan(size)
   },
 )
