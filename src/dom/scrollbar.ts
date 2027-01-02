@@ -1,5 +1,5 @@
 import type { TerminalScrollbar } from '../core/types.js'
-import { isTouch, terminalTouchAction } from './touch.js'
+import { isTouch, terminalTouchAction } from './touch/gesture.js'
 
 interface TerminalScrollbarActions {
   scrollBy(delta: number): unknown

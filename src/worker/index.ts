@@ -91,3 +91,4 @@ export type {
   WorkerBackend,
   WorkerFontFace,
 } from './protocol.js'
+export type { TerminalTouchMenu } from '../dom/touch/menu.js'

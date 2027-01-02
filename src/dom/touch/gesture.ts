@@ -10,29 +10,52 @@ export function isTouch(event: PointerEvent): boolean {
 /** Keep the unspent distance in CSS pixels, independent of the wheel and other gestures. */
 export class TouchGesture {
   private anchorY: number
-  private dragging = false
+  private timer?: number
+  dragging = false
+  holding = false
   private vertical = false
 
-  constructor(readonly start: PointerEvent) {
+  constructor(
+    readonly start: PointerEvent,
+    private readonly view: Window,
+    private readonly hold: () => void,
+  ) {
+    this.timer = view.setTimeout(() => this.beginHold(), holdMilliseconds)
     this.anchorY = start.clientY
   }
 
+  dispose(): void {
+    this.view.clearTimeout(this.timer)
+  }
+
+  private beginHold(): void {
+    if (this.dragging || this.holding) return
+    this.holding = true
+    this.hold()
+  }
+
   isTap(event: PointerEvent): boolean {
+    return !this.holding && !this.held(event) && this.withinSlop(event)
+  }
+
+  private withinSlop(event: PointerEvent): boolean {
     if (this.dragging || this.start.pointerId !== event.pointerId) return false
     return (
       Math.hypot(event.clientX - this.start.clientX, event.clientY - this.start.clientY) < tapSlop
     )
   }
 
-  beginDrag(event: PointerEvent): boolean {
-    if (this.dragging || this.isTap(event)) return false
+  update(event: PointerEvent): void {
+    if (this.dragging) return
+    if (this.held(event)) this.beginHold()
+    if (this.withinSlop(event)) return
+    this.dispose()
     this.dragging = true
     this.vertical =
       Math.abs(event.clientY - this.start.clientY) > Math.abs(event.clientX - this.start.clientX)
-    return true
   }
 
-  held(event: PointerEvent): boolean {
+  private held(event: PointerEvent): boolean {
     return event.timeStamp - this.start.timeStamp >= holdMilliseconds
   }
 

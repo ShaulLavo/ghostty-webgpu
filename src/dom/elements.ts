@@ -1,5 +1,5 @@
 import type { TerminalAppearance } from '../term/types.js'
-import { terminalTouchAction } from './touch.js'
+import { terminalTouchAction } from './touch/gesture.js'
 
 export interface TerminalElementPadding {
   readonly bottom: number
@@ -113,6 +113,10 @@ function applyCanvasStyles(canvas: HTMLCanvasElement, padding: TerminalElementPa
   applyCanvasBoxStyles(canvas, padding)
   // Keep pinch zoom native while the terminal handles pans and held selection drags.
   canvas.style.touchAction = terminalTouchAction
+  // Safari can select adjacent page text across the canvas and intercept the next tap.
+  canvas.style.setProperty('-webkit-user-select', 'none')
+  canvas.style.userSelect = 'none'
+  canvas.style.setProperty('-webkit-touch-callout', 'none')
 }
 
 function disableTextAssistance(textarea: HTMLTextAreaElement): void {

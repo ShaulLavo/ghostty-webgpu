@@ -1,4 +1,5 @@
-import { isTouch } from './touch.js'
+import type { TouchRelease } from './touch/menu.js'
+import { isTouch } from './touch/gesture.js'
 import type { TerminalScrollbarController } from './scrollbar.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
@@ -14,6 +15,8 @@ import {
   TerminalPointerOwner,
   createTerminalPointerController,
   projectPointerPosition,
+  physicalPointInsideGrid,
+  type TerminalPointerProjection,
 } from './pointer.js'
 import {
   createTerminalSelectionController,
@@ -44,6 +47,7 @@ interface PointerSource {
   elements(): TerminalElements | undefined
   layoutCommitted(): boolean
   onError(cause: unknown, operation: string): void
+  onTouchMenu(event: PointerEvent, release: TouchRelease): void
   onTouchScroll(): void
   wakeHandoff(): void
 }
@@ -108,6 +112,13 @@ export class TerminalHostPointer {
     const elements = this.source.elements()
     if (!elements) return
     if (isTouch(event)) {
+      // Android Chrome blurs the textarea before dispatching a touch contextmenu.
+      if (
+        event.isPrimary &&
+        this.isSurfaceTarget(event.target) &&
+        elements.textarea.matches(':focus')
+      )
+        event.preventDefault()
       if (event.target === elements.root) this.pointer?.handleRootTouchDown(event)
       return
     }
@@ -262,6 +273,8 @@ export class TerminalHostPointer {
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
         onTouchScroll: this.source.onTouchScroll,
+        onTouchMenu: this.source.onTouchMenu,
+        shouldSelectWord: (point, layout) => this.shouldSelectWord(point, layout),
         onTouchTap: () => {
           const pending = this.links?.pendingTouchLink
           elements.textarea.focus({ preventScroll: true })
@@ -282,6 +295,25 @@ export class TerminalHostPointer {
     }
     this.selection = selection
     this.pointer = pointer
+  }
+
+  private shouldSelectWord(
+    point: TerminalPointerProjection,
+    layout: CommittedPointerLayout,
+  ): boolean {
+    if (!physicalPointInsideGrid(point.raw, layout)) return false
+    const { x: column, y } = point.selection.viewport
+    const row = this.source.execution.textFrame()?.rows.find((line) => line.y === y)
+    if (!row) return false
+    const x = this.bidiMapper?.textMap(row).visualToLogical[column] ?? column
+    if (!row.continuations[x] && !row.cells[x]?.trim()) return false
+    const frame = this.source.execution.submittedFrame
+    if (!frame?.selection) return true
+    const { start, end, rectangle } = frame.selection
+    const line = frame.scrollbar.offset + y
+    if (line < start.y || line > end.y) return true
+    if ((rectangle || line === start.y) && x < start.x) return true
+    return (rectangle || line === end.y) && x > end.x
   }
 
   private installLinks(elements: TerminalElements): void {

@@ -1,6 +1,6 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { Terminal } from '../../../dist/index.js'
+import { Terminal, type GhosttyWebGpuTerminalOptions } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
@@ -14,7 +14,10 @@ afterEach(async () => {
 
 async function open(
   activateUri?: (uri: string) => void,
-  options: { readonly scrollbar?: false } = {},
+  options: Pick<
+    GhosttyWebGpuTerminalOptions,
+    'bidi' | 'scrollbar' | 'touchMenu' | 'copySelection' | 'keyboard'
+  > = {},
 ) {
   const terminal = await Terminal.create({
     appearance: { font: { family: 'monospace', size: 12 }, cursor: { blink: false } },
@@ -22,7 +25,7 @@ async function open(
     rendererMode: 'canvas2d-fill-text',
     links: { activateUri },
     linkActivationModifier: activateUri ? () => true : undefined,
-    scrollbar: options.scrollbar,
+    ...options,
   })
   return mount(terminal)
 }
@@ -157,10 +160,11 @@ it('scrolls by displayed rows after the terminal is scaled vertically', async ()
   expect(offsets).toEqual([bottom - 2])
 })
 
-it('pans the worker viewport and reveals its scrollbar', async () => {
+async function openWorker(copySelection?: (text: string) => void) {
   await requireWorkerWebGl()
   const family = 'WorkerTouch'
   const worker = await WorkerTerminal.create({
+    copySelection,
     appearance: { font: { family, size: 12 }, cursor: { blink: false } },
     assets: {
       wasm: new URL('../../../ghostty-vt.wasm', import.meta.url).href,
@@ -169,7 +173,11 @@ it('pans the worker viewport and reveals its scrollbar', async () => {
     backend: 'webgl',
     fonts: [{ family, source: { url: testFontUrl } }],
   })
-  const { touch, height, bottom, data } = await mount(worker)
+  return mount(worker)
+}
+
+it('pans the worker viewport and reveals its scrollbar', async () => {
+  const { terminal: worker, touch, height, bottom, data } = await openWorker()
   touch('pointerdown', 0)
   touch('pointermove', height * 2)
   expect(worker.diagnostics.scrollbarVisible).toBe(true)
@@ -181,6 +189,10 @@ it('pans the worker viewport and reveals its scrollbar', async () => {
 it('leaves pinch zoom to the browser and ignores both fingers until release', async () => {
   const { canvas, terminal, touch, height, offsets } = await open()
   expect(getComputedStyle(canvas).touchAction).toContain('pinch-zoom')
+  expect(
+    getComputedStyle(canvas).getPropertyValue('-webkit-user-select') ||
+      getComputedStyle(canvas).userSelect,
+  ).toBe('none')
   touch('pointerdown', 0)
   touch('pointermove', height / 2)
   expect(touch('pointerdown', 0, 2).defaultPrevented).toBe(false)
@@ -224,7 +236,7 @@ it('allows a deliberate hold and drag to select text', async () => {
   expect(offsets).toEqual([])
 })
 
-it('tracks a held selection as a mouse drag until cancellation', async () => {
+it('keeps a held selection local when mouse reporting starts before cancellation', async () => {
   const { terminal, touch, height, data } = await open()
   touch('pointerdown', 0)
   touch('pointermove', height, 1, undefined, 900)
@@ -232,7 +244,9 @@ it('tracks a held selection as a mouse drag until cancellation', async () => {
   touch('pointermove', height * 2, 1, undefined, 910)
   touch('pointermove', height * 3, 1, undefined, 920)
   touch('pointercancel', 0, 1, undefined, 930)
-  expect(data).toEqual(['\x1b[<0;2;3M', '\x1b[<32;2;4M', '\x1b[<0;2;4m'])
+  expect(data).toEqual([])
+  expect(terminal.getSelection()).toContain('line')
+  expect(terminal.element!.querySelector('button')).toBeNull()
   expect(terminal.diagnostics.pressedButtonCount).toBe(0)
 })
 
@@ -489,4 +503,167 @@ it('keeps scrollbar controls and interactive root children working beside the ro
   dispatchPointTouch(trackHit!, 'pointerdown', trackX, trackY)
   dispatchPointTouch(trackHit!, 'pointerup', trackX, trackY)
   expect(document.activeElement).toBe(track)
+})
+
+function stubClipboard(readText: () => Promise<string>) {
+  const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText } })
+  cleanups.push(() => {
+    if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
+}
+
+type Touch = Awaited<ReturnType<typeof open>>['touch']
+
+async function hold(touch: Touch, x?: number) {
+  touch('pointerdown', 0, 1, x)
+  touch('pointerup', 0, 1, x, 900)
+  await expect.poll(() => document.querySelector('.ghostty-webgpu-touch-menu')).toBeTruthy()
+  return document.querySelector<HTMLElement>('.ghostty-webgpu-touch-menu')!
+}
+
+it.each(['main', 'worker'])(
+  'selects and copies a word, then pastes into a mouse app on %s',
+  async (mode) => {
+    const copySelection = vi.fn()
+    const read = vi.fn(async () => 'first\nsecond')
+    stubClipboard(read)
+    const { terminal, touch, data } =
+      mode === 'main' ? await open(undefined, { copySelection }) : await openWorker(copySelection)
+    await terminal.write('\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[Halpha beta')
+    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('alpha beta')
+    const menu = await hold(touch)
+    expect(await terminal.getSelection()).toBe('alpha')
+    expect(menu.textContent).toBe('CopyPaste')
+    expect(document.activeElement).not.toBe(terminal.textarea)
+    await userEvent.click(menu.querySelector('button')!)
+    await expect.poll(() => copySelection.mock.calls).toEqual([['alpha']])
+    expect(menu.isConnected).toBe(false)
+    expect(data).toEqual([])
+    terminal.focus()
+    const again = await hold(touch, 200)
+    const paste = again.querySelectorAll('button')[1]!
+    paste.click()
+    expect(read).not.toHaveBeenCalled()
+    await userEvent.click(paste)
+    await expect.poll(() => data).toEqual(['\x1b[200~first\nsecond\x1b[201~'])
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(terminal.textarea)
+  },
+)
+
+it('selects before lift, extends by word and keeps a held range for Copy', async () => {
+  const { terminal, touch, offsets } = await open()
+  touch('pointerdown', 0)
+  await expect.poll(() => terminal.getSelection()).toBe('line')
+  touch('pointermove', 0, 1, 44, 900)
+  touch('pointerup', 0, 1, 44, 910)
+  const text = terminal.getSelection()
+  expect(text).toMatch(/^line \d+$/u)
+  await expect.poll(() => terminal.submittedFrame?.selection).toBeDefined()
+  const menu = await hold(touch)
+  expect(terminal.getSelection()).toBe(text)
+  expect(offsets).toEqual([])
+  touch('pointerdown', 0)
+  expect(menu.isConnected).toBe(false)
+  touch('pointercancel', 0)
+})
+
+it('uses the ordinary paste encoder on blank space and offers the original to input owners', async () => {
+  const { terminal, touch, data } = await open()
+  const value = 'a\nb\0\x1b[31m\x7f'
+  stubClipboard(async () => value)
+  const menu = await hold(touch, 200)
+  expect(menu.textContent).toBe('Paste')
+  await userEvent.click(menu.querySelector('button')!)
+  await expect.poll(() => data).toEqual(['a\rb  [31m '])
+  const claim = vi.fn(() => 'claim' as const)
+  terminal.connectInput(claim)
+  await userEvent.click((await hold(touch, 200)).querySelector('button')!)
+  await expect.poll(() => claim.mock.calls).toEqual([[{ type: 'paste', data: value }]])
+  expect(data).toHaveLength(1)
+})
+
+it('lets a page replace the actions and ignores pending paste after disposal', async () => {
+  const pending = deferred<string>()
+  const read = vi.fn(() => pending.promise)
+  stubClipboard(read)
+  const { terminal, touch, data } = await open(undefined, {
+    touchMenu({ element, paste, signal }) {
+      const button = document.createElement('button')
+      button.textContent = 'Insert'
+      button.addEventListener('click', paste, { signal })
+      element.replaceChildren(button)
+    },
+  })
+  const menu = await hold(touch)
+  expect(menu.textContent).toBe('Insert')
+  await userEvent.click(menu.querySelector('button')!)
+  expect(read).toHaveBeenCalledOnce()
+  terminal.dispose()
+  pending.resolve('late')
+  await pending.promise
+  expect(data).toEqual([])
+  expect(menu.isConnected).toBe(false)
+})
+
+it.each([{ touchMenu: false }, { keyboard: false }] as const)(
+  'allows disabling the touch menu with %j',
+  async (options) => {
+    const { terminal, touch } = await open(undefined, options)
+    touch('pointerdown', 0)
+    touch('pointerup', 0, 1, undefined, 900)
+    await Promise.resolve()
+    expect(terminal.getSelection()).toBe('line')
+    expect(terminal.element!.querySelector('button')).toBeNull()
+  },
+)
+
+it('retains focus on a held link without activating it or reporting a mouse click', async () => {
+  const activate = vi.fn()
+  const { terminal, canvas, touch, data } = await open(activate)
+  terminal.write(
+    '\x1b[?1000h\x1b[?1006h\x1b[H\x1b[2K\x1b]8;;https://example.com/\x07open link\x1b]8;;\x07',
+  )
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('open link')
+  terminal.focus()
+  const down = touch('pointerdown', 0)
+  expect(down.defaultPrevented).toBe(true)
+  const context = new PointerEvent('contextmenu', {
+    pointerType: 'touch',
+    bubbles: true,
+    cancelable: true,
+  })
+  canvas.dispatchEvent(context)
+  expect(context.defaultPrevented).toBe(true)
+  touch('pointerup', 0, 1, undefined, 900)
+  canvas.dispatchEvent(new MouseEvent('click', down))
+  await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
+  expect(terminal.getSelection()).toBe('open')
+  expect(activate).not.toHaveBeenCalled()
+  expect(data).toEqual([])
+  expect(document.activeElement).toBe(terminal.textarea)
+})
+
+it('reports denied clipboard access without sending input', async () => {
+  const { terminal, touch, data } = await open()
+  const errors: string[] = []
+  terminal.on('error', ({ operation }) => errors.push(operation))
+  stubClipboard(() => Promise.reject(new DOMException('Denied', 'NotAllowedError')))
+  const menu = await hold(touch, 200)
+  await userEvent.click(menu.querySelector('button')!)
+  await expect.poll(() => errors).toEqual(['input.paste'])
+  expect(data).toEqual([])
+  expect(menu.isConnected).toBe(false)
+})
+
+it('distinguishes a visual word from blank space in a bidirectional row', async () => {
+  const { terminal, touch } = await open(undefined, { bidi: true })
+  terminal.write('\x1b[H\x1b[2Kאבג דה')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('אבג דה')
+  const width = terminal.submittedFrame!.grid.cellWidth
+  expect((await hold(touch, 2.5 * width)).textContent).toBe('Paste')
+  await hold(touch, 3.5 * width)
+  expect(terminal.getSelection()).toBe('אבג')
 })

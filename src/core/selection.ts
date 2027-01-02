@@ -40,6 +40,8 @@ export interface SelectionGestureGeometry {
 }
 
 export interface SelectionPressEvent {
+  /** Start a word drag independently of the mouse click count. */
+  word?: boolean
   position: SelectionSurfacePosition
   repeatDistance: number
   repeatIntervalNanoseconds: bigint
@@ -156,6 +158,7 @@ function scalarCodepoints(value: string): readonly number[] {
 }
 
 export class GhosttySelectionGesture {
+  private wordPress = false
   private behaviorsPointer = 0
   private coordinatePointer = 0
   private currentSelectionPointer = 0
@@ -186,7 +189,7 @@ export class GhosttySelectionGesture {
     try {
       this.createHandles()
       this.allocateBuffers()
-      this.writeDefaultBehaviors()
+      this.writeBehaviors()
     } catch (cause) {
       this.releaseCreatedResources()
       throw cause
@@ -219,6 +222,12 @@ export class GhosttySelectionGesture {
       event.repeatIntervalNanoseconds,
     )
 
+    // Neither side of a word gesture contributes to a mouse multi-click.
+    if (event.word || this.wordPress) this.reset()
+    if (this.wordPress !== Boolean(event.word)) {
+      this.wordPress = Boolean(event.word)
+      this.writeBehaviors()
+    }
     this.setRefOption(this.pressEventHandle, event.viewport)
     this.setPositionOption(this.pressEventHandle, event.position)
     this.setFloat64Option(
@@ -514,12 +523,12 @@ export class GhosttySelectionGesture {
     this.scalarPointer = memory.allocate(8)
   }
 
-  private writeDefaultBehaviors(): void {
+  private writeBehaviors(): void {
     const layout = this.layouts.behaviors
     const view = this.runtime.memory.view
     view.setInt32(
       this.behaviorsPointer + fieldOffset(layout, 'single_click'),
-      SelectionGestureBehavior.Cell,
+      this.wordPress ? SelectionGestureBehavior.Word : SelectionGestureBehavior.Cell,
       true,
     )
     view.setInt32(

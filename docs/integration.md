@@ -104,6 +104,28 @@ export function openPty(send) {
 
 Keep each socket bound to its own PTY and bound queued output in a production server. The [local demo](../demo/src/pty-bridge.mjs) uses the maintained `@lydell/node-pty` fork and adds flow control and shutdown handling.
 
+## Touch clipboard
+
+With built-in input enabled, hold a word to select it and lift to copy or paste. Drag before
+lifting to extend the selection. A hold on empty space offers Paste even with the keyboard
+closed. Serve the page over HTTPS so the browser can read the clipboard after a tap on Paste.
+
+To change the labels, style the buttons or replace the menu contents, use the
+[`touchMenu` option](api.md#touch-selection-and-paste). For example, a page can supply its own
+Paste button without handling clipboard access or encoding input.
+
+```ts
+const terminal = await Terminal.create({
+  touchMenu({ element, paste, signal }) {
+    const button = element.ownerDocument.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Paste here'
+    button.addEventListener('click', paste, { signal })
+    element.replaceChildren(button)
+  },
+})
+```
+
 ## ZWJ emoji and grapheme widths
 
 libghostty-vt owns grapheme clustering and terminal cell widths. Mode 2027 is off by default.

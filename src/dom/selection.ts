@@ -55,6 +55,7 @@ interface TerminalSelectionSession {
   selectionPress(
     input: {
       readonly position: TerminalSelectionPoint
+      readonly word?: boolean
       readonly repeatDistance: number
       readonly repeatIntervalNanoseconds: bigint
       readonly timeNanoseconds: bigint
@@ -102,7 +103,10 @@ export interface TerminalSelectionController {
     projection: TerminalSelectionProjection,
     options: TerminalSelectionDragOptions,
   ): SelectionResult<TerminalSelectionUpdate> | undefined
-  press(projection: TerminalSelectionProjection): SelectionResult<TerminalSelectionUpdate>
+  press(
+    projection: TerminalSelectionProjection,
+    word?: boolean,
+  ): SelectionResult<TerminalSelectionUpdate>
   release(
     projection?: TerminalSelectionProjection,
   ): SelectionResult<TerminalSelectionRelease> | undefined
@@ -214,7 +218,10 @@ class NativeSelectionController implements TerminalSelectionController {
     return this.autoscrollTimer !== undefined
   }
 
-  press(projection: TerminalSelectionProjection): SelectionResult<TerminalSelectionUpdate> {
+  press(
+    projection: TerminalSelectionProjection,
+    word?: boolean,
+  ): SelectionResult<TerminalSelectionUpdate> {
     this.ensureActive()
     if (this.activeValue) this.cancel()
     this.activeValue = true
@@ -223,6 +230,7 @@ class NativeSelectionController implements TerminalSelectionController {
     return this.update('selection.press', () =>
       this.session.selectionPress(
         {
+          word,
           position: projection.position,
           repeatDistance: projection.geometry.cellWidth,
           repeatIntervalNanoseconds: this.repeatIntervalNanoseconds,

@@ -84,3 +84,4 @@ export type {
   TerminalSubmittedRow,
   TerminalSubmittedText,
 } from './dom/submitted-frame.js'
+export type { TerminalTouchMenu } from './dom/touch/menu.js'

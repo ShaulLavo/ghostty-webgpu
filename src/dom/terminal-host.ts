@@ -203,32 +203,24 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     const propose = typeof options.autoFit === 'function' ? options.autoFit : undefined
     this.compositorAsset = options.compositorAsset
     this.fitEnvironment = options.fitEnvironment
-    this.input = new TerminalHostInput(
-      {
-        copySelection: options.copySelection,
-        inputHooks: options.inputHooks,
-        keyboard: options.keyboard,
+    this.input = new TerminalHostInput(options, {
+      execution,
+      claimKey: this.inputRouter.claimKey,
+      claimText: this.inputRouter.claimText,
+      elements: () => this.elementsValue,
+      font: () => this.fittedFont,
+      isPresent: () =>
+        this.stateValue === TerminalLifecycle.open || this.stateValue === TerminalLifecycle.opening,
+      lastFrame: () => this.frame.snapshot,
+      noteInput: () => this.writeQueue.noteInput(),
+      onError: (cause, operation) => this.reportError(cause, operation),
+      setDocumentVisible: (visible) => {
+        this.surface.setForeground(visible)
+        this.accessibility.visibilityChanged(visible)
       },
-      {
-        execution,
-        claimKey: this.inputRouter.claimKey,
-        claimText: this.inputRouter.claimText,
-        elements: () => this.elementsValue,
-        font: () => this.fittedFont,
-        isPresent: () =>
-          this.stateValue === TerminalLifecycle.open ||
-          this.stateValue === TerminalLifecycle.opening,
-        lastFrame: () => this.frame.snapshot,
-        noteInput: () => this.writeQueue.noteInput(),
-        onError: (cause, operation) => this.reportError(cause, operation),
-        setDocumentVisible: (visible) => {
-          this.surface.setForeground(visible)
-          this.accessibility.visibilityChanged(visible)
-        },
-        setFocused: (focused) => this.handleFocused(focused),
-        setReducedMotion: (reduced) => this.renderer?.setReducedMotion?.(reduced),
-      },
-    )
+      setFocused: (focused) => this.handleFocused(focused),
+      setReducedMotion: (reduced) => this.renderer?.setReducedMotion?.(reduced),
+    })
     this.padding = options.padding
     this.pointer = new TerminalHostPointer(
       {
@@ -241,6 +233,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         selectionModifier: options.selectionModifier,
         releaseText: () => this.input.releaseText(),
         scrollbar: () => this.scrollbar,
+        onTouchMenu: (event, release) => this.input.openTouchMenu(event, release),
         onTouchScroll: () => this.scrollbar?.notifyActivity(),
         wakeHandoff: () => this.wakeStartupHandoff(),
       },

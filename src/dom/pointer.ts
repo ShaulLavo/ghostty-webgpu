@@ -1,3 +1,4 @@
+import type { TouchRelease } from './touch/menu.js'
 import type {
   TerminalModifiers,
   TerminalMouseAction,
@@ -5,7 +6,7 @@ import type {
   TerminalMouseGeometry,
   TerminalMouseInput,
 } from '../term/types.js'
-import { isTouch, TouchGesture } from './touch.js'
+import { isTouch, TouchGesture } from './touch/gesture.js'
 import type { TerminalSelectionController, TerminalSelectionProjection } from './selection.js'
 
 export interface CommittedPointerLayout {
@@ -58,6 +59,11 @@ export interface TerminalPointerControllerOptions {
   readonly getLayout: () => CommittedPointerLayout | undefined
   readonly onError?: (cause: unknown, operation: string) => void
   readonly onOwnerChange?: (owner: TerminalPointerOwner) => void
+  readonly onTouchMenu?: (event: PointerEvent, release: TouchRelease) => void
+  readonly shouldSelectWord?: (
+    projection: TerminalPointerProjection,
+    layout: CommittedPointerLayout,
+  ) => boolean
   readonly onTouchScroll?: () => void
   /** A pending link claim delays mouse reporting until the hit test settles. */
   readonly onTouchTap?: () => Promise<boolean> | undefined
@@ -165,6 +171,17 @@ function mouseGeometry(layout: CommittedPointerLayout): TerminalMouseGeometry {
     screenHeight: physical.screenHeight,
     screenWidth: physical.screenWidth,
   }
+}
+
+export function physicalPointInsideGrid(
+  point: RawPhysicalPointerPosition,
+  layout: CommittedPointerLayout,
+): boolean {
+  const physical = layout.physical
+  const right = physical.paddingLeft + physical.deviceCellWidth * layout.grid.columns
+  const bottom = physical.paddingTop + physical.deviceCellHeight * layout.grid.rows
+  if (point.x < physical.paddingLeft || point.x >= right) return false
+  return point.y >= physical.paddingTop && point.y < bottom
 }
 
 export function projectPointerPosition(
@@ -308,6 +325,8 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly selectionModifier: (event: MouseEvent) => boolean
   private readonly session: TerminalPointerSession
   private readonly signal?: AbortSignal
+  private readonly onTouchMenu?: TerminalPointerControllerOptions['onTouchMenu']
+  private readonly shouldSelectWord?: TerminalPointerControllerOptions['shouldSelectWord']
   private readonly onTouchScroll?: () => void
   private readonly onTouchTap?: () => Promise<boolean> | undefined
   private readonly root?: HTMLElement
@@ -328,6 +347,8 @@ class PointerRoutingController implements TerminalPointerController {
     this.getLayout = options.getLayout
     this.onError = options.onError
     this.onOwnerChange = options.onOwnerChange
+    this.onTouchMenu = options.onTouchMenu
+    this.shouldSelectWord = options.shouldSelectWord
     this.onTouchScroll = options.onTouchScroll
     this.onTouchTap = options.onTouchTap
     this.root = options.root
@@ -457,7 +478,9 @@ class PointerRoutingController implements TerminalPointerController {
 
   private beginTouch(event: PointerEvent, target: Element = this.canvas): void {
     if (!event.isPrimary || this.activePointerId !== undefined) return
-    this.touch = new TouchGesture(event)
+    this.touch = new TouchGesture(event, this.view, () =>
+      this.runDomHandler('pointer.hold', () => this.holdTouch(event)),
+    )
     this.activePointerId = event.pointerId
     this.captureTarget = target
     this.setOwner(TerminalPointerOwner.touch)
@@ -468,8 +491,19 @@ class PointerRoutingController implements TerminalPointerController {
     this.capture(event.pointerId, target)
   }
 
+  private holdTouch(event: PointerEvent): void {
+    if (this.isRootTouch() || this.touch?.start !== event) return
+    const layout = this.getLayout()
+    if (!layout) return
+    const projection = projectPointerPosition(event, layout)
+    if (this.shouldSelectWord?.(projection, layout) === false) return
+    this.setOwner(TerminalPointerOwner.selection)
+    this.selection.press(projection.selection, true)
+  }
+
   private clearTouch(): void {
     if (!this.touch) return
+    this.touch.dispose()
     this.touch = undefined
     this.view.removeEventListener('pointerdown', this.handleAdditionalTouch, true)
   }
@@ -477,21 +511,21 @@ class PointerRoutingController implements TerminalPointerController {
   private moveTouch(event: PointerEvent): void {
     const touch = this.touch
     if (!touch || event.pointerId !== this.activePointerId) return
-    const rootTouch = this.isRootTouch(event.pointerId)
-    const beganDrag = touch.beginDrag(event)
+    touch.update(event)
     const layout = this.getLayout()
-    if (!layout) return
-    if (!rootTouch && beganDrag && touch.held(event) && !this.routesToMouse(event)) {
-      this.beginSelection(touch.start, projectPointerPosition(touch.start, layout))
-    }
-    if (this.ownerValue !== TerminalPointerOwner.touch) {
-      const projection = this.projectionFor(event, layout)
-      if (!projection) return
-      if (this.ownerValue === TerminalPointerOwner.mouse)
-        return this.moveMouseOwner(event, projection)
-      return this.moveSelectionOwner(event, projection)
-    }
+    if (!layout || touch !== this.touch) return
     const projection = projectPointerPosition(event, layout)
+    if (touch.holding && !this.isRootTouch()) {
+      if (!touch.dragging) return
+      if (this.ownerValue === TerminalPointerOwner.touch)
+        this.beginSelection(touch.start, projectPointerPosition(touch.start, layout))
+      if (this.touch === touch)
+        this.selection.drag(projection.selection, {
+          captured: this.hasCapture(event.pointerId),
+          rectangle: false,
+        })
+      return
+    }
     const lines = touch.takeLines(event, projection.clientCellHeight)
     if (!lines) return
     const owner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
@@ -500,6 +534,16 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private endTouch(event: PointerEvent): void {
+    const touch = this.touch
+    touch?.update(event)
+    if (!touch || touch !== this.touch) return
+    if (touch.holding) {
+      const release = this.selection.release(this.projectionFor(event)?.selection)
+      if (touch !== this.touch) return
+      this.finishPointer(event.pointerId)
+      if (!this.disposed) this.onTouchMenu?.(event, release)
+      return
+    }
     const tap = this.isTouchTap(event)
     const rootTouch = this.isRootTouch(event.pointerId)
     this.finishPointer(event.pointerId)
@@ -565,7 +609,7 @@ class PointerRoutingController implements TerminalPointerController {
       this.cancel()
       return
     }
-    if (this.ownerValue === TerminalPointerOwner.touch) return this.endTouch(event)
+    if (this.touch) return this.endTouch(event)
     const projection = this.projectionFor(event)
     if (!projection) {
       this.cancel()

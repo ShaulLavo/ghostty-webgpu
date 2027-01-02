@@ -519,6 +519,28 @@ Clipboard API. Worker terminals also use that API for browser Copy and Cut becau
 before the worker returns the text. They need a secure context and support for `ClipboardItem`
 with a delayed value. These user actions are independent of the OSC 52 `clipboardWrite` policy.
 
+### Touch selection and paste
+
+Tap to focus the input. A tap on a link follows the configured link policy. A program that
+reads the mouse receives other taps as clicks. Drag vertically to scroll, or pinch to zoom.
+
+Hold a word for half a second to select it. Drag before lifting to extend the selection.
+Holding inside a selection or on empty space keeps the current selection. Lift to see Paste
+and, when text is selected, Copy. This gesture stays local on both screens, including in
+programs that read the mouse. The menu leaves keyboard focus where it was.
+
+Paste reads plain text in the button click. The browser may ask for confirmation. Paste goes
+through the same input owner, extensions and encoding as a browser paste, including bracketed
+paste mode. Copy uses `copySelection` when supplied. The default actions use the Clipboard API
+in a secure context. A failed read reports `input.paste` through the terminal's error event.
+
+Both entries accept `touchMenu: false` to hide the menu. Disabling built-in input with
+`keyboard: false` also hides it. To customize the menu, pass a function receiving a
+`TerminalTouchMenu` before display. Style `element` or replace its children. Attach `paste`
+and the optional `copy` as click listeners inside the element. Each action requires a trusted
+click and dismisses the menu. Call `dismiss()` to close it yourself. The menu's `signal` aborts
+on dismissal.
+
 ### Wheel input
 
 A vertical wheel scrolls history, or sends arrow keys on the alternate screen when alternate

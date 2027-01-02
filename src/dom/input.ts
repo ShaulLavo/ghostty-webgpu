@@ -63,6 +63,7 @@ export interface DomInputController {
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
   showSelection(selected: boolean): boolean
+  paste(value: string): void
   interrupt(): void
   resume(): void
   resetTransientState(): void
@@ -646,10 +647,14 @@ class BrowserInputController implements DomInputController {
 
   private readonly handlePaste = (event: ClipboardEvent): void => {
     if (this.disposed) return
-    this.pendingDelete = PendingDelete.none
     if (!event.clipboardData) return
-    const value = event.clipboardData.getData('text/plain')
     event.preventDefault()
+    this.paste(event.clipboardData.getData('text/plain'))
+  }
+
+  paste(value: string): void {
+    if (this.disposed) return
+    this.pendingDelete = PendingDelete.none
     this.commitAwaited()
     // Clearing the field can end Chromium's composition without a compositionend event.
     if (this.editingComposition) {
