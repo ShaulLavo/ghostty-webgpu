@@ -548,6 +548,11 @@ Tap to focus the input. Tap a link to open it when a handler is configured. A cu
 `linkActivationModifier` applies to touch taps too. A program that
 reads the mouse receives other taps as clicks. Drag vertically to scroll, or pinch to zoom.
 
+On both terminal entries, scrolling stops when you lift your finger by default. Set
+`touchMomentum: true` to let a vertical flick keep scrolling through history in whole rows.
+Touch the terminal again to stop, or pause before lifting. Momentum stays off on the
+alternate screen and while a program reads the mouse.
+
 Hold a word for half a second to select it. A code such as `AB12-CD34` stays together.
 Holding a resolved link selects its visible label. Drag before lifting to extend by word.
 Holding inside a selection or on empty space keeps the current selection. Lift to see Copy
