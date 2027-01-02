@@ -22,6 +22,7 @@ import {
 
 export interface DomLinkSession {
   activateLink(resolution: LinkResolution<Event>, event: Event): boolean | Promise<boolean>
+  canActivateLink(hit?: LinkHit<Event>): boolean
   cancelLinkResolution?(): void
   findNextLink(cells: readonly FrameLinkCell[]): Promise<LinkDiscoveryHit<Event> | undefined>
   isLinkCurrent(resolution: LinkResolution<Event>): boolean | Promise<boolean>
@@ -54,6 +55,7 @@ export interface DomLinkController {
   focusNextLink(): Promise<boolean>
   invalidate(): void
   rebindCanvas(canvas: HTMLCanvasElement): void
+  touchHit(pointerId: number): LinkHit<Event> | undefined
   updateFrame(snapshot: RendererTextFrameSnapshot): void
 }
 
@@ -89,6 +91,7 @@ export interface FrameLinkCell extends LinkDiscoveryCell {
 }
 
 interface PointerLinkActivation {
+  readonly activationAllowed: boolean
   readonly touch: boolean
   readonly pointerId: number
   readonly sequence: number
@@ -294,15 +297,31 @@ class BrowserLinkController implements DomLinkController {
   }
 
   get hasPendingResolution(): boolean {
-    return this.pendingGeneration !== undefined || this.pointerSequence !== undefined
+    if (this.pendingGeneration !== undefined) return true
+    if (this.activation?.touch) return this.activation.target instanceof Promise
+    return this.pointerSequence !== undefined
   }
 
   get pendingTouchLink(): Promise<boolean> | undefined {
     const claimed = this.claimedClick
     if (!claimed?.touch || !(claimed.target instanceof Promise)) return undefined
     return claimed.target.then(
-      (target) => target !== undefined || claimed.sequence !== this.activationSequence,
+      (target) => claimed.sequence !== this.activationSequence || this.canActivateTouch(target),
     )
+  }
+
+  touchHit(pointerId: number): LinkHit<Event> | undefined {
+    const active = this.activation
+    if (!active?.touch || active.pointerId !== pointerId || !this.sameFrame(active))
+      return undefined
+    const { target } = active
+    if (target instanceof Promise || !target.resolution) return undefined
+    const current = this.options.session.isLinkCurrent(target.resolution)
+    if (current instanceof Promise) {
+      void current.catch((cause: unknown) => this.pointerTargetError(cause))
+      return undefined
+    }
+    return current ? target.hit : undefined
   }
 
   dispose(): void {
@@ -440,6 +459,7 @@ class BrowserLinkController implements DomLinkController {
       signal,
     })
     this.canvas.addEventListener('pointermove', this.handlePointerMove, { signal })
+    this.canvas.addEventListener('pointerup', this.handleTouchEnd, { signal })
     this.canvas.addEventListener('pointerleave', this.handlePointerLeave, { signal })
     this.canvas.addEventListener('click', this.handleClick, { capture: true, signal })
   }
@@ -458,11 +478,15 @@ class BrowserLinkController implements DomLinkController {
     this.claimedClick = undefined
     this.activationSequence += 1
     this.finishActivationGesture()
-    if (isTouch(event) && !event.isPrimary) return
-    if (!this.isActivationGesture(event)) return
+    const touch = isTouch(event)
+    if (event.button !== 0 || (touch && !event.isPrimary)) return
+    const activationAllowed =
+      this.options.activationModifier?.(event) ??
+      (touch || defaultActivationModifier(this.view, event))
+    if (!touch && !activationAllowed) return
     const cell = this.cellAt(event)
     const currentProjection = this.readProjection()
-    const displayed = this.displayedHit
+    const displayed = touch ? undefined : this.displayedHit
     const projection = currentProjection ?? displayed?.projection
     if (!cell || (this.options.getProjection && !projection)) return
     // Like xterm.js and native Ghostty, a modified click on plain text stays an ordinary click.
@@ -474,12 +498,12 @@ class BrowserLinkController implements DomLinkController {
     )
       return
     const sequence = this.activationSequence
-    const target = this.initialPointerTarget(cell)
+    const target = this.initialPointerTarget(cell, displayed?.hit)
     if (!target || this.disposed || sequence !== this.activationSequence) return
-    const touch = isTouch(event)
     if (!touch && !this.captureActivationPointer(event.pointerId)) return
     this.pointerSequence = sequence
     this.activation = {
+      activationAllowed,
       touch,
       pointerId: event.pointerId,
       sequence,
@@ -507,17 +531,31 @@ class BrowserLinkController implements DomLinkController {
 
   private readonly handleActivationPointerUp = (event: PointerEvent): void => {
     if (event.pointerId !== this.activation?.pointerId) return
-    if (isTouch(event) && !this.options.isTouchTap?.(event)) {
-      this.finishActivationGesture()
-      return
-    }
     const claimed = this.activation
+    if (claimed.touch && !this.options.isTouchTap?.(event)) return
+    if (claimed.touch && !this.claimsTouchTap(claimed)) return this.finishActivationGesture()
     this.lastPoint = claimed.touch ? undefined : { clientX: event.clientX, clientY: event.clientY }
     this.claimedClick = claimed
     if (!claimed.touch) this.consumeActivationEvent(event)
     else if (!(claimed.target instanceof Promise)) event.preventDefault()
     this.finishActivationGesture(true)
     this.scheduleClaimedClickExpiry(claimed)
+  }
+
+  private claimsTouchTap(activation: PointerLinkActivation): boolean {
+    if (!activation.activationAllowed) return false
+    if (activation.target instanceof Promise) return this.options.session.canActivateLink()
+    return this.canActivateTouch(activation.target)
+  }
+
+  private canActivateTouch(target: PointerLinkTarget | undefined): boolean {
+    return target !== undefined && this.options.session.canActivateLink(target.hit)
+  }
+
+  private readonly handleTouchEnd = (event: PointerEvent): void => {
+    // The pointer router can recognize an overdue hold during pointerup itself.
+    if (this.activation?.touch && this.activation.pointerId === event.pointerId)
+      this.finishActivationGesture()
   }
 
   private readonly handleLostPointerCapture = (event: PointerEvent): void => {
@@ -532,8 +570,15 @@ class BrowserLinkController implements DomLinkController {
   }
 
   private readonly handleClick = (event: MouseEvent): void => {
-    this.clearClaimedClickTimer()
     const claimed = this.claimedClick
+    if (
+      claimed?.touch &&
+      event instanceof PointerEvent &&
+      isTouch(event) &&
+      event.pointerId !== claimed.pointerId
+    )
+      return
+    this.clearClaimedClickTimer()
     this.claimedClick = undefined
     if (!claimed) {
       this.syncActivationState()
@@ -633,7 +678,10 @@ class BrowserLinkController implements DomLinkController {
     )
   }
 
-  private initialPointerTarget(cell: ResolvedCell): PointerLinkActivation['target'] | undefined {
+  private initialPointerTarget(
+    cell: ResolvedCell,
+    displayed: LinkHit<Event> | undefined,
+  ): PointerLinkActivation['target'] | undefined {
     const resolution = this.currentResolution
     const scope = this.currentScope
     if (
@@ -643,10 +691,17 @@ class BrowserLinkController implements DomLinkController {
       cellInsideHit(cell, resolution.hit)
     )
       return { hit: resolution.hit, resolution }
-    const displayed = this.displayedHit?.hit
     if (displayed && displayed.source !== 'provider' && cellInsideHit(cell, displayed))
       return { hit: displayed }
     return this.pointerTarget(cell)
+  }
+
+  private sameFrame(activation: PointerLinkActivation): boolean {
+    if (activation.frameRevision !== this.frameRevision) return false
+    return (
+      !this.options.getProjection ||
+      linkProjectionEquals(activation.projection, this.readProjection())
+    )
   }
 
   private revalidatePointerTarget(
@@ -654,11 +709,7 @@ class BrowserLinkController implements DomLinkController {
     original: PointerLinkTarget,
     cell: ResolvedCell,
   ): LinkResolution<Event> | Promise<LinkResolution<Event> | undefined> | undefined {
-    const sameProjection =
-      !this.options.getProjection ||
-      linkProjectionEquals(activation.projection, this.readProjection())
-    if (original.resolution && activation.frameRevision === this.frameRevision && sameProjection)
-      return original.resolution
+    if (original.resolution && this.sameFrame(activation)) return original.resolution
     if (original.hit.source === 'provider') return undefined
     const match = (current: PointerLinkTarget | undefined) =>
       sameUriHit(original.hit, current?.hit) ? current?.resolution : undefined
@@ -673,7 +724,7 @@ class BrowserLinkController implements DomLinkController {
     try {
       const target = activation.target
       const original = target instanceof Promise ? await target : target
-      if (!original) return
+      if (!original || (activation.touch && !this.canActivateTouch(original))) return
       if (this.options.getProjection && !this.readProjection()) await this.waitForPointerFrame()
       if (!this.pointerCurrent(activation, event, original.hit)) return
       const projection = this.readProjection()
@@ -792,16 +843,6 @@ class BrowserLinkController implements DomLinkController {
     if (this.claimedClickTimer === undefined) return
     this.view.clearTimeout(this.claimedClickTimer)
     this.claimedClickTimer = undefined
-  }
-
-  private isActivationGesture(event: MouseEvent): boolean {
-    return event.button === 0 && this.activationModifier(event)
-  }
-
-  private activationModifier(event: MouseEvent): boolean {
-    const configured = this.options.activationModifier
-    if (configured) return configured(event)
-    return defaultActivationModifier(this.view, event)
   }
 
   private logicalColumn(column: number, y: number): number {

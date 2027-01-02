@@ -19,7 +19,7 @@ import type {
   RendererTextFrameSnapshot,
   WebGpuTerminalRendererOptions,
 } from '../render/shared/types.js'
-import { createLinkLineSnapshot, type LinkResolution } from '../term/links.js'
+import { createLinkLineSnapshot, type LinkHit, type LinkResolution } from '../term/links.js'
 import {
   linkCellsForRow,
   linkProjectionEquals,
@@ -416,6 +416,7 @@ export class LocalTerminalExecution {
   readonly links = {
     activateLink: (resolution: LinkResolution<Event>, event: Event) =>
       this.session.activateLink(resolution, event),
+    canActivateLink: (hit?: LinkHit<Event>) => this.session.canActivateLink(hit),
     cancelLinkResolution: () => {
       this.linkEpoch += 1
     },

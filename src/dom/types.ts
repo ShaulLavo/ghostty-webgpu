@@ -216,6 +216,7 @@ interface TerminalOptionsBase {
   /** Customize the long-press menu, or disable it with false. Requires built-in input. */
   readonly touchMenu?: false | ((menu: TerminalTouchMenu) => void)
   readonly extensions?: readonly ExtensionInput[]
+  /** Defaults to a touch tap, Command-click on Apple platforms or Ctrl-click elsewhere. */
   readonly linkActivationModifier?: (event: MouseEvent) => boolean
   /** Return true for local selection or scrolling during mouse reporting. Replaces Shift and Mac Option-drag. */
   readonly selectionModifier?: (event: MouseEvent) => boolean

@@ -43,6 +43,7 @@ function localLinks(
 ): DomLinkSession {
   return {
     activateLink: (resolution, event) => session.activateLink(resolution, event),
+    canActivateLink: (hit) => session.canActivateLink(hit),
     findNextLink: (cells) => {
       const projection = getProjection()
       return session.findNextLink(
@@ -56,17 +57,26 @@ function localLinks(
   }
 }
 
+interface TouchLinkOptions {
+  readonly activationModifier?: (event: MouseEvent) => boolean
+  readonly activateUri?: (uri: string, event: Event) => void
+  readonly isTouchTap?: () => boolean
+  readonly text?: string
+}
+
 async function harness(
   adapt?: (session: TerminalSession<Event>, getProjection: () => LinkProjection) => DomLinkSession,
   cursor = '',
   priority = '',
+  touch?: TouchLinkOptions,
 ) {
   const session = await TerminalSession.create<Event>({
     runtime: { kind: 'borrowed', runtime },
     appearance: { grid: { columns: 30, rows: 2 } },
+    links: { activateUri: touch?.activateUri },
   })
   cleanups.push(() => session.dispose())
-  session.write('link label')
+  session.write(touch?.text ?? 'link label')
   session.renderState.update()
   const snapshot = {
     cursor: session.renderState.readCursor(),
@@ -99,9 +109,11 @@ async function harness(
   let projection = { generation: 1, layout: 1, revision: session.revision }
   const getProjection = () => projection
   const options = {
+    activationModifier: touch?.activationModifier,
     canvas,
     getLayout: () => layout,
     getProjection,
+    isTouchTap: touch?.isTouchTap,
     root,
     session: adapt ? adapt(session, getProjection) : localLinks(session, getProjection),
   }
@@ -129,6 +141,149 @@ async function harness(
     },
   }
 }
+
+function touchHarness(options: TouchLinkOptions = {}) {
+  return harness(undefined, '', '', { isTouchTap: () => true, ...options })
+}
+
+function sendTouch(canvas: HTMLCanvasElement, type: string, pointerId = 1) {
+  const bounds = canvas.getBoundingClientRect()
+  const event = new PointerEvent(type, {
+    pointerType: 'touch',
+    pointerId,
+    isPrimary: true,
+    clientX: bounds.left + 5,
+    clientY: bounds.top + 10,
+    bubbles: true,
+    cancelable: true,
+  })
+  canvas.dispatchEvent(event)
+  return event
+}
+
+describe('touch links', () => {
+  const uri = 'https://native.test'
+  const text = `\x1b]8;;${uri}\x07link label\x1b]8;;\x07`
+
+  it('passes one matching click to the opener without a keyboard modifier', async () => {
+    const activateUri = vi.fn()
+    const { canvas, controller } = await touchHarness({ activateUri, text })
+    sendTouch(canvas, 'pointerdown')
+    sendTouch(canvas, 'pointerup')
+    const pending = controller.pendingTouchLink
+    sendTouch(canvas, 'pointerleave')
+    sendTouch(canvas, 'click', 2)
+    const click = sendTouch(canvas, 'click')
+    sendTouch(canvas, 'click')
+    await expect(pending).resolves.toBe(true)
+    expect(activateUri.mock.calls).toEqual([[uri, click]])
+  })
+
+  it('allows a hold when an explicit modifier rejects taps', async () => {
+    const activateUri = vi.fn()
+    const { canvas, controller } = await touchHarness({
+      activationModifier: (event) => event.shiftKey,
+      activateUri,
+      text,
+    })
+    sendTouch(canvas, 'pointerdown')
+    await expect.poll(() => controller.touchHit(1)?.text).toBe('link label')
+    expect(sendTouch(canvas, 'pointerup').defaultPrevented).toBe(false)
+    expect(controller.pendingTouchLink).toBeUndefined()
+    expect(sendTouch(canvas, 'click').defaultPrevented).toBe(false)
+    expect(activateUri).not.toHaveBeenCalled()
+  })
+
+  it.each(['pending', 'resolved'])(
+    'returns a %s URI tap to the app without an opener',
+    async (timing) => {
+      const { canvas, controller } = await touchHarness({ text })
+      sendTouch(canvas, 'pointerdown')
+      if (timing === 'resolved')
+        await expect.poll(() => controller.touchHit(1)?.text).toBe('link label')
+      expect(sendTouch(canvas, 'pointerup').defaultPrevented).toBe(false)
+      expect(controller.pendingTouchLink).toBeUndefined()
+      expect(controller.touchHit(1)).toBeUndefined()
+      expect(sendTouch(canvas, 'click').defaultPrevented).toBe(false)
+    },
+  )
+
+  it('returns an unresolved URI tap to the app when only providers are registered', async () => {
+    const { canvas, controller, session } = await touchHarness({ text })
+    session.registerLinkProvider({ provideLinks: () => [] })
+    sendTouch(canvas, 'pointerdown')
+    sendTouch(canvas, 'pointerup')
+    const pending = controller.pendingTouchLink
+    sendTouch(canvas, 'click')
+    await expect(pending).resolves.toBe(false)
+  })
+
+  it('ignores a late provider from a previous tap with the same pointer ID', async () => {
+    const { canvas, controller, session } = await touchHarness()
+    const first = deferred<readonly ProvidedLink<Event>[]>()
+    const stale = vi.fn()
+    const activate = vi.fn()
+    const range = { start: 0, end: 9 }
+    session.registerLinkProvider({
+      provideLinks: vi
+        .fn((): Promise<readonly ProvidedLink<Event>[]> => Promise.resolve([{ activate, range }]))
+        .mockReturnValueOnce(first.promise),
+    })
+    sendTouch(canvas, 'pointerdown')
+    sendTouch(canvas, 'pointerup')
+    const pending = controller.pendingTouchLink
+    sendTouch(canvas, 'click')
+    sendTouch(canvas, 'pointerdown')
+    await expect.poll(() => controller.touchHit(1)?.source).toBe('provider')
+    first.resolve([{ activate: stale, range }])
+    await expect(pending).resolves.toBe(true)
+    sendTouch(canvas, 'pointerup')
+    const click = sendTouch(canvas, 'click')
+    await expect.poll(() => activate.mock.calls.length).toBe(1)
+    expect(activate.mock.calls[0]![0]).toBe(click)
+    expect(stale).not.toHaveBeenCalled()
+  })
+
+  it('only exposes the live resolved hit to a hold and never opens it on release', async () => {
+    const { canvas, controller, session } = await touchHarness({ isTouchTap: () => false })
+    const gate = deferred<readonly ProvidedLink<Event>[]>()
+    const activate = vi.fn()
+    const provideLinks = vi.fn(() => gate.promise)
+    session.registerLinkProvider({ provideLinks })
+    sendTouch(canvas, 'pointerdown')
+    expect(controller.hasPendingResolution).toBe(true)
+    expect(controller.touchHit(1)).toBeUndefined()
+    gate.resolve([{ activate, range: { start: 0, end: 9 } }])
+    await expect.poll(() => controller.hasPendingResolution).toBe(false)
+    expect(controller.touchHit(1)?.text).toBe('link label')
+    expect(controller.touchHit(2)).toBeUndefined()
+    expect(provideLinks).toHaveBeenCalledTimes(1)
+    sendTouch(canvas, 'pointerup')
+    expect(controller.touchHit(1)).toBeUndefined()
+    expect(sendTouch(canvas, 'click').defaultPrevented).toBe(false)
+    expect(activate).not.toHaveBeenCalled()
+  })
+
+  it.each(['generation', 'layout', 'revision'] as const)(
+    'rejects a held provider hit after a %s change',
+    async (field) => {
+      const view = await touchHarness()
+      const activate = vi.fn()
+      view.session.registerLinkProvider({
+        provideLinks: () => [{ activate, range: { start: 0, end: 9 } }],
+      })
+      sendTouch(view.canvas, 'pointerdown')
+      await expect.poll(() => view.controller.touchHit(1)?.source).toBe('provider')
+      const old = view.projection()
+      view.setProjection({ ...old, [field]: old[field] + 1 })
+      expect(view.controller.touchHit(1)).toBeUndefined()
+      sendTouch(view.canvas, 'pointerup')
+      sendTouch(view.canvas, 'click')
+      await expect.poll(() => view.controller.hasActivePointerActivation).toBe(false)
+      expect(activate).not.toHaveBeenCalled()
+    },
+  )
+})
 
 function observeCursorWrites(canvas: HTMLCanvasElement) {
   const style = canvas.style
