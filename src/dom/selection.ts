@@ -1,6 +1,6 @@
 import { createGhosttyError } from '../core/error.js'
 import type { SelectionIdentity } from '../term/selection-history.js'
-import { SelectionAutoscrollDirection } from '../core/selection.js'
+import { SelectionAutoscrollDirection, type SelectionPressEvent } from '../core/selection.js'
 
 interface TerminalSelectionPoint {
   readonly x: number
@@ -56,6 +56,7 @@ interface TerminalSelectionSession {
     input: {
       readonly position: TerminalSelectionPoint
       readonly word?: boolean
+      readonly initialRange?: SelectionPressEvent['initialRange']
       readonly repeatDistance: number
       readonly repeatIntervalNanoseconds: bigint
       readonly timeNanoseconds: bigint
@@ -106,6 +107,7 @@ export interface TerminalSelectionController {
   press(
     projection: TerminalSelectionProjection,
     word?: boolean,
+    initialRange?: SelectionPressEvent['initialRange'],
   ): SelectionResult<TerminalSelectionUpdate>
   release(
     projection?: TerminalSelectionProjection,
@@ -221,6 +223,7 @@ class NativeSelectionController implements TerminalSelectionController {
   press(
     projection: TerminalSelectionProjection,
     word?: boolean,
+    initialRange?: SelectionPressEvent['initialRange'],
   ): SelectionResult<TerminalSelectionUpdate> {
     this.ensureActive()
     if (this.activeValue) this.cancel()
@@ -231,6 +234,7 @@ class NativeSelectionController implements TerminalSelectionController {
       this.session.selectionPress(
         {
           word,
+          initialRange,
           position: projection.position,
           repeatDistance: projection.geometry.cellWidth,
           repeatIntervalNanoseconds: this.repeatIntervalNanoseconds,

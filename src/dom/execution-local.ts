@@ -149,6 +149,7 @@ function keepExplicitCells(update: FixedCellUpdate, grid: Partial<TerminalGrid>)
 
 type SelectionGesture = Pick<
   NativeSelectionHistory,
+  | 'selectRange'
   | 'resetSelectionGesture'
   | 'selectionAutoscrollTick'
   | 'selectionDrag'

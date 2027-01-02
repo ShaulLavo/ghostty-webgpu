@@ -42,6 +42,8 @@ export interface SelectionGestureGeometry {
 export interface SelectionPressEvent {
   /** Start a word drag independently of the mouse click count. */
   word?: boolean
+  /** Seed a drag with an explicit range in logical buffer cells, such as a held hyperlink. */
+  initialRange?: Pick<SelectionCoordinates, 'start' | 'end'>
   position: SelectionSurfacePosition
   repeatDistance: number
   repeatIntervalNanoseconds: bigint
@@ -251,7 +253,11 @@ export class GhosttySelectionGesture {
       this.behaviorsPointer,
     )
 
-    const selectionChanged = this.dispatchSelectionEvent(this.pressEventHandle, 'PRESS')
+    const selectionChanged = this.dispatchSelectionEvent(
+      this.pressEventHandle,
+      'PRESS',
+      event.initialRange,
+    )
     if (selectionChanged !== undefined) return this.selectionUpdate(selectionChanged, true)
     const cleared = this.terminal.hasSelection
     this.terminal.clearSelection()
@@ -663,15 +669,22 @@ export class GhosttySelectionGesture {
     this.setEventOption(eventHandle, SelectionGestureEventOption.WordBoundaryCodepoints, pointer)
   }
 
-  private dispatchSelectionEvent(eventHandle: number, name: string): boolean | undefined {
+  private dispatchSelectionEvent(
+    eventHandle: number,
+    name: string,
+    initialRange?: SelectionPressEvent['initialRange'],
+  ): boolean | undefined {
     const result = this.runtime.exports.ghostty_selection_gesture_event(
       this.gestureHandle,
       this.terminal.handle,
       eventHandle,
       this.selectionPointer,
     )
+    if (result !== GhosttyResult.NoValue)
+      assertGhosttyResult(`ghostty_selection_gesture_event(${name})`, result)
+    if (initialRange)
+      return this.installRange(initialRange.start, initialRange.end).selectionChanged
     if (result === GhosttyResult.NoValue) return undefined
-    assertGhosttyResult(`ghostty_selection_gesture_event(${name})`, result)
     return this.installCandidate()
   }
 

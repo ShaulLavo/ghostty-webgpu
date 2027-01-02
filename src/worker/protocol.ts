@@ -118,7 +118,6 @@ type NativeCommands = Pick<
   | 'selectionCoordinates'
   | 'clearSelection'
   | 'selectAll'
-  | 'selectRange'
   | 'selectLines'
   | 'setAppearance'
 > &

@@ -24,7 +24,6 @@ async function open(
     fitEnvironment: { getPixelRatio: () => 2 },
     rendererMode: 'canvas2d-fill-text',
     links: { activateUri },
-    linkActivationModifier: activateUri ? () => true : undefined,
     ...options,
   })
   return mount(terminal)
@@ -630,6 +629,7 @@ it('retains focus on a held link without activating it or reporting a mouse clic
   terminal.focus()
   const down = touch('pointerdown', 0)
   expect(down.defaultPrevented).toBe(true)
+  await expect.poll(() => terminal.getSelection()).toBe('open link')
   const context = new PointerEvent('contextmenu', {
     pointerType: 'touch',
     bubbles: true,
@@ -640,7 +640,7 @@ it('retains focus on a held link without activating it or reporting a mouse clic
   touch('pointerup', 0, 1, undefined, 900)
   canvas.dispatchEvent(new MouseEvent('click', down))
   await expect.poll(() => terminal.hasPendingLinkResolution).toBe(false)
-  expect(terminal.getSelection()).toBe('open')
+  expect(terminal.getSelection()).toBe('open link')
   expect(activate).not.toHaveBeenCalled()
   expect(data).toEqual([])
   expect(document.activeElement).toBe(terminal.textarea)
@@ -1149,3 +1149,37 @@ it('invalidates a menu action before a dismissal callback can reset into a new p
   expect(read).not.toHaveBeenCalled()
   expect(data).toEqual([])
 })
+
+it.each(['main', 'worker'])(
+  'adjusts both ends of a held sign-in code in a mouse app on %s',
+  async (mode) => {
+    const copySelection = vi.fn()
+    const { terminal, touch, data } =
+      mode === 'main' ? await open(undefined, { copySelection }) : await openWorker(copySelection)
+    await terminal.write('\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[HCode: AB12-CD34 now')
+    await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('Code: AB12-CD34 now')
+    const width = terminal.submittedFrame!.grid.cellWidth
+    const menu = await hold(touch, width * 10.5)
+    expect(await terminal.getSelection()).toBe('AB12-CD34')
+    const grips = () => menu.querySelectorAll<HTMLElement>('.ghostty-webgpu-selection-handle')
+    await expect.poll(() => grips().length).toBe(2)
+    function adjust(index: number, columns: number) {
+      const grip = grips()[index]!
+      const box = grip.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const y = box.top + box.height / 2
+      dispatchPointTouch(grip, 'pointerdown', x, y)
+      dispatchPointTouch(grip, 'pointermove', x + width * columns, y)
+      dispatchPointTouch(grip, 'pointerup', x + width * columns, y)
+    }
+    adjust(0, 5)
+    await expect.poll(() => terminal.getSelection()).toBe('CD34')
+    await expect.poll(() => terminal.submittedFrame?.selection?.start.x).toBe(11)
+    adjust(1, 4)
+    await expect.poll(() => terminal.getSelection()).toBe('CD34 now')
+    await userEvent.click(menu.querySelector('button')!)
+    await expect.poll(() => copySelection.mock.calls).toEqual([['CD34 now']])
+    expect(data).toEqual([])
+    expect(menu.isConnected).toBe(false)
+  },
+)

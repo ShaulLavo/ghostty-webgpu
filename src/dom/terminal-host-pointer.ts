@@ -106,6 +106,7 @@ export class TerminalHostPointer {
 
   private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
     if (this.blockRejectedPointerEvent(event)) return
+    if (this.source.input.touchMenu?.contains(event)) return
     if (this.source.scrollbar()?.consumePointerDown(event)) return
     // Programs that read the mouse may move their cursor.
     this.source.input.releaseText()
@@ -238,6 +239,7 @@ export class TerminalHostPointer {
   }
 
   acceptFrame(snapshot: RendererTextFrameSnapshot): void {
+    this.source.input.touchMenu?.refresh?.()
     if (this.needsFrame && snapshot.rows.length > 0) {
       this.updateLinkFrame(snapshot)
       return
@@ -282,7 +284,27 @@ export class TerminalHostPointer {
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
         onTouchScroll: this.source.onTouchScroll,
-        onTouchMenu: menu?.open,
+        onTouchMenu:
+          menu &&
+          ((event, release) =>
+            menu.open(event, release, {
+              execution,
+              bidi: this.bidiMapper,
+              layout: () => this.committedPointerLayout(),
+              onError: (cause, operation) => this.source.onError(cause, operation),
+            })),
+        touchLinkRange: (pointerId) => {
+          const hit = this.links?.touchHit(pointerId)
+          const frame = execution.submittedFrame
+          if (!hit || !frame) return undefined
+          const first = hit.viewportRanges?.[0]
+          const last = hit.viewportRanges?.at(-1)
+          const offset = frame.scrollbar.offset
+          return {
+            start: { x: first?.start ?? hit.range.start, y: offset + (first?.row ?? hit.row) },
+            end: { x: last?.end ?? hit.range.end, y: offset + (last?.row ?? hit.row) },
+          }
+        },
         shouldSelectWord: (point, layout) => this.shouldSelectWord(point, layout),
         onTouchTap: () => {
           const pending = this.links?.pendingTouchLink

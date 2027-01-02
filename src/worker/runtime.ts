@@ -854,7 +854,7 @@ export class TerminalWorkerRuntime {
       case WorkerCommand.selectAll:
         return native.commands.selectAll()
       case WorkerCommand.selectRange:
-        return native.commands.selectRange(...request.args)
+        return native.selectionGesture.selectRange(...request.args)
       case WorkerCommand.selectLines:
         return native.commands.selectLines(...request.args)
       case WorkerCommand.resolveLinkSnapshot:

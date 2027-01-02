@@ -745,6 +745,7 @@ export class WorkerTerminalExecution {
   }
 
   readonly selectionGesture = {
+    selectRange: (...args: Parameters<WorkerCommands['selectRange']>) => this.selectRange(...args),
     resetSelectionGesture: () => this.request(WorkerCommand.resetSelectionGesture, []),
     selectionPress: (...args: Parameters<WorkerCommands['selectionPress']>) =>
       this.request(WorkerCommand.selectionPress, args),

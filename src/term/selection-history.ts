@@ -48,6 +48,8 @@ export function ownedSelectionCoordinates(
   })
 }
 
+export const staleSelection = 'selection.identity'
+
 export function assertSelectionIdentity(
   expected: SelectionIdentity,
   actual: SelectionIdentity,
@@ -59,7 +61,7 @@ export function assertSelectionIdentity(
   )
     return
   throw createGhosttyError(
-    'selection.identity',
+    staleSelection,
     `Selection identity changed (${expected.generation}/${expected.layout}/${expected.revision} to ${actual.generation}/${actual.layout}/${actual.revision})`,
   )
 }
@@ -106,8 +108,8 @@ export class NativeSelectionHistory {
   selectAll(): boolean {
     return this.session.selectAll().selectionInstalled
   }
-  selectRange(start: SelectionPoint, end: SelectionPoint): boolean {
-    return this.session.selectRange(start, end).selectionInstalled
+  selectRange(start: SelectionPoint, end: SelectionPoint, expected?: SelectionIdentity) {
+    return this.updateGesture(expected, () => this.session.selectRange(start, end))
   }
   selectLines(startRow: number, endRow: number): boolean {
     return this.session.selectLines(startRow, endRow).selectionInstalled
