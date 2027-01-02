@@ -117,7 +117,7 @@ interface Drag {
   anchor: SelectionPoint
   last: SelectionPoint
   event: PointerEvent
-  pending?: SelectionPoint
+  pending: boolean
   retry?: number
   lifted: boolean
 }
@@ -166,6 +166,7 @@ export function mountHandles(
       pointerId: event.pointerId,
       identity: grid.identity,
       event,
+      pending: false,
       lifted: false,
       dx: cell.left + cell.width / 2 - event.clientX,
       dy: cell.top + cell.height / 2 - event.clientY,
@@ -193,6 +194,9 @@ export function mountHandles(
   function move(event: PointerEvent) {
     const current = drag
     if (!current || current.pointerId !== event.pointerId || signal.aborted) return
+    current.event = event
+    current.lifted = event.type === 'pointerup'
+    if (current.pending) return
     const grid = geometry(source)
     if (
       !grid ||
@@ -201,8 +205,6 @@ export function mountHandles(
     )
       return dismiss()
     const cell = grid.point(event.clientX + current.dx, event.clientY + current.dy)
-    current.event = event
-    current.lifted = event.type === 'pointerup'
     if (current.retry === grid.identity.revision) return
     // A submitted selection can move with output, including when history is pruned.
     if (current.retry !== undefined || grid.identity.revision !== current.identity.revision) {
@@ -215,26 +217,25 @@ export function mountHandles(
     current.last = cell
     const { anchor } = current
     const before = (cell.y - anchor.y || cell.x - anchor.x) < 0
-    current.fixed = before ? End.end : End.start
-    void apply(current, grid.identity, before ? cell : anchor, before ? anchor : cell)
+    void apply(current, before ? End.end : End.start)
   }
 
-  async function apply(
-    current: Drag,
-    identity: SelectionIdentity,
-    start: SelectionPoint,
-    end: SelectionPoint,
-  ) {
-    const sent = current.last
-    current.pending = sent
+  async function apply(current: Drag, fixed: End) {
+    const { anchor, last, identity, event } = current
+    current.pending = true
     try {
+      const start = fixed === End.start ? anchor : last
+      const end = fixed === End.end ? anchor : last
       await source.execution.selectionGesture.selectRange(start, end, identity)
-      if (sent !== current.last) return
-      current.pending = undefined
+      if (signal.aborted || drag !== current) return
+      // Ordered endpoints swap only when the crossing actually reached the session.
+      current.fixed = fixed
+      current.pending = false
+      if (current.event !== event) return move(current.event)
       settle(current)
     } catch (cause) {
-      if (signal.aborted || drag !== current || sent !== current.last) return
-      current.pending = undefined
+      if (signal.aborted || drag !== current) return
+      current.pending = false
       if (isStale(cause)) {
         current.retry = identity.revision
         refresh()

@@ -58,25 +58,30 @@ it('lets the right handle capture the gutter and cancels without changing scroll
   expect(offsets).toEqual([])
 })
 
-it.each(['main', 'worker'])(
-  'reprojects the last handle position after new output on %s',
-  async (mode) => {
+it.each([
+  { mode: 'main', column: 1, travel: 6, expected: 'hello world' },
+  { mode: 'worker', column: 1, travel: 6, expected: 'hello world' },
+  { mode: 'main', column: 7, travel: -8, expected: 'llo w' },
+  { mode: 'worker', column: 7, travel: -8, expected: 'llo w' },
+])(
+  'preserves the anchor during output on $mode when dragging $travel cells',
+  async ({ mode, column, travel, expected }) => {
     const { terminal, touch } = mode === 'main' ? await open() : await openWorker()
     const text = 'hello world'
     await terminal.write('\x1b[H\x1b[2K' + text)
     await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe(text)
-    const menu = await hold(touch)
+    const width = terminal.submittedFrame!.grid.cellWidth
+    const menu = await hold(touch, (column + 0.5) * width)
     const grip = () => menu.querySelectorAll<HTMLElement>('.ghostty-webgpu-selection-handle')[1]
     await expect.poll(() => grip()?.getBoundingClientRect().width).toBeGreaterThan(0)
     const target = grip()!
     const { left, top } = target.getBoundingClientRect()
-    const width = terminal.submittedFrame!.grid.cellWidth
     dispatchPointTouch(target, 'pointerdown', left + 22, top + 10)
     const write = terminal.write('\x1b[2;1Hprogress')
-    dispatchPointTouch(target, 'pointermove', left + 22 + 2 * width, top + 10)
-    dispatchPointTouch(target, 'pointerup', left + 22 + 6 * width, top + 10)
+    dispatchPointTouch(target, 'pointermove', left + 22 + (travel - 1) * width, top + 10)
+    dispatchPointTouch(target, 'pointerup', left + 22 + travel * width, top + 10)
     await write
-    await expect.poll(() => terminal.getSelection()).toBe(text)
+    await expect.poll(() => terminal.getSelection()).toBe(expected)
     await expect.poll(() => getComputedStyle(menu).visibility).toBe('visible')
   },
 )
