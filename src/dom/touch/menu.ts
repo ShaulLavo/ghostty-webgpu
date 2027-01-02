@@ -14,6 +14,7 @@ export interface TerminalTouchMenu {
 
 interface MenuHost {
   readonly root: HTMLElement
+  readonly textarea: HTMLTextAreaElement
   readonly signal: AbortSignal
   readonly view: Window
   readonly customize?: (menu: TerminalTouchMenu) => void
@@ -30,18 +31,25 @@ function position(menu: HTMLElement, event: PointerEvent, view: Window): void {
   const top = viewport?.offsetTop ?? 0
   const right = left + (viewport?.width ?? view.innerWidth)
   const bottom = top + (viewport?.height ?? view.innerHeight)
-  // WebKit lacks currentCSSZoom and rounds offsetWidth. Measure a known fixed offset.
-  const reference = 100
-  if (!menu.currentCSSZoom) menu.style.left = `${reference}px`
-  const { width, height, left: measured } = menu.getBoundingClientRect()
+  menu.style.left = '0px'
+  menu.style.top = '0px'
+  const origin = menu.getBoundingClientRect()
+  const { width, height } = origin
+  let zoom = menu.currentCSSZoom
+  if (!zoom) {
+    // WebKit rounds offsetWidth. A difference cancels custom margins and translations.
+    const reference = 100
+    menu.style.left = `${reference}px`
+    zoom = (menu.getBoundingClientRect().left - origin.left) / reference || 1
+  }
   const margin = 6
   const gap = 24
   const above = event.clientY - gap - height
   const y = above < top + margin ? event.clientY + gap : above
-  const zoom = menu.currentCSSZoom || measured / reference || 1
   const x = Math.max(left + margin, Math.min(event.clientX - width / 2, right - width - margin))
-  menu.style.left = `${x / zoom}px`
-  menu.style.top = `${Math.max(top + margin, Math.min(y, bottom - height - margin)) / zoom}px`
+  const clampedY = Math.max(top + margin, Math.min(y, bottom - height - margin))
+  menu.style.left = `${(x - origin.left) / zoom}px`
+  menu.style.top = `${(clampedY - origin.top) / zoom}px`
 }
 
 function button(menu: TerminalTouchMenu, label: string, action: (event: MouseEvent) => void) {
@@ -56,74 +64,77 @@ function button(menu: TerminalTouchMenu, label: string, action: (event: MouseEve
 }
 
 function watchDismissal(
-  { root, view }: MenuHost,
+  { root, view, textarea }: MenuHost,
   element: HTMLElement,
   signal: AbortSignal,
   dismiss: () => void,
 ): void {
-  // A closed shadow root hides its descendants from the window's composed path.
-  let inside: Event | undefined
-  const remember = (event: Event) => {
-    inside = event
-  }
   const capture = { capture: true, signal }
-  element.addEventListener('pointerdown', remember, capture)
-  element.addEventListener('keydown', remember, capture)
-  view.addEventListener(
-    'pointerdown',
-    (event) => {
-      if (event !== inside) dismiss()
-    },
-    { signal },
-  )
+  // A closed shadow root hides the inner path. Each boundary handles its own outside presses.
+  function watchOutside(target: EventTarget, inside: Element) {
+    const outside = (event: Event) => {
+      if (event.composedPath().includes(inside)) return
+      if (event.type === 'keydown' && (event as KeyboardEvent).key === 'Tab') return
+      dismiss()
+    }
+    target.addEventListener('pointerdown', outside, capture)
+    target.addEventListener('keydown', outside, capture)
+  }
+
   root.addEventListener(
     'keydown',
     (event) => {
-      // Let Tab move from terminal input to the buttons instead of encoding it for the program.
-      if (event.key === 'Tab' && !event.composedPath().includes(element)) event.stopPropagation()
+      if (event.key === 'Escape') dismiss()
+      // Leave Tab navigation to the browser while the menu is open.
+      if (event.key === 'Tab' && event.target === textarea) event.stopPropagation()
     },
     capture,
-  )
-  view.addEventListener(
-    'keydown',
-    (event) => {
-      if (event.key === 'Escape' || (event.key !== 'Tab' && event !== inside)) dismiss()
-    },
-    { signal },
   )
   view.addEventListener('blur', dismiss, { signal })
   view.addEventListener('resize', dismiss, { signal })
   view.visualViewport?.addEventListener('resize', dismiss, { signal })
   view.visualViewport?.addEventListener('scroll', dismiss, { signal })
   // Scroll events do not bubble. Only ancestors can move the menu's anchor.
+  let inside: Element = element
   let node: Node | null = root
   while (node) {
     node.addEventListener('scroll', dismiss, { signal })
-    node = node instanceof ShadowRoot ? node.host : node.parentNode
+    if (node instanceof ShadowRoot) {
+      watchOutside(node, inside)
+      inside = node.host
+      node = node.host
+      continue
+    }
+    node = node.parentNode
   }
+  watchOutside(view, inside)
 }
 
 export class TouchMenuController {
   private current?: AbortController
 
   constructor(private readonly host: MenuHost) {
-    host.signal.addEventListener('abort', () => this.dismiss(), { once: true })
+    host.signal.addEventListener('abort', () => this.dispose(), { once: true })
   }
 
-  dismiss(): void {
+  dispose(): void {
     this.current?.abort()
     this.current = undefined
   }
 
   readonly open = async (event: PointerEvent, release: TouchRelease): Promise<void> => {
-    this.dismiss()
+    this.current?.abort()
     const { root, signal: lifetime } = this.host
     if (lifetime.aborted) return
     const controller = new AbortController()
     this.current = controller
     const { signal } = controller
-    const dismiss = () => controller.abort()
     const element = root.ownerDocument.createElement('div')
+    const dismiss = () => {
+      const restore = element.matches(':focus-within')
+      controller.abort()
+      if (restore && !lifetime.aborted) this.host.textarea.focus({ preventScroll: true })
+    }
     signal.addEventListener('abort', () => element.remove(), { once: true })
     watchDismissal(this.host, element, signal, dismiss)
     try {

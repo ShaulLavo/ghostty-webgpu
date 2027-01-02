@@ -527,8 +527,9 @@ reads the mouse receives other taps as clicks. Drag vertically to scroll, or pin
 Hold a word for half a second to select it. Drag before lifting to extend the selection.
 Holding inside a selection or on empty space keeps the current selection. Lift to see Paste
 and, when text is selected, Copy. This gesture stays local on both screens, including in
-programs that read the mouse. The menu leaves keyboard focus where it was. Tab moves to
-the controls, Enter activates a button and Escape dismisses the menu.
+programs that read the mouse. Opening the menu leaves keyboard focus where it was.
+Use Tab to reach the controls, Enter to activate a button or Escape to dismiss the menu.
+If a control has focus when the menu closes, focus returns to the terminal input.
 
 When the host disables input, only Copy is available. With no selection the menu stays
 closed. Disabling input while the menu is open also prevents a new clipboard read.

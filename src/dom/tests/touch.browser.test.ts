@@ -49,19 +49,7 @@ async function mount<T extends TerminalApi>(terminal: T) {
   terminal.onData(({ bytes }) => data.push(new TextDecoder().decode(bytes)))
   terminal.on('scroll', ({ scrollbar }) => offsets.push(scrollbar.offset))
   function touch(type: string, y: number, id = 1, x = frame.grid.cellWidth * 1.5, time = 100) {
-    const event = new PointerEvent(type, {
-      bubbles: true,
-      cancelable: true,
-      pointerId: id,
-      pointerType: 'touch',
-      isPrimary: id === 1,
-      buttons: type === 'pointerup' ? 0 : 1,
-      clientX: bounds.left + x,
-      clientY: bounds.top + height / 2 + y,
-    })
-    Object.defineProperty(event, 'timeStamp', { value: time })
-    canvas.dispatchEvent(event)
-    return event
+    return dispatchPointTouch(canvas, type, bounds.left + x, bounds.top + height / 2 + y, id, time)
   }
   return { host, terminal, canvas, height, data, offsets, bottom: frame.scrollbar.offset, touch }
 }
@@ -74,6 +62,18 @@ function dispatchPointTouch(
   id = 1,
   time = 100,
 ): PointerEvent {
+  const event = pointTouch(type, clientX, clientY, id, time)
+  target.dispatchEvent(event)
+  return event
+}
+
+function pointTouch(
+  type: string,
+  clientX: number,
+  clientY: number,
+  id: number,
+  time: number,
+): PointerEvent {
   const event = new PointerEvent(type, {
     bubbles: true,
     cancelable: true,
@@ -85,7 +85,6 @@ function dispatchPointTouch(
     clientY,
   })
   Object.defineProperty(event, 'timeStamp', { value: time })
-  target.dispatchEvent(event)
   return event
 }
 
@@ -692,43 +691,47 @@ it('honors a short tap queued behind a blocked page and an overdue hold timer', 
 })
 
 it('lets a keyboard navigate and activate the named touch controls', async () => {
-  const { touch, data, terminal } = await open()
+  const { touch, data, terminal } = await open(undefined, { scrollbar: false })
   const read = vi.fn(async () => 'insert')
   stubClipboard(read)
   terminal.focus()
   const menu = await hold(touch)
   expect(menu.getAttribute('role')).toBe('group')
   expect(menu.getAttribute('aria-label')).toBeTruthy()
-  const tab = new KeyboardEvent('keydown', {
-    key: 'Tab',
-    code: 'Tab',
-    bubbles: true,
-    cancelable: true,
-  })
-  terminal.textarea!.dispatchEvent(tab)
-  expect(tab.defaultPrevented).toBe(false)
-  expect(menu.isConnected).toBe(true)
-  menu.querySelectorAll('button')[1]!.focus()
+  const [copy, paste] = menu.querySelectorAll('button')
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(copy)
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(paste)
+  terminal.write('\x1b[>11u')
   await userEvent.keyboard('{Enter}')
+  terminal.write('\x1b[<u')
   expect(read).toHaveBeenCalledOnce()
   expect(data).toEqual(['insert'])
   expect(menu.isConnected).toBe(false)
+  expect(document.activeElement).toBe(terminal.textarea)
+  await userEvent.keyboard('x')
+  expect(data).toEqual(['insert', 'x'])
 })
 
 it('keeps custom keyboard interactions inside the menu until Escape', async () => {
-  const { touch } = await open(undefined, {
+  const { touch, terminal } = await open(undefined, {
+    scrollbar: false,
     touchMenu({ element }) {
       element.replaceChildren(document.createElement('input'))
     },
   })
+  terminal.focus()
   const menu = await hold(touch)
   const input = menu.querySelector('input')!
-  input.focus()
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(input)
   await userEvent.keyboard('x')
   expect(input.value).toBe('x')
   expect(menu.isConnected).toBe(true)
   await userEvent.keyboard('{Escape}')
   expect(menu.isConnected).toBe(false)
+  expect(document.activeElement).toBe(terminal.textarea)
 })
 
 it('keeps Copy alone when input is disabled and checks again before a read', async () => {
@@ -823,4 +826,97 @@ it('keeps Paste clickable inside a closed shadow root', async () => {
     position: { x: rect.left + rect.width / 2 - box.left, y: rect.top + rect.height / 2 - box.top },
   })
   expect(data).toEqual(['shadow'])
+})
+
+it.each([false, true])(
+  'scrolls a merged swipe that started before the hold deadline, mouse reporting %s',
+  async (tracking) => {
+    const { terminal, canvas, touch, height, data, bottom } = await open()
+    if (tracking) terminal.write('\x1b[?1000h\x1b[?1006h')
+    const down = touch('pointerdown', 0)
+    const sample = (y: number, time: number) =>
+      pointTouch('pointermove', down.clientX, down.clientY + y, down.pointerId, time)
+    const distance = height * 3.25
+    const merged = sample(distance, 900)
+    Object.defineProperty(merged, 'getCoalescedEvents', {
+      value: () => [sample(1, 150), sample(height, 200), sample(distance, 900)],
+    })
+    canvas.dispatchEvent(merged)
+    touch('pointerup', distance, 1, undefined, 920)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(terminal.getSelection()).toBeUndefined()
+    expect(terminal.element!.querySelector('button')).toBeNull()
+    if (tracking) {
+      expect(data.join('')).toBe('\x1b[<64;2;4M\x1b[<64;2;4m'.repeat(3))
+      return
+    }
+    await expect.poll(() => terminal.submittedFrame?.scrollbar.offset).toBe(bottom - 3)
+  },
+)
+
+it('does not refocus a retiring terminal when a menu control has focus', async () => {
+  const { terminal, touch } = await open(undefined, { scrollbar: false })
+  terminal.focus()
+  const menu = await hold(touch, 200)
+  await userEvent.keyboard('{Tab}')
+  expect(document.activeElement).toBe(menu.querySelector('button'))
+  const focus = vi.spyOn(terminal.textarea!, 'focus')
+  terminal.dispose()
+  expect(focus).not.toHaveBeenCalled()
+  expect(menu.isConnected).toBe(false)
+})
+
+it('dismisses the touch controls before the scrollbar consumes a press', async () => {
+  const { terminal, touch } = await open()
+  const menu = await hold(touch)
+  const track = terminal.element!.querySelector<HTMLElement>('[role="scrollbar"]')!
+  const { left, top, width } = track.getBoundingClientRect()
+  const x = left + width / 2
+  dispatchPointTouch(track, 'pointerdown', x, top + 4)
+  dispatchPointTouch(track, 'pointerup', x, top + 4)
+  expect(document.activeElement).toBe(track)
+  expect(menu.isConnected).toBe(false)
+})
+
+it.each(['pointerdown', 'keydown'])(
+  'dismisses before a sibling stops %s in a closed shadow tree',
+  async (type) => {
+    const { host, touch } = await open()
+    const wrapper = document.createElement('div')
+    document.body.append(wrapper)
+    cleanups.push(() => wrapper.remove())
+    const shadow = wrapper.attachShadow({ mode: 'closed' })
+    const button = document.createElement('button')
+    shadow.append(host, button)
+    button.addEventListener(type, (event) => event.stopPropagation())
+    const menu = await hold(touch, 200, shadow)
+    const options = { bubbles: true, composed: true }
+    const event =
+      type === 'keydown'
+        ? new KeyboardEvent(type, { ...options, key: 'x' })
+        : new PointerEvent(type, options)
+    button.dispatchEvent(event)
+    expect(menu.isConnected).toBe(false)
+  },
+)
+
+it.each([1, 1.5])('positions a menu with a custom margin at zoom %s', async (zoom) => {
+  const { host, canvas, terminal } = await open(undefined, {
+    touchMenu({ element }) {
+      element.style.margin = '12px'
+      element.style.transform = 'translateX(3px)'
+    },
+  })
+  host.style.zoom = String(zoom)
+  const bounds = canvas.getBoundingClientRect()
+  const x = bounds.left + 210
+  const y = bounds.top + 106
+  dispatchPointTouch(canvas, 'pointerdown', x, y)
+  dispatchPointTouch(canvas, 'pointerup', x, y, 1, 900)
+  await expect.poll(() => terminal.element!.querySelector('button')).toBeTruthy()
+  const rect = terminal
+    .element!.querySelector('.ghostty-webgpu-touch-menu')!
+    .getBoundingClientRect()
+  expect(rect.left + rect.width / 2).toBeCloseTo(x, 0)
+  expect(rect.bottom).toBeCloseTo(y - 24, 0)
 })

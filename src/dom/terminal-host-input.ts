@@ -202,7 +202,7 @@ export class TerminalHostInput {
   }
 
   retire(): void {
-    this.menu?.dismiss()
+    this.menu?.dispose()
     this.menu = undefined
     this.lifecycle?.dispose()
     this.lifecycle = undefined
@@ -230,6 +230,7 @@ export class TerminalHostInput {
       this.menu = new TouchMenuController({
         root,
         signal,
+        textarea,
         view,
         hasSelection,
         copy,

@@ -51,12 +51,14 @@ export class TouchGesture {
 
   update(event: PointerEvent): void {
     if (this.dragging) return
-    if (this.held(event)) this.beginHold()
-    if (this.withinSlop(event)) return
+    // A busy page can receive an entire swipe in one late pointermove.
+    const first = event.getCoalescedEvents?.().find((sample) => !this.withinSlop(sample)) ?? event
+    if (this.held(first)) this.beginHold()
+    if (this.withinSlop(first)) return
     this.dispose()
     this.dragging = true
     this.vertical =
-      Math.abs(event.clientY - this.start.clientY) > Math.abs(event.clientX - this.start.clientX)
+      Math.abs(first.clientY - this.start.clientY) > Math.abs(first.clientX - this.start.clientX)
   }
 
   private held(event: PointerEvent): boolean {
