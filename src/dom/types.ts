@@ -213,6 +213,8 @@ interface TerminalOptionsBase {
   readonly copySelection?: GhosttyWebGpuTerminalCopy
   readonly fitEnvironment?: Partial<TerminalFitEnvironment>
   readonly keyboard?: boolean
+  /** Continue scrolling history in whole rows after a touch flick. Defaults to false. */
+  readonly touchMomentum?: boolean
   /** Customize the long-press menu, or disable it with false. Requires built-in input. */
   readonly touchMenu?: false | ((menu: TerminalTouchMenu) => void)
   readonly extensions?: readonly ExtensionInput[]

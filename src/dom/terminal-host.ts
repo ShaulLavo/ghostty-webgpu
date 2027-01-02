@@ -90,11 +90,7 @@ import {
 } from './fit.js'
 import type { LigatureFinder } from '../render/shared/ligatures/finder.js'
 import { ligatureLoader } from '../render/shared/ligatures/terminal-ligatures.js'
-import {
-  createTerminalScrollbar,
-  scrollbarWidth,
-  type TerminalScrollbarController,
-} from './scrollbar.js'
+import type { TerminalScrollbarController } from './scrollbar.js'
 import type {
   GhosttyWebGpuRenderer,
   GhosttyWebGpuRendererFactory,
@@ -106,7 +102,6 @@ import type {
   TerminalHostOptions,
   GhosttyWebGpuTerminalListener,
   GhosttyWebGpuTerminalOptions,
-  GhosttyWebGpuTerminalScrollbarOptions,
   GhosttyWebGpuTerminalSubscription,
   TerminalInputModes,
   TerminalInputConnection,
@@ -169,8 +164,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   private outputTimingTracker?: OutputTimingTracker
   private timedWorkerWrite?: { readonly sequence: number; readonly control: number }
   private scrollbar?: TerminalScrollbarController
-  private readonly scrollbarOptions?: GhosttyWebGpuTerminalScrollbarOptions | false
-  private readonly scrollbarWidthValue: number
   private stateValue: GhosttyWebGpuTerminalLifecycle = TerminalLifecycle.created
   private readonly readScroll?: LocalTerminalExecution['readScroll']
   private readonly writeQueue: TerminalWriteQueue<TerminalMutationResult>
@@ -212,9 +205,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       isPresent: () =>
         this.stateValue === TerminalLifecycle.open || this.stateValue === TerminalLifecycle.opening,
       lastFrame: () => this.frame.snapshot,
-      noteInput: () => this.writeQueue.noteInput(),
+      noteInput: () => this.noteInput(),
       onError: (cause, operation) => this.reportError(cause, operation),
       setDocumentVisible: (visible) => {
+        if (!visible) this.pointer.stopMomentum()
         this.surface.setForeground(visible)
         this.accessibility.visibilityChanged(visible)
       },
@@ -231,9 +225,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         onError: (cause, operation) => this.reportError(cause, operation),
         hooks: options.pointerHooks,
         selectionModifier: options.selectionModifier,
+        touchMomentum: options.touchMomentum,
+        scrollBy: (lines) => this.commands.scrollBy(lines),
+        scrollbarOptions: options.scrollbar,
         input: this.input,
         scrollbar: () => this.scrollbar,
-        onTouchScroll: () => this.scrollbar?.notifyActivity(),
         wakeHandoff: () => this.wakeStartupHandoff(),
       },
       options.linkActivationModifier,
@@ -249,17 +245,13 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       (data) => this.writeParsed(data, true),
       options.writeQueue,
     )
-    this.scrollbarOptions = options.scrollbar
-    this.scrollbarWidthValue =
-      options.scrollbar === false ? 0 : scrollbarWidth(options.scrollbar?.width)
-
     const initialGrid = this.autoFit ? undefined : { ...options.appearance?.grid }
     this.surface = new TerminalHostSurface(execution, {
       autoFit: this.autoFit,
       propose,
       renderWhenOffscreen: options.renderWhenOffscreen === true,
       environment: this.fitEnvironment,
-      scrollbarWidth: this.scrollbarWidthValue,
+      scrollbarWidth: this.pointer.scrollbarWidth,
       opening: () => this.stateValue === TerminalLifecycle.opening,
       elements: () => this.elementsValue,
       padding: this.padding,
@@ -401,6 +393,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   get hasPendingFrame(): boolean {
+    if (this.pointer.hasMomentum) return true
     if (this.execution.kind === 'async') return this.execution.hasPendingRequest
     return this.renderer?.hasPendingFrame === true || this.surface.fit?.hasPendingFrame === true
   }
@@ -511,7 +504,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         source,
         environment: this.fitEnvironment,
         padding: this.padding,
-        getScrollbarWidth: () => this.scrollbarWidthValue,
+        getScrollbarWidth: () => this.pointer.scrollbarWidth,
         check: () => this.checkMove(move.signal),
         flush: () => this.writeQueue.flush(),
         options: (elements, appearance, font) => {
@@ -636,7 +629,10 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.accessibility.visibilityChanged(this.surface.foreground)
     this.binding.add(() => this.accessibility.dispose())
     this.accessibility.attach(elements)
-    this.installScrollbar(elements, initialFit?.result.scrollbarWidth)
+    const scrollbar = this.pointer.createScrollbar(elements, initialFit?.result.scrollbarWidth)
+    this.scrollbar = scrollbar
+    if (scrollbar) this.binding.add(() => scrollbar.dispose())
+    this.pointer.listen(elements)
     this.input.attach(elements, (cleanup) => this.binding.add(cleanup))
     const initialFitResult =
       initialFit &&
@@ -837,6 +833,11 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(result)
   }
 
+  private noteInput(): void {
+    this.pointer.stopMomentum()
+    this.writeQueue.noteInput()
+  }
+
   private prepareProgrammaticInput(key?: TerminalKeyInput): boolean {
     this.ensureOpen()
     this.writeQueue.flush()
@@ -844,7 +845,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.ensureOpen()
     if (key?.action !== 'release' && this.input.disabled) return false
     this.input.releaseText()
-    this.writeQueue.noteInput()
+    this.noteInput()
     return true
   }
 
@@ -894,6 +895,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     // Batched output queued before the call lands before the clear.
     this.writeQueue.flush()
     this.pointer.cancelSelection()
+    this.pointer.stopMomentum()
     return this.result(this.commands.clear())
   }
 
@@ -939,16 +941,19 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   search(query: string): TerminalResult<Mode, void> {
     this.ensureOpen()
     this.frame.clearSearch()
+    this.pointer.stopMomentum()
     return this.result(this.commands.search(query))
   }
 
   searchNext(): TerminalResult<Mode, void> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.searchNext())
   }
 
   searchPrevious(): TerminalResult<Mode, void> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.searchPrevious())
   }
 
@@ -960,26 +965,31 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   scrollToTop(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.scrollToTop())
   }
 
   scrollToBottom(): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.scrollToBottom())
   }
 
   scrollBy(delta: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.scrollBy(delta))
   }
 
   scrollByPrompt(delta: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.scrollByPrompt(delta))
   }
 
   scrollToRow(row: number): TerminalResult<Mode, TerminalMutationResult> {
     this.ensureOpen()
+    this.pointer.stopMomentum()
     return this.result(this.commands.scrollToRow(row))
   }
 
@@ -1340,7 +1350,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     this.trackSubscription(
       this.commands.on('data', ({ bytes, origin }) => {
         if (origin === 'input') {
-          this.writeQueue.noteInput()
+          this.noteInput()
           this.observedOutputTiming()?.input()
         }
         this.events.emit('data', Object.freeze({ bytes: Uint8Array.from(bytes), origin }))
@@ -1379,26 +1389,6 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private trackSubscription(subscription: TerminalSessionSubscription): void {
     this.cleanup.add(subscriptionCleanup(subscription))
-  }
-
-  private installScrollbar(elements: TerminalElements, initialWidth?: number): void {
-    const options = this.scrollbarOptions
-    // These capture listeners also focus input on surface presses, so they stay without a scrollbar.
-    if (options === false) return this.pointer.listen(elements)
-    const scrollbar = createTerminalScrollbar({
-      actions: this.execution.scroll,
-      clock: options?.clock,
-      fadeDelayMs: options?.fadeDelayMs,
-      minThumbSize: options?.minThumbSize,
-      onError: (cause, operation) => this.reportError(cause, `scrollbar.${operation}`),
-      root: elements.root,
-      signal: elements.signal,
-      snapshot: this.execution.scrollbar,
-      width: initialWidth ?? this.scrollbarWidthValue,
-    })
-    this.scrollbar = scrollbar
-    this.binding.add(() => scrollbar.dispose())
-    this.pointer.listen(elements)
   }
 
   private wakeStartupHandoff(): void {

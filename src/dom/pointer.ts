@@ -1,3 +1,4 @@
+import type { TerminalScrollbar } from '../core/types.js'
 import type { TouchMenuController } from './touch/menu.js'
 import type {
   TerminalModifiers,
@@ -65,6 +66,10 @@ export interface TerminalPointerControllerOptions {
     layout: CommittedPointerLayout,
   ) => boolean
   readonly onTouchScroll?: () => void
+  readonly touchHistory?: {
+    snapshot(): Readonly<TerminalScrollbar> | undefined
+    scrollBy(lines: number): unknown
+  }
   /** A pending link claim delays mouse reporting until the hit test settles. */
   readonly onTouchTap?: () =>
     | { readonly pending: Promise<boolean>; readonly current: () => boolean }
@@ -89,6 +94,8 @@ export interface TerminalPointerController {
   readonly owner: TerminalPointerOwner
   readonly pressedButtonCount: number
   readonly wheelResidual: number
+  readonly hasMomentum: boolean
+  stopMomentum(): void
   isTouchTap(event: PointerEvent): boolean
   handleRootTouchDown(event: PointerEvent): void
   handleRootTouchMove(event: PointerEvent): void
@@ -333,6 +340,8 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly onTouchTap?: TerminalPointerControllerOptions['onTouchTap']
   private readonly root?: HTMLElement
   private touch?: TouchGesture
+  private readonly touchHistory?: TerminalPointerControllerOptions['touchHistory']
+  private momentumFrame?: number
   private readonly view: Window
   private wheelLayout = ''
   private wheelOwner: WheelOwner | undefined
@@ -352,6 +361,7 @@ class PointerRoutingController implements TerminalPointerController {
     this.onTouchMenu = options.onTouchMenu
     this.shouldSelectWord = options.shouldSelectWord
     this.onTouchScroll = options.onTouchScroll
+    this.touchHistory = options.touchHistory
     this.onTouchTap = options.onTouchTap
     this.root = options.root
     this.selection = options.selection
@@ -479,9 +489,15 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private beginTouch(event: PointerEvent, target: Element = this.canvas): void {
+    const braking = this.hasMomentum
+    this.stopMomentum()
     if (!event.isPrimary || this.activePointerId !== undefined) return
-    this.touch = new TouchGesture(event, this.view, () =>
-      this.runDomHandler('pointer.hold', () => this.holdTouch(event)),
+    this.touch = new TouchGesture(
+      event,
+      this.view,
+      () => this.runDomHandler('pointer.hold', () => this.holdTouch(event)),
+      this.touchHistory?.snapshot() !== undefined,
+      braking,
     )
     this.activePointerId = event.pointerId
     this.captureTarget = target
@@ -528,6 +544,7 @@ class PointerRoutingController implements TerminalPointerController {
         })
       return
     }
+    if (this.touchHistory && !this.touchHistory.snapshot()) touch.stopMomentum()
     const lines = touch.takeLines(event, projection.clientCellHeight)
     if (!lines) return
     const owner = this.routesToMouse(event) ? WheelOwner.mouse : WheelOwner.viewport
@@ -540,7 +557,10 @@ class PointerRoutingController implements TerminalPointerController {
     touch?.update(event)
     if (!touch || touch !== this.touch) return
     const rootTouch = this.isRootTouch(event.pointerId)
-    if (rootTouch && touch.dragging) return this.finishPointer(event.pointerId)
+    if (touch.dragging && (rootTouch || !touch.holding)) {
+      this.startMomentum(touch, event)
+      return this.finishPointer(event.pointerId)
+    }
     if (touch.holding) {
       const release = this.selection.release(this.projectionFor(event)?.selection)
       if (touch !== this.touch) return
@@ -569,6 +589,54 @@ class PointerRoutingController implements TerminalPointerController {
     }
     if (pendingLink) this.observe(pendingLink.pending.then(report), 'pointer.mouse')
     else report(false)
+  }
+
+  get hasMomentum(): boolean {
+    return this.momentumFrame !== undefined
+  }
+
+  stopMomentum(): void {
+    this.touch?.stopMomentum()
+    if (this.momentumFrame === undefined) return
+    this.view.cancelAnimationFrame(this.momentumFrame)
+    this.momentumFrame = undefined
+  }
+
+  private availableRows(direction: number): number {
+    const bar = this.touchHistory?.snapshot()
+    if (!bar) return 0
+    return direction < 0 ? bar.offset : bar.total - bar.length - bar.offset
+  }
+
+  private startMomentum(touch: TouchGesture, event: PointerEvent): void {
+    const history = this.touchHistory
+    if (!history) return
+    const flick = touch.flick(event)
+    if (!flick || !this.availableRows(flick.total)) return
+    const start = this.view.performance.now()
+    let sent = 0
+    const step = async (now: number, frame: number) => {
+      const remaining = this.availableRows(flick.total)
+      const lines = flick.linesAt(now - start) - sent
+      if (lines && remaining) {
+        sent += lines
+        this.onTouchScroll?.()
+        await history.scrollBy(lines)
+      }
+      // A scroll listener or input arriving during a worker round trip can interrupt the flick.
+      if (this.momentumFrame !== frame) return
+      if (sent === flick.total || Math.abs(lines) >= remaining) return this.stopMomentum()
+      this.momentumFrame = this.view.requestAnimationFrame(advance)
+    }
+    const advance = (now: number) => {
+      const frame = this.momentumFrame
+      if (frame === undefined) return
+      void step(now, frame).catch((cause: unknown) => {
+        if (this.momentumFrame === frame) this.stopMomentum()
+        this.reportError(cause, 'pointer.scroll')
+      })
+    }
+    this.momentumFrame = this.view.requestAnimationFrame(advance)
   }
 
   private pointerDown(event: PointerEvent): void {
@@ -862,6 +930,7 @@ class PointerRoutingController implements TerminalPointerController {
   }
 
   private cancelSafely(operation: string): void {
+    this.stopMomentum()
     const pointerId = this.activePointerId
     const projection = this.lastProjection
     const modifiers = this.lastModifiers
