@@ -1,5 +1,12 @@
 # ghostty-webgpu
 
+## 0.3.62
+
+### Patch Changes
+
+- Set `touchMomentum: true` to keep scrolling through history after a flick on either terminal entry. Touch the terminal again to stop. The default is off.
+- Adjust a touch selection with handles and copy a held link's visible text. Tap a link to open it when a handler is configured. Links can span soft-wrapped rows.
+
 ## 0.3.61
 
 ### Patch Changes
