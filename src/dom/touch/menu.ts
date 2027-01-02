@@ -19,6 +19,7 @@ interface MenuHost {
   readonly view: Window
   readonly customize?: (menu: TerminalTouchMenu) => void
   capture(signal: AbortSignal): () => boolean
+  canPaste(): boolean
   hasSelection(): boolean
   copy(): Promise<void>
   paste(text: string): void
@@ -180,7 +181,10 @@ export class TouchMenuController {
       signal,
       dismiss,
       copy: this.host.hasSelection() ? action(this.host.copy, 'input.copy') : undefined,
-      paste: current() ? action(() => this.readClipboard(current), 'input.paste') : undefined,
+      paste:
+        current() && this.host.canPaste()
+          ? action(() => this.readClipboard(current), 'input.paste')
+          : undefined,
     }
     if (menu.copy) button(menu, 'Copy', menu.copy)
     if (menu.paste) button(menu, 'Paste', menu.paste)
@@ -194,11 +198,11 @@ export class TouchMenuController {
 
   private async readClipboard(current: () => boolean): Promise<void> {
     const { view, paste } = this.host
-    if (!current()) return
+    if (!current() || !this.host.canPaste()) return
     const clipboard = view.navigator.clipboard
     if (!clipboard?.readText)
       throw createGhosttyError('clipboard.read', 'Text clipboard reads are unavailable')
     const text = await clipboard.readText()
-    if (text && current()) paste(text)
+    if (text && current() && this.host.canPaste()) paste(text)
   }
 }

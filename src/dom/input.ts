@@ -29,6 +29,7 @@ interface LifecycleSession {
 
 interface DomInputControllerBaseOptions {
   readonly executionLive?: () => boolean
+  readonly inputGeneration?: () => number
   readonly claimKey?: (event: KeyboardEvent) => boolean
   readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
   readonly alternateScreen?: () => boolean
@@ -762,13 +763,14 @@ class BrowserInputController implements DomInputController {
     operation: TerminalTextInputType,
     value: TerminalInputData,
   ): TerminalInputResult {
-    const generation = this.encodingGeneration
+    const generation = this.options.inputGeneration?.()
     if (this.isInputDisabled() || this.options.claimText?.(operation, value)) {
       this.text.release()
       return new Uint8Array()
     }
     if (operation === TerminalInputType.paste) this.text.release()
-    if (!this.beforeUserInput() || generation !== this.encodingGeneration) return new Uint8Array()
+    if (!this.beforeUserInput() || generation !== this.options.inputGeneration?.())
+      return new Uint8Array()
     try {
       const encoding = this.options.encoding
       if (encoding) {

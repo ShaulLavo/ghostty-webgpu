@@ -76,7 +76,7 @@ export function registerTerminalHotkeys(
       currentFocus: () => {
         const element = options.element.ownerDocument.activeElement
         if (!focus || focus.element !== element || !focus.current())
-          focus = { element, current: options.capture() }
+          focus = { element, current: options.connection.capture() }
         return focus
       },
       root: options.element,
@@ -106,8 +106,8 @@ export function registerTerminalHotkeys(
       }
       const stroke = parseTerminalKeystroke(args.keystroke)
       if (!stroke) return false
-      const current = options.capture()
-      if (!current()) return true
+      const current = options.connection.capture()
+      if (!current() || options.connection.disabled) return true
       const source = event.source
       if (source && areHotkeysEqual(stroke, parseHotkey(source, platform), platform)) {
         const input = keyFromEvent(source)

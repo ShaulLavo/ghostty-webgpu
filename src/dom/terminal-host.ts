@@ -333,7 +333,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       )
     }
     this.ensureActive()
-    return this.result(this.inputRouter.connect(handler, this.input.capture))
+    return this.result(this.inputRouter.connect(handler, this.input))
   }
 
   private extensionManager(): ExtensionManager {
@@ -837,12 +837,12 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(result)
   }
 
-  private prepareProgrammaticInput(): boolean {
+  private prepareProgrammaticInput(key?: TerminalKeyInput): boolean {
     this.ensureOpen()
     this.writeQueue.flush()
     // A queued write can dispose the terminal from an output listener.
     this.ensureOpen()
-    if (this.input.disabled) return false
+    if (key?.action !== 'release' && this.input.disabled) return false
     this.input.releaseText()
     this.writeQueue.noteInput()
     return true
@@ -861,14 +861,15 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
   }
 
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult> {
-    if (!this.prepareProgrammaticInput()) return this.emptyInputResult()
+    if (!this.prepareProgrammaticInput(input)) return this.emptyInputResult()
     if (this.inputRouter.claiming && this.inputRouter.claim({ type: TerminalInputType.key, input }))
       return this.emptyInputResult()
     return this.result(this.commands.key(input))
   }
 
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult> {
-    if (!this.prepareProgrammaticInput()) return this.emptyInputResult()
+    const key = input.type === TerminalInputType.key ? input.input : undefined
+    if (!this.prepareProgrammaticInput(key)) return this.emptyInputResult()
     if (input.type === TerminalInputType.key) return this.result(this.commands.key(input.input))
     if (input.type === TerminalInputType.paste) return this.result(this.commands.paste(input.data))
     return this.result(

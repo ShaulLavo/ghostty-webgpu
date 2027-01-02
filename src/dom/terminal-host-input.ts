@@ -119,11 +119,7 @@ export class TerminalHostInput {
   /** A browser permission prompt can blur a live terminal. Only reset or retirement changes its target. */
   readonly capture = (signal?: AbortSignal): (() => boolean) => {
     const generation = this.generation
-    return () =>
-      generation === this.generation &&
-      !signal?.aborted &&
-      this.source.isPresent() &&
-      !this.disabled
+    return () => generation === this.generation && !signal?.aborted && this.source.isPresent()
   }
 
   interrupt(): void {
@@ -174,6 +170,7 @@ export class TerminalHostInput {
       })
       input = createDomInputController({
         executionLive: this.source.isPresent,
+        inputGeneration: () => this.generation,
         claimKey: this.source.claimKey,
         claimText: this.source.claimText,
         alternateScreen: () => this.source.execution.alternateScreen,
@@ -261,6 +258,7 @@ export class TerminalHostInput {
         copy,
         customize: this.options.touchMenu,
         capture: this.capture,
+        canPaste: () => !this.disabled,
         paste: (text) => this.input?.paste(text),
         onError: this.source.onError,
       })

@@ -299,3 +299,35 @@ it.each(['', 'insertReplacementText', 'insertFromComposition'])(
     expect(output).toEqual([final, final])
   },
 )
+
+it('sends a committed composition when its owner moves focus and passes', async () => {
+  const other = await open()
+  const { field, output } = await open(InputDecision.pass, () => other.terminal.focus())
+  compose(field)
+  finish(field)
+  await nextTurn()
+  expect(document.activeElement).toBe(other.field)
+  expect(output).toEqual([final])
+  expect(other.output).toEqual([])
+})
+
+it.each([
+  { name: 'RIS', sequence: '\x1bc' },
+  { name: 'DECSTR', sequence: '\x1b[!p' },
+])('keeps a composition across $name from the program', async ({ sequence }) => {
+  const { terminal, field, output } = await open()
+  compose(field)
+  terminal.writeAndReadGeometry(sequence)
+  finish(field)
+  await nextTurn()
+  expect(output).toEqual([final])
+})
+
+it('drops a composition when the page calls reset', async () => {
+  const { terminal, field, output } = await open()
+  compose(field)
+  terminal.reset()
+  finish(field)
+  await nextTurn()
+  expect(output).toEqual([])
+})

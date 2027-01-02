@@ -75,7 +75,7 @@ Options controlling renderer backend selection, presentation scheduling, and WAS
 | Option                     | Entry | Purpose                                                                                 | Default                         |
 | -------------------------- | ----- | --------------------------------------------------------------------------------------- | ------------------------------- |
 | `accessibility`            | Both  | Screen-reader text mirror and live-region config (`{}` to enable) or `false`            | Disabled                        |
-| `inputHooks.inputDisabled` | Both  | Return `true` to pause typing, mouse reports and paste while keeping selection and Copy | Input enabled                   |
+| `inputHooks.inputDisabled` | Both  | Return `true` to pause user and programmatic input while keeping selection and Copy     | Input enabled                   |
 | `keyboard`                 | Both  | Set `false` to disable built-in keyboard listeners                                      | `true`                          |
 | `links`                    | Both  | Link activation handler and custom resolution options                                   | Built-in URL and OSC 8 handling |
 | `linkActivationModifier`   | Both  | Predicate deciding when a click activates a link (for example `e => e.metaKey`)         | Unmodified click                |

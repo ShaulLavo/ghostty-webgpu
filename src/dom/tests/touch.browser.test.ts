@@ -1037,6 +1037,30 @@ it('keeps the input gate when the page handles the keyboard itself', async () =>
   expect(data).toEqual(['fresh'])
 })
 
+it('keeps the same input target and lets a programmatic key up while disabled', async () => {
+  let disabled = false
+  const { terminal, data } = await open(undefined, {
+    inputHooks: { inputDisabled: () => disabled },
+  })
+  const connection = terminal.connectInput(() => 'pass')
+  const current = connection.capture()
+  const key = { code: 'KeyB', composing: false, text: 'b' }
+  terminal.write('\x1b[>11u')
+  terminal.key({ ...key, action: 'press' })
+  disabled = true
+  expect(current()).toBe(true)
+  expect(connection.disabled).toBe(true)
+  expect(terminal.key({ ...key, action: 'repeat' })).toHaveLength(0)
+  terminal.key({ ...key, action: 'release' })
+  expect(data).toEqual(['\x1b[98u', '\x1b[98;1:3u'])
+  terminal.reset()
+  expect(current()).toBe(false)
+  const next = connection.capture()
+  expect(next()).toBe(true)
+  connection.dispose()
+  expect(next()).toBe(false)
+})
+
 it('does not carry an unfinished disabled composition into enabled input', async () => {
   let disabled = true
   const { terminal, data } = await open(undefined, {
@@ -1054,17 +1078,21 @@ it('does not carry an unfinished disabled composition into enabled input', async
   expect(data).toEqual(['a'])
 })
 
-it('does not forward a browser paste when its input owner resets the terminal', async () => {
-  const { terminal, data } = await open()
-  terminal.connectInput(() => {
-    terminal.reset()
-    return 'pass'
-  })
-  const paste = new ClipboardEvent('paste', { cancelable: true })
-  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'private' } })
-  terminal.textarea!.dispatchEvent(paste)
-  expect(data).toEqual([])
-})
+it.each(['reset', 'blur'] as const)(
+  'forwards a browser paste only to the original program when the owner calls %s',
+  async (action) => {
+    const { terminal, data } = await open()
+    terminal.focus()
+    terminal.connectInput(() => {
+      terminal[action]()
+      return 'pass'
+    })
+    const paste = new ClipboardEvent('paste', { cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'private' } })
+    terminal.textarea!.dispatchEvent(paste)
+    expect(data).toEqual(action === 'blur' ? ['private'] : [])
+  },
+)
 
 it('keeps the mouse local and the copy shortcut active in read-only mode', async () => {
   const copy = vi.fn()

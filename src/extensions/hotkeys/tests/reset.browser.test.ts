@@ -6,8 +6,11 @@ import {
   type TerminalHotkeysOptions,
 } from '../../../../dist/extensions/hotkeys/index.js'
 
-async function open(options: TerminalHotkeysOptions) {
-  const terminal = await Terminal.create({ rendererMode: 'canvas2d-fill-text' })
+async function open(options: TerminalHotkeysOptions, inputDisabled?: () => boolean) {
+  const terminal = await Terminal.create({
+    rendererMode: 'canvas2d-fill-text',
+    inputHooks: { inputDisabled },
+  })
   const host = document.createElement('div')
   host.style.cssText = 'width:360px;height:130px'
   document.body.append(host)
@@ -92,4 +95,76 @@ it('keeps an unfinished standalone chord from reaching the next program', async 
   terminal.reset()
   key('keydown', 'l')
   expect(output).toEqual(['\x0c'])
+})
+
+it('keeps local scrolling and clear chords active while input is off', async () => {
+  const clear = vi.fn()
+  const { terminal, key, output } = await open(
+    {
+      mode: 'standalone',
+      platform: 'linux',
+      clear,
+      bindings: [
+        { keys: 'Ctrl+B Ctrl+L', command: 'terminal.clear', context: 'Terminal', source: 'user' },
+      ],
+    },
+    () => true,
+  )
+  const { rows, scrollbar } = terminal.writeAndReadGeometry('line\r\n'.repeat(80))
+  terminal.textarea!.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      shiftKey: true,
+      key: 'PageUp',
+      code: 'PageUp',
+    }),
+  )
+  expect(terminal.geometry().scrollbar.offset).toBe(scrollbar.offset - rows)
+  key('keydown', 'b')
+  key('keyup', 'b')
+  key('keydown', 'l')
+  expect(clear).toHaveBeenCalledOnce()
+  expect(output).toEqual([])
+})
+
+it('skips disabled hotkey reads and does not release an unsent press', async () => {
+  let disabled = true
+  const readText = vi.fn(async () => 'private')
+  const { terminal, key, output } = await open(
+    {
+      mode: 'standalone',
+      platform: 'linux',
+      clipboard: { readText, writeText: async () => {} },
+      bindings: terminalShellKeysPack.concat([
+        { keys: 'Ctrl+Shift+V', command: 'terminal.paste', context: 'Terminal', source: 'user' },
+      ]),
+    },
+    () => disabled,
+  )
+  terminal.write('\x1b[>11u')
+  key('keydown', 'v', true)
+  key('keyup', 'v', true)
+  expect(readText).not.toHaveBeenCalled()
+  key('keydown', 'b')
+  disabled = false
+  key('keyup', 'b')
+  expect(output).toEqual([])
+})
+
+it('releases a mapped key when input is switched off during the press', async () => {
+  let disabled = false
+  const { terminal, output, key } = await open(
+    {
+      mode: 'standalone',
+      platform: 'linux',
+      bindings: terminalShellKeysPack,
+    },
+    () => disabled,
+  )
+  terminal.write('\x1b[>11u')
+  key('keydown', 'b')
+  disabled = true
+  key('keyup', 'b')
+  expect(output).toEqual(['\x1b[98;5u', '\x1b[98;5:3u'])
 })

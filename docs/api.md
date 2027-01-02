@@ -43,15 +43,19 @@ and paste send no new input. A press already sent can still get its release. Sel
 and local history scrolling keep working. On the alternate screen, scrolling sends no arrow keys.
 The touch menu offers only Copy when there is a selection and stays closed otherwise.
 
-`key()`, `paste()`, `sendInput()` and `sendGeneratedInput()` return empty bytes when input is
-disabled. Output, focus reports and replies to terminal queries still work.
+While input is disabled, `key()`, `paste()`, `sendInput()` and `sendGeneratedInput()` return
+empty bytes except for key releases. Output, focus reports and replies to terminal queries
+still work.
 
 Call `reset()` before starting a different program in the same terminal. Reset discards pending
 touch or hotkey clipboard reads and clicks waiting on link resolution. The browser may still
-show a permission prompt. An input owner that waits for text can save
-`const current = connection.capture()` from its `connectInput()` connection. Check `current()`
-before starting the read and again before sending the result. It returns false while input is
-disabled and permanently after reset, disconnection or retirement of the terminal's presentation.
+show a permission prompt. A reset sequence from the program (RIS or DECSTR) keeps the same
+input target and preserves an in-progress IME composition.
+
+On the main entry, an input owner can save `const current = connection.capture()` on its
+`connectInput()` connection. Check `connection.disabled` before reading the clipboard and
+`current()` before sending the result. A capture becomes invalid after `reset()`, disconnection
+or retirement of the terminal's presentation. Moving focus or pausing input leaves it valid.
 
 In Kitty keyboard mode, keep `code` at the physical position and set `text` to the character
 typed. For example, Dvorak Ctrl+C has `code: 'KeyI'` and `text: 'c'`. Ghostty reports C as the

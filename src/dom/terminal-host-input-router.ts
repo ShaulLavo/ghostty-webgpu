@@ -8,6 +8,7 @@ import {
   type TerminalTextInputType,
 } from '../extensions/types.js'
 import type { TerminalInputData } from '../term/types.js'
+import type { TerminalHostInput } from './terminal-host-input.js'
 import type { TerminalInputConnection } from './types.js'
 
 interface TerminalInputRouterSource {
@@ -31,7 +32,7 @@ export class TerminalInputRouter {
 
   connect(
     handler: TerminalInputHandler,
-    capture: (signal: AbortSignal) => () => boolean,
+    input: Pick<TerminalHostInput, 'capture' | 'disabled'>,
   ): TerminalInputConnection {
     if (typeof handler !== 'function')
       throw createGhosttyError('input.connect', 'Input owner must be a function')
@@ -40,7 +41,10 @@ export class TerminalInputRouter {
     const controller = new AbortController()
     const connection: InputOwner = {
       handler,
-      capture: () => capture(controller.signal),
+      capture: () => input.capture(controller.signal),
+      get disabled() {
+        return input.disabled
+      },
       signal: controller.signal,
       dispose: () => {
         if (this.owner === connection) this.owner = undefined
