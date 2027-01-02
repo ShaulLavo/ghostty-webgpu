@@ -29,7 +29,10 @@ export class TerminalInputRouter {
     return this.owner !== undefined || this.source.dispatch.input !== undefined
   }
 
-  connect(handler: TerminalInputHandler): TerminalInputConnection {
+  connect(
+    handler: TerminalInputHandler,
+    capture: (signal: AbortSignal) => () => boolean,
+  ): TerminalInputConnection {
     if (typeof handler !== 'function')
       throw createGhosttyError('input.connect', 'Input owner must be a function')
     if (this.owner)
@@ -37,6 +40,7 @@ export class TerminalInputRouter {
     const controller = new AbortController()
     const connection: InputOwner = {
       handler,
+      capture: () => capture(controller.signal),
       signal: controller.signal,
       dispose: () => {
         if (this.owner === connection) this.owner = undefined

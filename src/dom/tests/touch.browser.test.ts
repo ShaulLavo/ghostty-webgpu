@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
-import { Terminal } from '../../../dist/index.js'
-import type { GhosttyWebGpuTerminalFromSessionOptions } from '../../../dist/dom/types.js'
+import { Terminal, type GhosttyWebGpuTerminalOptions } from '../../../dist/index.js'
 import { Terminal as WorkerTerminal } from '../../../dist/worker/index.js'
 import type { TerminalApi } from '../../../dist/dom/terminal-api.js'
 import { requireWorkerWebGl } from '../../render/tests/worker-webgl-capability.js'
@@ -16,7 +15,7 @@ afterEach(async () => {
 async function open(
   activateUri?: (uri: string) => void,
   options: Pick<
-    GhosttyWebGpuTerminalFromSessionOptions,
+    GhosttyWebGpuTerminalOptions,
     'bidi' | 'scrollbar' | 'touchMenu' | 'copySelection' | 'keyboard' | 'inputHooks'
   > = {},
 ) {
@@ -160,11 +159,12 @@ it('scrolls by displayed rows after the terminal is scaled vertically', async ()
   expect(offsets).toEqual([bottom - 2])
 })
 
-async function openWorker(copySelection?: (text: string) => void) {
+async function openWorker(copySelection?: (text: string) => void, inputDisabled?: () => boolean) {
   await requireWorkerWebGl()
   const family = 'WorkerTouch'
   const worker = await WorkerTerminal.create({
     copySelection,
+    inputHooks: { inputDisabled },
     appearance: { font: { family, size: 12 }, cursor: { blink: false } },
     assets: {
       wasm: new URL('../../../ghostty-vt.wasm', import.meta.url).href,
@@ -919,4 +919,205 @@ it.each([1, 1.5])('positions a menu with a custom margin at zoom %s', async (zoo
     .getBoundingClientRect()
   expect(rect.left + rect.width / 2).toBeCloseTo(x, 0)
   expect(rect.bottom).toBeCloseTo(y - 24, 0)
+})
+
+it.each(['main', 'worker'])(
+  'drops a clipboard read across reset and accepts a fresh paste on %s',
+  async (mode) => {
+    const pending = deferred<string>()
+    const read = vi.fn(async () => 'fresh').mockImplementationOnce(() => pending.promise)
+    stubClipboard(read)
+    const { terminal, touch, data } = mode === 'main' ? await open() : await openWorker()
+    const menu = await hold(touch, 200)
+    await userEvent.click(menu.querySelector('button')!)
+    expect(read).toHaveBeenCalledOnce()
+    await terminal.reset()
+    await terminal.write('\x1b[?2004hnew prompt')
+    pending.resolve('private')
+    await pending.promise
+    await terminal.lineCount()
+    expect(data).toEqual([])
+    await userEvent.click((await hold(touch, 200)).querySelector('button')!)
+    await expect.poll(() => data).toEqual(['\x1b[200~fresh\x1b[201~'])
+  },
+)
+
+it('drops a tap awaiting a link lookup when reset replaces the program', async () => {
+  const { terminal, touch, data } = await open(() => {})
+  const pending = deferred<void>()
+  terminal.registerLinkProvider({
+    provideLinks: async () => {
+      await pending.promise
+      return []
+    },
+  })
+  const reporting = '\x1b[?1000h\x1b[?1006h'
+  terminal.write(reporting)
+  await expect.poll(() => terminal.hasPendingFrame).toBe(false)
+  touch('pointerdown', 0)
+  expect(terminal.hasPendingLinkResolution).toBe(true)
+  touch('pointerup', 0)
+  terminal.reset()
+  terminal.write(reporting)
+  pending.resolve()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(data).toEqual([])
+})
+
+it.each(['main', 'worker'])(
+  'keeps selection and Copy local while input is disabled on %s',
+  async (mode) => {
+    let disabled = true
+    const inputDisabled = () => disabled
+    const copySelection = vi.fn()
+    const read = vi.fn(async () => 'hidden')
+    stubClipboard(read)
+    const { terminal, canvas, touch, data, height } =
+      mode === 'main'
+        ? await open(undefined, { copySelection, inputHooks: { inputDisabled } })
+        : await openWorker(copySelection, inputDisabled)
+    const textarea = terminal.textarea!
+    terminal.focus()
+    await terminal.write('\x1b[?1000h\x1b[?1006h')
+    await userEvent.keyboard('x')
+    textarea.dispatchEvent(new CompositionEvent('compositionstart'))
+    textarea.value = '猫'
+    textarea.dispatchEvent(
+      new InputEvent('input', {
+        data: '猫',
+        inputType: 'insertCompositionText',
+        isComposing: true,
+      }),
+    )
+    textarea.dispatchEvent(new CompositionEvent('compositionend', { data: '猫' }))
+    const getData = vi.fn(() => 'hidden')
+    const paste = new ClipboardEvent('paste', { cancelable: true })
+    Object.defineProperty(paste, 'clipboardData', { value: { getData } })
+    textarea.dispatchEvent(paste)
+    expect(getData).not.toHaveBeenCalled()
+    expect(await terminal.paste('private')).toHaveLength(0)
+    expect(await terminal.sendInput('private')).toHaveLength(0)
+    touch('pointerdown', 0)
+    touch('pointerup', 0)
+    canvas.dispatchEvent(
+      new WheelEvent('wheel', { deltaY: height, bubbles: true, cancelable: true }),
+    )
+    await terminal.lineCount()
+    expect(data).toEqual([])
+    const menu = await hold(touch)
+    expect(menu.textContent).toBe('Copy')
+    await userEvent.click(menu.querySelector('button')!)
+    await expect.poll(() => copySelection.mock.calls).toEqual([['line']])
+    expect(read).not.toHaveBeenCalled()
+    await terminal.write('\x1b[?1000l\x1b[?1049h\x1b[?1007h')
+    touch('pointerdown', 0)
+    touch('pointermove', height)
+    touch('pointerup', height)
+    await terminal.lineCount()
+    expect(data).toEqual([])
+    disabled = false
+    await userEvent.keyboard('y')
+    await expect.poll(() => data).toEqual(['y'])
+  },
+)
+
+it('keeps the input gate when the page handles the keyboard itself', async () => {
+  let disabled = true
+  const { terminal, data, touch } = await open(undefined, {
+    keyboard: false,
+    inputHooks: { inputDisabled: () => disabled },
+  })
+  terminal.write('\x1b[?1000h\x1b[?1006h')
+  touch('pointerdown', 0)
+  touch('pointerup', 0)
+  terminal.sendGeneratedInput({ type: 'text', data: 'private' })
+  expect(data).toEqual([])
+  disabled = false
+  terminal.sendGeneratedInput({ type: 'text', data: 'fresh' })
+  expect(data).toEqual(['fresh'])
+})
+
+it('does not carry an unfinished disabled composition into enabled input', async () => {
+  let disabled = true
+  const { terminal, data } = await open(undefined, {
+    inputHooks: { inputDisabled: () => disabled },
+  })
+  terminal.focus()
+  const field = terminal.textarea!
+  field.dispatchEvent(new CompositionEvent('compositionstart'))
+  field.value = '私'
+  field.dispatchEvent(new CompositionEvent('compositionend', { data: '私' }))
+  disabled = false
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(data).toEqual([])
+  await userEvent.keyboard('a')
+  expect(data).toEqual(['a'])
+})
+
+it('does not forward a browser paste when its input owner resets the terminal', async () => {
+  const { terminal, data } = await open()
+  terminal.connectInput(() => {
+    terminal.reset()
+    return 'pass'
+  })
+  const paste = new ClipboardEvent('paste', { cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => 'private' } })
+  terminal.textarea!.dispatchEvent(paste)
+  expect(data).toEqual([])
+})
+
+it('keeps the mouse local and the copy shortcut active in read-only mode', async () => {
+  const copy = vi.fn()
+  const { terminal, canvas, data } = await open(undefined, {
+    copySelection: copy,
+    inputHooks: { inputDisabled: () => true },
+  })
+  terminal.write('\x1b[?1003h\x1b[?1006h')
+  const frame = terminal.submittedFrame!
+  const bounds = canvas.getBoundingClientRect()
+  function pointer(type: string, column: number) {
+    canvas.dispatchEvent(
+      new PointerEvent(type, {
+        pointerType: 'mouse',
+        pointerId: 1,
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+        clientX: bounds.left + (column + 0.2) * frame.grid.cellWidth,
+        clientY: bounds.top + frame.grid.cellHeight / 2,
+      }),
+    )
+  }
+  pointer('pointerdown', 0)
+  expect(terminal.diagnostics.pointerOwner).toBe('selection')
+  pointer('pointermove', 4)
+  pointer('pointerup', 4)
+  expect(terminal.getSelection()).toContain('line')
+  const mac = /mac|iphone|ipad|ipod/iu.test(navigator.platform || navigator.userAgent)
+  terminal.textarea!.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'c',
+      code: 'KeyC',
+      ctrlKey: !mac,
+      shiftKey: !mac,
+      metaKey: mac,
+    }),
+  )
+  await expect.poll(() => copy.mock.calls).toEqual([[terminal.getSelection()]])
+  expect(data).toEqual([])
+})
+
+it('invalidates a menu action before a dismissal callback can reset into a new program', async () => {
+  const read = vi.fn(async () => 'private')
+  stubClipboard(read)
+  const { terminal, touch, data } = await open(undefined, {
+    touchMenu({ signal }) {
+      signal.addEventListener('abort', () => terminal.reset(), { once: true })
+    },
+  })
+  const menu = await hold(touch, 200)
+  await userEvent.click(menu.querySelector('button')!)
+  expect(read).not.toHaveBeenCalled()
+  expect(data).toEqual([])
 })

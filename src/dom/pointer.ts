@@ -66,7 +66,9 @@ export interface TerminalPointerControllerOptions {
   ) => boolean
   readonly onTouchScroll?: () => void
   /** A pending link claim delays mouse reporting until the hit test settles. */
-  readonly onTouchTap?: () => Promise<boolean> | undefined
+  readonly onTouchTap?: () =>
+    | { readonly pending: Promise<boolean>; readonly current: () => boolean }
+    | undefined
   readonly root?: HTMLElement
   readonly selection: TerminalSelectionController
   readonly selectionModifier?: (event: MouseEvent) => boolean
@@ -328,7 +330,7 @@ class PointerRoutingController implements TerminalPointerController {
   private readonly onTouchMenu?: TerminalPointerControllerOptions['onTouchMenu']
   private readonly shouldSelectWord?: TerminalPointerControllerOptions['shouldSelectWord']
   private readonly onTouchScroll?: () => void
-  private readonly onTouchTap?: () => Promise<boolean> | undefined
+  private readonly onTouchTap?: TerminalPointerControllerOptions['onTouchTap']
   private readonly root?: HTMLElement
   private touch?: TouchGesture
   private readonly view: Window
@@ -554,12 +556,18 @@ class PointerRoutingController implements TerminalPointerController {
     const projection = this.projectionFor(event)
     if (!projection) return
     const report = (claimed: boolean) => {
-      if (claimed || this.disposed || !this.routesToMouse(event)) return
+      if (
+        claimed ||
+        this.disposed ||
+        pendingLink?.current() === false ||
+        !this.routesToMouse(event)
+      )
+        return
       const modifiers = terminalModifiers(event)
       this.emitMouse('press', 'left', projection, modifiers, true)
       this.emitMouse('release', 'left', projection, modifiers, false)
     }
-    if (pendingLink) this.observe(pendingLink.then(report), 'pointer.mouse')
+    if (pendingLink) this.observe(pendingLink.pending.then(report), 'pointer.mouse')
     else report(false)
   }
 

@@ -18,7 +18,7 @@ interface MenuHost {
   readonly signal: AbortSignal
   readonly view: Window
   readonly customize?: (menu: TerminalTouchMenu) => void
-  canPaste(): boolean
+  capture(signal: AbortSignal): () => boolean
   hasSelection(): boolean
   copy(): Promise<void>
   paste(text: string): void
@@ -114,16 +114,16 @@ export class TouchMenuController {
   private current?: AbortController
 
   constructor(private readonly host: MenuHost) {
-    host.signal.addEventListener('abort', () => this.dispose(), { once: true })
+    host.signal.addEventListener('abort', () => this.cancel(), { once: true })
   }
 
-  dispose(): void {
+  cancel(): void {
     this.current?.abort()
     this.current = undefined
   }
 
   readonly open = async (event: PointerEvent, release: TouchRelease): Promise<void> => {
-    this.current?.abort()
+    this.cancel()
     const { root, signal: lifetime } = this.host
     if (lifetime.aborted) return
     const controller = new AbortController()
@@ -174,12 +174,13 @@ export class TouchMenuController {
       dismiss()
       void run().catch((cause: unknown) => this.host.onError(cause, operation))
     }
+    const current = this.host.capture(this.host.signal)
     const menu: TerminalTouchMenu = {
       element,
       signal,
       dismiss,
       copy: this.host.hasSelection() ? action(this.host.copy, 'input.copy') : undefined,
-      paste: this.host.canPaste() ? action(() => this.readClipboard(), 'input.paste') : undefined,
+      paste: current() ? action(() => this.readClipboard(current), 'input.paste') : undefined,
     }
     if (menu.copy) button(menu, 'Copy', menu.copy)
     if (menu.paste) button(menu, 'Paste', menu.paste)
@@ -191,13 +192,13 @@ export class TouchMenuController {
     position(element, event, view)
   }
 
-  private async readClipboard(): Promise<void> {
-    const { view, signal, paste } = this.host
-    if (!this.host.canPaste() || signal.aborted) return
+  private async readClipboard(current: () => boolean): Promise<void> {
+    const { view, paste } = this.host
+    if (!current()) return
     const clipboard = view.navigator.clipboard
     if (!clipboard?.readText)
       throw createGhosttyError('clipboard.read', 'Text clipboard reads are unavailable')
     const text = await clipboard.readText()
-    if (text && !signal.aborted) paste(text)
+    if (text && current()) paste(text)
   }
 }

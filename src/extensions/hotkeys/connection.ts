@@ -57,6 +57,7 @@ export function attachTerminalHotkeys(
         clipboard,
         hasSelection: () => terminal.getSelection() !== undefined,
         signal: connection.signal,
+        capture: connection.capture,
         readState,
         onError: options.onError ?? ((cause, operation) => console.error(operation, cause)),
       })
