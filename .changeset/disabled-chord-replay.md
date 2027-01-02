@@ -2,4 +2,4 @@
 'ghostty-webgpu': patch
 ---
 
-Standalone hotkeys no longer replay a chord prefix typed while input was disabled if input resumes before the next key.
+Hotkeys no longer send a buffered key or read the clipboard for a paste binding if the key was pressed while input was disabled. Local shortcuts still work.

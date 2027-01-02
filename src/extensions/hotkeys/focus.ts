@@ -35,7 +35,7 @@ export type TerminalHotkeyOwnership =
     }
 
 export type TerminalHotkeyRegistrationOptions = TerminalHotkeyOwnership &
-  Omit<TerminalCommandOptions, 'sendKeystroke'> & {
+  Omit<TerminalCommandOptions, 'blockedKeys' | 'sendKeystroke'> & {
     readonly element: HTMLElement
     readonly readState: () => TerminalKeyContextState
     readonly macOptionIsMeta?: () => boolean
@@ -65,18 +65,14 @@ export function registerTerminalHotkeys(
     }
   >()
   const nativeSent = new WeakSet<KeyboardEvent>()
+  const blockedKeys = new WeakSet<KeyboardEvent>()
   let dispatcher: HostedBrowserDispatcher
   let disposeDispatcher: (() => void) | undefined
   if (options.mode === 'hosted') {
     dispatcher = options.dispatcher
   } else {
     let focus: { element: Element | null; current: () => boolean } | undefined
-    const blockedReplay = new WeakSet<KeyboardEvent>()
     const standalone = createBrowserDispatcher({
-      // Local chords still work while input is off, but their buffered keys must stay local.
-      beforeKey: (event) => {
-        if (event.type === 'keydown' && options.connection.disabled) blockedReplay.add(event)
-      },
       // Reset can replace the program without moving DOM focus. Drop any chord prefix too.
       currentFocus: () => {
         const element = options.element.ownerDocument.activeElement
@@ -88,7 +84,7 @@ export function registerTerminalHotkeys(
       platform,
       keymap: (options.keymap ?? defaults).concat(options.bindings ?? []),
       replay: (_input, event) => {
-        if (blockedReplay.has(event)) return
+        if (blockedKeys.has(event)) return
         send(() => options.terminal.sendGeneratedInput({ type: 'key', input: keyFromEvent(event) }))
       },
     })
@@ -98,6 +94,7 @@ export function registerTerminalHotkeys(
   const commands = createTerminalCommands({
     ...options,
     signal: lifetime.signal,
+    blockedKeys,
     sendKeystroke: (event) => {
       if (options.signal.aborted || disposed) return false
       const args = readSendKeystrokeArgs(event.args)
@@ -148,6 +145,8 @@ export function registerTerminalHotkeys(
     }
   }
   function observeKey(event: KeyboardEvent): void {
+    // A buffered prefix can replay or run its own command after input resumes.
+    if (event.type === 'keydown' && options.connection.disabled) blockedKeys.add(event)
     if (event.type !== 'keyup') return
     const mapped = nativePresses.get(event.code)
     if (!mapped) return
