@@ -85,3 +85,23 @@ it.each([
     await expect.poll(() => getComputedStyle(menu).visibility).toBe('visible')
   },
 )
+
+it('keeps the fixed cell across successive worker frames when dragging through it', async () => {
+  const { terminal, touch } = await openWorker()
+  await terminal.write('\x1b[H\x1b[2Khello world')
+  await expect.poll(() => terminal.visibleLines()[0]?.trimEnd()).toBe('hello world')
+  const width = terminal.submittedFrame!.grid.cellWidth
+  const menu = await hold(touch, 7.5 * width)
+  const end = () => menu.querySelectorAll<HTMLElement>('.ghostty-webgpu-selection-handle')[1]
+  await expect.poll(() => end()?.getBoundingClientRect().width).toBeGreaterThan(0)
+  const target = end()!
+  const { left, top } = target.getBoundingClientRect()
+  dispatchPointTouch(target, 'pointerdown', left + 22, top + 10)
+  for (const delta of [-2, -7, -9]) {
+    await new Promise(requestAnimationFrame)
+    dispatchPointTouch(target, 'pointermove', left + 22 + delta * width, top + 10)
+  }
+  dispatchPointTouch(target, 'pointerup', left + 22 - 8 * width, top + 10)
+  await expect.poll(() => getComputedStyle(menu).visibility).toBe('visible')
+  expect(await terminal.getSelection()).toBe('llo w')
+})

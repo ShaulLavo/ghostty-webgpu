@@ -1,6 +1,10 @@
 import type { RowBidiMapper } from '../../bidi/row.js'
 import type { SelectionPoint } from '../../core/selection.js'
-import { staleSelection, type SelectionIdentity } from '../../term/selection-history.js'
+import {
+  SelectionEnd as End,
+  staleSelection,
+  type SelectionIdentity,
+} from '../../term/selection-history.js'
 import type { LocalTerminalExecution } from '../execution-local.js'
 import type { WorkerTerminalExecution } from '../../worker/execution.js'
 import { projectPointerPosition, type CommittedPointerLayout } from '../pointer.js'
@@ -16,8 +20,6 @@ export interface HandleSource {
   onError(cause: unknown, operation: string): void
 }
 
-const End = { start: 'start', end: 'end' } as const
-type End = (typeof End)[keyof typeof End]
 const opposite = { start: End.end, end: End.start } as const
 const radius = 22
 
@@ -110,11 +112,10 @@ function isStale(cause: unknown) {
 
 interface Drag {
   readonly pointerId: number
-  identity: SelectionIdentity
+  readonly identity: SelectionIdentity
   readonly dx: number
   readonly dy: number
   fixed: End
-  anchor: SelectionPoint
   last: SelectionPoint
   event: PointerEvent
   pending: boolean
@@ -170,7 +171,6 @@ export function mountHandles(
       lifted: false,
       dx: cell.left + cell.width / 2 - event.clientX,
       dy: cell.top + cell.height / 2 - event.clientY,
-      anchor: grid.selection[opposite[end]],
       fixed: opposite[end],
       last: grid.selection[end],
     }
@@ -206,30 +206,25 @@ export function mountHandles(
       return dismiss()
     const cell = grid.point(event.clientX + current.dx, event.clientY + current.dy)
     if (current.retry === grid.identity.revision) return
-    // A submitted selection can move with output, including when history is pruned.
-    if (current.retry !== undefined || grid.identity.revision !== current.identity.revision) {
-      current.anchor = grid.selection[current.fixed]
-      current.identity = grid.identity
-    }
     if (current.retry === undefined && cell.x === current.last.x && cell.y === current.last.y)
       return settle(current)
     current.retry = undefined
     current.last = cell
-    const { anchor } = current
-    const before = (cell.y - anchor.y || cell.x - anchor.x) < 0
-    void apply(current, before ? End.end : End.start)
+    void apply(current, grid.identity)
   }
 
-  async function apply(current: Drag, fixed: End) {
-    const { anchor, last, identity, event } = current
+  async function apply(current: Drag, identity: SelectionIdentity) {
+    const { event, fixed, last } = current
     current.pending = true
     try {
-      const start = fixed === End.start ? anchor : last
-      const end = fixed === End.end ? anchor : last
-      await source.execution.selectionGesture.selectRange(start, end, identity)
+      const accepted = await source.execution.selectionGesture.selectionAdjust(
+        fixed,
+        last,
+        identity,
+      )
       if (signal.aborted || drag !== current) return
-      // Ordered endpoints swap only when the crossing actually reached the session.
-      current.fixed = fixed
+      if (!accepted) return dismiss()
+      current.fixed = accepted
       current.pending = false
       if (current.event !== event) return move(current.event)
       settle(current)

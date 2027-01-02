@@ -3,6 +3,7 @@ import { TerminalSession } from '../session.js'
 import {
   assertSelectionIdentity,
   NativeSelectionHistory,
+  SelectionEnd,
   ownedSelectionCoordinates,
 } from '../selection-history.js'
 
@@ -55,22 +56,28 @@ describe('native selection and history requests', () => {
       revision: session.revision,
       selection: undefined,
     })
-    expect(requests.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 }).selectionInstalled).toBe(true)
+    expect(await requests.selectRange({ x: 0, y: 0 }, { x: 2, y: 0 })).toBe(true)
     expect(await requests.getSelection()).toBe('one')
     expect(await requests.selectAll()).toBe(true)
     expect(await requests.getSelection()).toBe('one\ntwo\nthree\nfour')
   })
 
-  it('accepts contiguous endpoint edits but rejects a drag across a write', async () => {
+  it('keeps the live anchor when a displayed edit predates a crossing', async () => {
     const { session, requests } = await native()
-    session.write('AB-CD')
-    const expected = requests.selectionSnapshot()
-    const start = { x: 0, y: 0 }
-    requests.selectRange(start, { x: 2, y: 0 }, expected)
-    requests.selectRange(start, { x: 3, y: 0 }, expected)
-    expect(requests.getSelection()).toBe('AB-C')
+    session.write('abc defg')
+    requests.selectRange({ x: 4, y: 0 }, { x: 7, y: 0 })
+    const initial = requests.selectionSnapshot()
+    const fixed = requests.selectionAdjust(SelectionEnd.start, { x: 6, y: 0 }, initial)
+    expect(fixed).toBe(SelectionEnd.start)
+    const delayed = requests.selectionSnapshot()
+    const crossed = requests.selectionAdjust(fixed!, { x: 1, y: 0 }, initial)
+    expect(crossed).toBe(SelectionEnd.end)
+    requests.selectionAdjust(crossed!, { x: 2, y: 0 }, delayed)
+    expect(requests.getSelection()).toBe('c d')
     session.write('!')
-    expect(() => requests.selectRange(start, { x: 4, y: 0 }, expected)).toThrow('identity changed')
+    expect(() => requests.selectionAdjust(crossed!, { x: 0, y: 0 }, delayed)).toThrow(
+      'identity changed',
+    )
   })
 
   it('owns nested selection and history values through later native writes, scrolls and disposal', async () => {

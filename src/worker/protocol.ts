@@ -118,6 +118,7 @@ type NativeCommands = Pick<
   | 'selectionCoordinates'
   | 'clearSelection'
   | 'selectAll'
+  | 'selectRange'
   | 'selectLines'
   | 'setAppearance'
 > &
@@ -273,6 +274,7 @@ export const WorkerCommand = {
   getSelection: 'getSelection',
   selectionCoordinates: 'selectionCoordinates',
   selectionSnapshot: 'selectionSnapshot',
+  selectionAdjust: 'selectionAdjust',
   selectionPress: 'selectionPress',
   selectionDrag: 'selectionDrag',
   selectionAutoscrollTick: 'selectionAutoscrollTick',
