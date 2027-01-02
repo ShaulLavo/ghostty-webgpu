@@ -1,5 +1,5 @@
 import type { TerminalAppearance } from '../term/types.js'
-import { terminalTouchAction } from './touch.js'
+import { terminalTouchAction } from './touch/gesture.js'
 
 export interface TerminalElementPadding {
   readonly bottom: number

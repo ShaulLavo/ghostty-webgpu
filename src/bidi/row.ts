@@ -1,5 +1,5 @@
 import bidiFactory from 'bidi-js'
-import type { RenderCell, RenderRow } from '../core/types.js'
+import type { RenderCell, RenderRow, RenderTextRow } from '../core/types.js'
 import type { CursorState } from '../render/shared/instances/types.js'
 
 export interface RowBidiMap {
@@ -52,6 +52,15 @@ export class RowBidiMapper {
   private readonly bidi = bidiFactory()
   private readonly cache = new Map<string, RowBidiMap>()
   private readonly identityMaps = new Map<number, RowBidiMap>()
+
+  textMap(row: RenderTextRow): RowBidiMap {
+    return this.getMap(
+      row.cells.map((text, x) => ({
+        text,
+        continuation: row.continuations[x] === true,
+      })),
+    )
+  }
 
   getMap(cells: readonly BidiCell[]): RowBidiMap {
     if (isIdentityRow(cells)) return this.identityMap(cells.length)

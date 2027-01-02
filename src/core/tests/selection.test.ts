@@ -398,3 +398,21 @@ describe('native selection gesture', () => {
     expect(() => terminalFirst.dispose()).not.toThrow()
   })
 })
+
+it('keeps a direct word press independent of mouse click history', async () => {
+  const terminal = await createSelectionTerminal(24, 3)
+  terminal.write('first alpha-beta last')
+  gesture!.setWordBoundaryCodepoints(' -')
+  performClick(gesture!, 8, 0, 100n)
+  for (const time of [200n, 300n]) {
+    gesture!.press({ ...pressEvent(8, 0, time), word: true })
+    expect(gesture!.getSelection()).toBe('alpha')
+    gesture!.drag(dragEvent(24, 3, 13, 0))
+    expect(gesture!.getSelection()).toBe('alpha-beta')
+    gesture!.release()
+  }
+  performClick(gesture!, 8, 0, 400n)
+  expect(gesture!.getSelection()).toBeUndefined()
+  performClick(gesture!, 8, 0, 500n)
+  expect(gesture!.getSelection()).toBe('alpha')
+})

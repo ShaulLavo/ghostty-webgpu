@@ -1,3 +1,4 @@
+import type { TerminalTouchMenu } from './touch/menu.js'
 import type { ExtensionInput } from '../extensions/types.js'
 import type { EventSubscription } from '../term/events.js'
 import type { LinkResolverOptions } from '../term/links.js'
@@ -206,6 +207,8 @@ interface TerminalOptionsBase {
   readonly copySelection?: GhosttyWebGpuTerminalCopy
   readonly fitEnvironment?: Partial<TerminalFitEnvironment>
   readonly keyboard?: boolean
+  /** Customize the long-press menu, or disable it with false. Requires built-in input. */
+  readonly touchMenu?: false | ((menu: TerminalTouchMenu) => void)
   readonly extensions?: readonly ExtensionInput[]
   readonly linkActivationModifier?: (event: MouseEvent) => boolean
   /** Return true for local selection or scrolling during mouse reporting. Replaces Shift and Mac Option-drag. */

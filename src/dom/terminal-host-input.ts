@@ -3,6 +3,7 @@ import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { TerminalFittedFont, TerminalInputData, TerminalRendererTheme } from '../term/types.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
 import { targetCopyMenu, writeUserSelectionToClipboard } from './clipboard.js'
+import { TouchMenuController } from './touch/menu.js'
 import type { TerminalElements } from './elements.js'
 import type { LocalTerminalExecution } from './execution-local.js'
 import {
@@ -66,7 +67,7 @@ function applyPreeditAppearance(
 
 type HostInputOptions = Pick<
   GhosttyWebGpuTerminalFromSessionOptions,
-  'copySelection' | 'inputHooks' | 'keyboard'
+  'copySelection' | 'inputHooks' | 'keyboard' | 'touchMenu'
 >
 
 interface InputSource {
@@ -85,7 +86,9 @@ interface InputSource {
 }
 
 export class TerminalHostInput {
+  private readonly options: HostInputOptions
   private input?: DomInputController
+  private menu?: TouchMenuController
   private lifecycle?: DomInputLifecycleController
   private preeditActive = false
   private preeditBounds?: { view: HTMLElement; width: number; room: number }
@@ -94,9 +97,11 @@ export class TerminalHostInput {
   private compositionActive = false
 
   constructor(
-    private readonly options: HostInputOptions,
+    { copySelection, inputHooks, keyboard, touchMenu }: HostInputOptions,
     private readonly source: InputSource,
-  ) {}
+  ) {
+    this.options = { copySelection, inputHooks, keyboard, touchMenu }
+  }
 
   get busy(): boolean {
     return this.input?.busy ?? false
@@ -192,7 +197,13 @@ export class TerminalHostInput {
     this.options.inputHooks?.inputReady?.()
   }
 
+  get touchMenu() {
+    return this.menu
+  }
+
   retire(): void {
+    this.menu?.dispose()
+    this.menu = undefined
     this.lifecycle?.dispose()
     this.lifecycle = undefined
     try {
@@ -215,6 +226,19 @@ export class TerminalHostInput {
         ? execution.input.selectionCoordinates() !== undefined
         : execution.hasSelection
     const copy = (data?: DataTransfer) => this.copyUserSelection(view, signal, data)
+    if (this.options.touchMenu !== false)
+      this.menu = new TouchMenuController({
+        root,
+        signal,
+        textarea,
+        view,
+        hasSelection,
+        copy,
+        customize: this.options.touchMenu,
+        canPaste: () => this.input?.disabled === false,
+        paste: (text) => this.input?.paste(text),
+        onError: this.source.onError,
+      })
     const externalWrite = this.options.copySelection !== undefined || execution.kind === 'async'
     const onCopy = (event: ClipboardEvent) => {
       if (event.defaultPrevented || !event.clipboardData) return
@@ -228,6 +252,10 @@ export class TerminalHostInput {
     const onMenu = (event: MouseEvent) => {
       if (event.defaultPrevented || (event.target !== elements.canvas && event.target !== root))
         return
+      if ('pointerType' in event && event.pointerType === 'touch') {
+        if (this.menu) event.preventDefault()
+        return
+      }
       if (this.input?.showSelection(hasSelection())) targetCopyMenu(textarea, event, view)
     }
     textarea.addEventListener('copy', onCopy, { signal })

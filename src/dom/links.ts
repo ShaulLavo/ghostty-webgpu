@@ -1,4 +1,4 @@
-import { isTouch } from './touch.js'
+import { isTouch } from './touch/gesture.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot, RendererTextFrameRow } from '../render/shared/types.js'
 import type {
@@ -17,7 +17,7 @@ import {
 import {
   projectPointerPosition,
   type CommittedPointerLayout,
-  type RawPhysicalPointerPosition,
+  physicalPointInsideGrid,
 } from './pointer.js'
 
 export interface DomLinkSession {
@@ -124,17 +124,6 @@ function queryEquals(left: LinkQuery | undefined, right: LinkQuery): boolean {
     (left.projection === right.projection ||
       linkProjectionEquals(left.projection, right.projection))
   )
-}
-
-function physicalPointInsideGrid(
-  point: RawPhysicalPointerPosition,
-  layout: CommittedPointerLayout,
-): boolean {
-  const physical = layout.physical
-  const right = physical.paddingLeft + physical.deviceCellWidth * layout.grid.columns
-  const bottom = physical.paddingTop + physical.deviceCellHeight * layout.grid.rows
-  if (point.x < physical.paddingLeft || point.x >= right) return false
-  return point.y >= physical.paddingTop && point.y < bottom
 }
 
 function frameRow(
@@ -820,11 +809,7 @@ class BrowserLinkController implements DomLinkController {
     const snapshot = this.options.getFrame ? this.options.getFrame() : this.readFrame()
     const row = snapshot && frameRow(snapshot, y)
     if (!row) return column
-    const cells = row.cells.map((text, x) => ({
-      text,
-      continuation: row.continuations[x] === true,
-    }))
-    return this.options.bidiMapper.getMap(cells).visualToLogical[column] ?? column
+    return this.options.bidiMapper.textMap(row).visualToLogical[column] ?? column
   }
 
   private cellAt(point: PointerPoint): ResolvedCell | undefined {
@@ -1050,11 +1035,7 @@ class BrowserLinkController implements DomLinkController {
     for (const range of ranges) {
       const row = snapshot && frameRow(snapshot, range.row)
       if (!row) continue
-      const cells = row.cells.map((text, x) => ({
-        text,
-        continuation: row.continuations[x] === true,
-      }))
-      const map = this.options.bidiMapper!.getMap(cells)
+      const map = this.options.bidiMapper!.textMap(row)
       for (let logical = range.start; logical <= range.end; logical += 1) {
         const column = map.logicalToVisual[logical]!
         spans.push({ row: range.row, start: column, end: column })

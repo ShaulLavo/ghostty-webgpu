@@ -1,4 +1,5 @@
-import { isTouch } from './touch.js'
+import type { TerminalHostInput } from './terminal-host-input.js'
+import { isTouch } from './touch/gesture.js'
 import type { TerminalScrollbarController } from './scrollbar.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
@@ -14,6 +15,8 @@ import {
   TerminalPointerOwner,
   createTerminalPointerController,
   projectPointerPosition,
+  physicalPointInsideGrid,
+  type TerminalPointerProjection,
 } from './pointer.js'
 import {
   createTerminalSelectionController,
@@ -37,7 +40,7 @@ interface PointerSource {
   readonly selectionModifier?: GhosttyWebGpuTerminalFromSessionOptions['selectionModifier']
   readonly pointer: TerminalPointerSession
   scrollbar(): TerminalScrollbarController | undefined
-  releaseText(): void
+  readonly input: Pick<TerminalHostInput, 'releaseText' | 'touchMenu'>
   readonly execution:
     | Pick<LocalTerminalExecution, PointerIntent>
     | Pick<WorkerTerminalExecution, PointerIntent>
@@ -104,10 +107,18 @@ export class TerminalHostPointer {
     if (this.blockRejectedPointerEvent(event)) return
     if (this.source.scrollbar()?.consumePointerDown(event)) return
     // Programs that read the mouse may move their cursor.
-    this.source.releaseText()
+    this.source.input.releaseText()
     const elements = this.source.elements()
     if (!elements) return
     if (isTouch(event)) {
+      // Android Chrome blurs the textarea before dispatching a touch contextmenu.
+      if (
+        this.source.input.touchMenu &&
+        event.isPrimary &&
+        this.isSurfaceTarget(event.target) &&
+        elements.textarea.matches(':focus')
+      )
+        event.preventDefault()
       if (event.target === elements.root) this.pointer?.handleRootTouchDown(event)
       return
     }
@@ -245,6 +256,13 @@ export class TerminalHostPointer {
   }
 
   private installPointer(elements: TerminalElements): void {
+    const menu = this.source.input.touchMenu
+    if (menu) {
+      // Safari can select adjacent page text across the canvas and intercept the next tap.
+      elements.canvas.style.setProperty('-webkit-user-select', 'none')
+      elements.canvas.style.userSelect = 'none'
+      elements.canvas.style.setProperty('-webkit-touch-callout', 'none')
+    }
     const selection = createTerminalSelectionController({
       getIdentity:
         this.source.execution.kind === 'async'
@@ -262,6 +280,8 @@ export class TerminalHostPointer {
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
         onTouchScroll: this.source.onTouchScroll,
+        onTouchMenu: menu?.open,
+        shouldSelectWord: (point, layout) => this.shouldSelectWord(point, layout),
         onTouchTap: () => {
           const pending = this.links?.pendingTouchLink
           elements.textarea.focus({ preventScroll: true })
@@ -282,6 +302,25 @@ export class TerminalHostPointer {
     }
     this.selection = selection
     this.pointer = pointer
+  }
+
+  private shouldSelectWord(
+    point: TerminalPointerProjection,
+    layout: CommittedPointerLayout,
+  ): boolean {
+    if (!physicalPointInsideGrid(point.raw, layout)) return false
+    const { x: column, y } = point.selection.viewport
+    const row = this.source.execution.textFrame()?.rows.find((line) => line.y === y)
+    if (!row) return false
+    const x = this.bidiMapper?.textMap(row).visualToLogical[column] ?? column
+    if (!row.continuations[x] && !row.cells[x]?.trim()) return false
+    const frame = this.source.execution.submittedFrame
+    if (!frame?.selection) return true
+    const { start, end, rectangle } = frame.selection
+    const line = frame.scrollbar.offset + y
+    if (line < start.y || line > end.y) return true
+    if ((rectangle || line === start.y) && x < start.x) return true
+    return (rectangle || line === end.y) && x > end.x
   }
 
   private installLinks(elements: TerminalElements): void {
