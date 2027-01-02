@@ -511,10 +511,11 @@ the event to the program. For example, `selectionModifier: event => event.shiftK
 Option back to the program. Use `selectionModifier: () => false` to pass both modifiers through.
 
 With built-in input enabled, focus the terminal and use the browser's Copy command, Cmd+C on
-macOS or Ctrl+Shift+C on Windows and Linux. Ctrl+C still goes to the program. If you supply
-`copySelection`, it receives the selected text for both the command and the shortcut.
-Otherwise the main entry writes plain text to the browser's copy event. Shortcuts use the
-Clipboard API. Worker terminals also use that API for browser Copy because the event expires
+macOS or Ctrl+Shift+C on Windows and Linux. The browser's Cut command copies the selection
+without deleting text or sending input. Ctrl+C still goes to the program. If you supply
+`copySelection`, it receives the selected text for both commands and the shortcut.
+Otherwise the main entry writes plain text to the browser's copy or cut event. Shortcuts use the
+Clipboard API. Worker terminals also use that API for browser Copy and Cut because the event expires
 before the worker returns the text. They need a secure context and support for `ClipboardItem`
 with a delayed value. These user actions are independent of the OSC 52 `clipboardWrite` policy.
 

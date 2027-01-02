@@ -231,6 +231,8 @@ export class TerminalHostInput {
       if (this.input?.showSelection(hasSelection())) targetCopyMenu(textarea, event, view)
     }
     textarea.addEventListener('copy', onCopy, { signal })
+    // A native cut would copy and delete the input marker. Terminal output is read-only.
+    textarea.addEventListener('cut', onCopy, { signal })
     root.addEventListener('contextmenu', onMenu, { signal })
     return { hasSelection, copy }
   }

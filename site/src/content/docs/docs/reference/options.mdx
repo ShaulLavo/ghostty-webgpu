@@ -80,7 +80,7 @@ Options controlling renderer backend selection, presentation scheduling, and WAS
 | `linkActivationModifier` | Both  | Predicate deciding when a click activates a link (for example `e => e.metaKey`)         | Unmodified click                |
 | `selectionModifier`      | Both  | Return `true` to select or scroll locally while a program reads the mouse               | Shift, also Option-drag on Mac  |
 | `clipboardWrite`         | Main  | Host policy for OSC 52 clipboard writes                                                 | Denied                          |
-| `copySelection`          | Both  | Receive selected text for the browser Copy command and terminal copy shortcuts          | Browser clipboard               |
+| `copySelection`          | Both  | Receive selected text for browser Copy, Cut and terminal copy shortcuts                 | Browser clipboard               |
 | `extensions`             | Both  | Initial native extensions (for example `readline()` from `@ghostty-webgpu/line-editor`) | None                            |
 
 ### Select and copy text
@@ -89,7 +89,7 @@ Hold Shift and drag to select text in a program that reads the mouse. On Mac, Op
 
 `selectionModifier` replaces the default rule for mouse reporting. Use `selectionModifier: event => event.shiftKey` to send Option to the program, or `selectionModifier: () => false` to send both keys with the mouse.
 
-With built-in input enabled, use Copy in the focused terminal, Cmd+C on Mac or Ctrl+Shift+C on Windows and Linux. Ctrl+C still goes to the program. A worker reads the selection asynchronously, so copying requires a secure context with `ClipboardItem` support or a `copySelection` callback.
+With built-in input enabled, use Copy in the focused terminal, Cmd+C on Mac or Ctrl+Shift+C on Windows and Linux. The browser's Cut command copies the selection without deleting text or sending input. Ctrl+C still goes to the program. A worker reads the selection asynchronously, so copying requires a secure context with `ClipboardItem` support or a `copySelection` callback.
 
 ## Streaming & telemetry
 

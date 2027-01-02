@@ -310,12 +310,21 @@ it.for(['main', 'worker'] as const)(
     expect(text).toBe('browser')
     if (chromium) expect(await clipboard.readText()).toBe('browser')
 
-    await terminal.selectRange({ x: 8, y: 0 }, { x: 11, y: 0 })
-    const event = await browserCopy(terminal)
-    expect(event.handled).toBe(true)
-    if (mode === 'main') expect(event.text).toBe('copy')
-    if (mode === 'worker') await expect.poll(() => text).toBe('copy')
-    if (chromium) await expect.poll(() => clipboard.readText()).toBe('copy')
+    const output: string[] = []
+    terminal.onData(({ bytes }) => output.push(new TextDecoder().decode(bytes)))
+    for (const [command, start, expected] of [
+      ['copy', 8, 'copy'],
+      ['cut', 0, 'browser copy'],
+    ] as const) {
+      await terminal.selectRange({ x: start, y: 0 }, { x: 11, y: 0 })
+      const event = await browserClipboardCommand(terminal, command)
+      expect(event.handled).toBe(true)
+      if (mode === 'main') expect(event.text).toBe(expected)
+      if (mode === 'worker') await expect.poll(() => text).toBe(expected)
+      if (chromium) await expect.poll(() => clipboard.readText()).toBe(expected)
+      expect(await terminal.getSelection()).toBe(expected)
+      expect(output).toEqual([])
+    }
     expect(errors).toEqual([])
   },
 )
@@ -456,35 +465,38 @@ describe.each(['main', 'worker'] as const)('%s mouse override and browser Copy',
     expect(output).toHaveLength(4)
   })
 
-  it('keeps browser Copy local to the focused selection and honors the custom writer', async () => {
-    const copied: string[] = []
-    const terminal = await create(mode, (text) => {
-      copied.push(text)
-    })
-    await terminal.write('menu text')
-    await terminal.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 })
-    const event = await browserCopy(terminal)
-    expect(event.handled).toBe(true)
-    expect(event.text).toBe('')
-    await expect.poll(() => copied).toEqual(['menu'])
-    const textarea = terminal.textarea!
-    expect(textarea.selectionEnd).toBeGreaterThan(textarea.selectionStart)
-    terminal.blur()
-    expect(textarea.value).toBe('')
-    await terminal.clearSelection()
-    expect((await browserCopy(terminal)).handled).toBe(false)
-    expect(copied).toEqual(['menu'])
-  })
+  it.each(['copy', 'cut'] as const)(
+    'keeps browser %s local to the focused selection and honors the custom writer',
+    async (command) => {
+      const copied: string[] = []
+      const terminal = await create(mode, (text) => {
+        copied.push(text)
+      })
+      await terminal.write('menu text')
+      await terminal.selectRange({ x: 0, y: 0 }, { x: 3, y: 0 })
+      const event = await browserClipboardCommand(terminal, command)
+      expect(event.handled).toBe(true)
+      expect(event.text).toBe('')
+      await expect.poll(() => copied).toEqual(['menu'])
+      const textarea = terminal.textarea!
+      expect(textarea.selectionEnd).toBeGreaterThan(textarea.selectionStart)
+      terminal.blur()
+      expect(textarea.value).toBe('')
+      await terminal.clearSelection()
+      expect((await browserClipboardCommand(terminal, command)).handled).toBe(false)
+      expect(copied).toEqual(['menu'])
+    },
+  )
 })
 
-async function browserCopy(terminal: TerminalApi) {
+async function browserClipboardCommand(terminal: TerminalApi, command: 'copy' | 'cut' = 'copy') {
   const button = document.createElement('button')
-  button.textContent = 'Copy'
+  button.textContent = command
   document.body.append(button)
   cleanups.push(() => button.remove())
   const result = { handled: false, text: '' }
   terminal.textarea!.addEventListener(
-    'copy',
+    command,
     (event) => {
       result.handled = event.defaultPrevented
       result.text = event.clipboardData?.getData('text/plain') ?? ''
@@ -493,7 +505,7 @@ async function browserCopy(terminal: TerminalApi) {
   )
   button.onclick = () => {
     terminal.focus()
-    document.execCommand('copy')
+    document.execCommand(command)
   }
   await userEvent.click(button)
   return result
@@ -504,7 +516,7 @@ it('writes current plain text to browser Copy without the asynchronous clipboard
   await terminal.write('before')
   await terminal.selectRange({ x: 0, y: 0 }, { x: 5, y: 0 })
   await terminal.write('\rafter!')
-  expect(await browserCopy(terminal)).toEqual({ handled: true, text: 'after!' })
+  expect(await browserClipboardCommand(terminal)).toEqual({ handled: true, text: 'after!' })
   const textarea = terminal.textarea!
   const data = new DataTransfer()
   const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: data })
