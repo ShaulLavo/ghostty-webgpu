@@ -123,6 +123,10 @@ export type TerminalGeneratedInput =
   | { readonly type: 'composition'; readonly text: string }
 
 export interface TerminalInputConnection {
+  /** Whether new input is currently blocked, independent of the captured target. */
+  readonly disabled: boolean
+  /** Check whether the same program is still connected after awaiting input. Reset invalidates previous captures. */
+  capture(): () => boolean
   readonly signal: AbortSignal
   dispose(): void
 }
@@ -187,7 +191,9 @@ export type GhosttyWebGpuRendererFactory = (
 ) => Promise<GhosttyWebGpuRenderer>
 
 export interface GhosttyWebGpuTerminalOptions
-  extends TerminalOptionsBase, Pick<TerminalSessionOptions, 'serializable' | 'state'> {}
+  extends TerminalOptionsBase, Pick<TerminalSessionOptions, 'serializable' | 'state'> {
+  readonly inputHooks?: Pick<GhosttyWebGpuTerminalInputHooks, 'inputDisabled'>
+}
 
 export type TerminalFitProposal = (size: GhosttyWebGpuTerminalResizeEvent) => void
 
@@ -235,6 +241,7 @@ interface TerminalOptionsBase {
 export interface GhosttyWebGpuTerminalInputHooks {
   beforeUserInput?(): void
   inputReady?(): void
+  /** Block new user and programmatic input while keeping selection, Copy and local scrolling. */
   inputDisabled?(): boolean
   macOptionIsMeta?(): boolean
   onKey?(event: KeyboardEvent, data: Uint8Array): void

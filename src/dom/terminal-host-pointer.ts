@@ -40,7 +40,7 @@ interface PointerSource {
   readonly selectionModifier?: GhosttyWebGpuTerminalFromSessionOptions['selectionModifier']
   readonly pointer: TerminalPointerSession
   scrollbar(): TerminalScrollbarController | undefined
-  readonly input: Pick<TerminalHostInput, 'releaseText' | 'touchMenu'>
+  readonly input: Pick<TerminalHostInput, 'releaseText' | 'touchMenu' | 'disabled' | 'capture'>
   readonly execution:
     | Pick<LocalTerminalExecution, PointerIntent>
     | Pick<WorkerTerminalExecution, PointerIntent>
@@ -55,6 +55,7 @@ type PointerIntent =
   | 'kind'
   | 'linkProjection'
   | 'links'
+  | 'scroll'
   | 'selectionGesture'
   | 'selectionIdentity'
   | 'submittedFrame'
@@ -256,7 +257,8 @@ export class TerminalHostPointer {
   }
 
   private installPointer(elements: TerminalElements): void {
-    const menu = this.source.input.touchMenu
+    const { input, pointer: session, execution } = this.source
+    const menu = input.touchMenu
     if (menu) {
       // Safari can select adjacent page text across the canvas and intercept the next tap.
       elements.canvas.style.setProperty('-webkit-user-select', 'none')
@@ -284,15 +286,22 @@ export class TerminalHostPointer {
         shouldSelectWord: (point, layout) => this.shouldSelectWord(point, layout),
         onTouchTap: () => {
           const pending = this.links?.pendingTouchLink
+          const link = pending && { pending, current: input.capture() }
           elements.textarea.focus({ preventScroll: true })
-          return pending
+          return link
         },
         onOwnerChange: (owner) => {
           if (owner === TerminalPointerOwner.none) this.source.wakeHandoff()
         },
         root: elements.root,
         selection,
-        session: this.source.pointer,
+        session: {
+          ...session,
+          mouseTracking: () => session.mouseTracking() && !input.disabled,
+          // Alternate scrolling encodes arrows. Scroll history directly when input is off.
+          scrollWheel: (delta) =>
+            input.disabled ? execution.scroll.scrollBy(delta) : session.scrollWheel(delta),
+        },
         selectionModifier: this.source.selectionModifier,
         signal: elements.signal,
       })

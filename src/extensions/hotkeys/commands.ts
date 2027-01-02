@@ -1,4 +1,5 @@
 import type { CommandHandler } from '@shaulavo/hotkeys'
+import type { TerminalInputConnection } from '../../dom/types.js'
 import type { TerminalApi } from '../../dom/terminal-api.js'
 
 const commandIds = [
@@ -49,6 +50,7 @@ export interface TerminalCommandOptions {
   readonly hasSelection?: () => boolean
   readonly clear?: () => unknown
   readonly signal: AbortSignal
+  readonly connection: Pick<TerminalInputConnection, 'capture' | 'disabled'>
   readonly onError: (cause: unknown, operation: TerminalCommandId) => void
   readonly sendKeystroke: CommandHandler<KeyboardEvent>
 }
@@ -87,8 +89,10 @@ export function createTerminalCommands(
     await options.clipboard?.writeText(text)
   }
   async function paste(): Promise<void> {
+    const current = options.connection.capture()
+    if (!current() || options.connection.disabled) return
     const text = await options.clipboard?.readText()
-    if (options.signal.aborted || text === undefined) return
+    if (options.signal.aborted || !current() || text === undefined) return
     await terminal.sendGeneratedInput({ type: 'paste', data: text })
   }
   function clear(): unknown {

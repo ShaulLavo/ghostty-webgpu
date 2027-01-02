@@ -29,6 +29,7 @@ interface LifecycleSession {
 
 interface DomInputControllerBaseOptions {
   readonly executionLive?: () => boolean
+  readonly inputGeneration?: () => number
   readonly claimKey?: (event: KeyboardEvent) => boolean
   readonly claimText?: (type: TerminalTextInputType, data: TerminalInputData) => boolean
   readonly alternateScreen?: () => boolean
@@ -59,7 +60,6 @@ export type DomInputControllerOptions = DomInputControllerBaseOptions &
 
 export interface DomInputController {
   readonly busy: boolean
-  readonly disabled: boolean
   dispose(): void
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
@@ -116,6 +116,21 @@ const modifierAndLockCodes: ReadonlySet<string> = new Set(
 )
 
 export type InputPlatform = 'mac' | 'linux' | 'windows'
+
+export function inputDisabled(
+  hooks: GhosttyWebGpuTerminalInputHooks | undefined,
+  onError: DomInputControllerBaseOptions['onError'],
+  event?: KeyboardEvent,
+): boolean {
+  const predicate = hooks?.inputDisabled
+  if (!predicate) return false
+  try {
+    return predicate()
+  } catch (cause) {
+    onError(cause, 'inputDisabled')
+    return event?.type !== 'keyup'
+  }
+}
 
 function inputPlatform(): InputPlatform {
   if (typeof navigator === 'undefined') return 'linux'
@@ -359,10 +374,6 @@ class BrowserInputController implements DomInputController {
     return phase === CompositionPhase.active || phase === CompositionPhase.deleted
   }
 
-  get disabled(): boolean {
-    return this.disposed || this.isInputDisabled()
-  }
-
   get busy(): boolean {
     return (
       this.compositionHoldsText ||
@@ -490,6 +501,12 @@ class BrowserInputController implements DomInputController {
     this.claimedSoftInput = false
     if (this.composition.phase === CompositionPhase.cancelled) return
     if (this.composition.phase !== CompositionPhase.active) return
+    if (this.isInputDisabled()) {
+      this.composition = { phase: CompositionPhase.cancelled }
+      this.setCompositionValue('')
+      this.text.empty()
+      return
+    }
     this.deleteTaken(this.text.cut())
     const { committed, value } = this.composition
     const composed = event.data ?? ''
@@ -654,7 +671,7 @@ class BrowserInputController implements DomInputController {
     if (this.disposed) return
     if (!event.clipboardData) return
     event.preventDefault()
-    this.paste(event.clipboardData.getData('text/plain'))
+    if (!this.isInputDisabled()) this.paste(event.clipboardData.getData('text/plain'))
   }
 
   paste(value: string): void {
@@ -712,11 +729,7 @@ class BrowserInputController implements DomInputController {
       this.deferredMacCommandPresses.clear()
       return
     }
-    if (this.blockDisabledKey(event)) {
-      this.deferredMacCommandPresses.clear()
-      return
-    }
-    if (this.arbitrateShortcut(event)) {
+    if (this.arbitrateShortcut(event) || this.blockDisabledKey(event)) {
       this.deferredMacCommandPresses.clear()
       return
     }
@@ -750,12 +763,14 @@ class BrowserInputController implements DomInputController {
     operation: TerminalTextInputType,
     value: TerminalInputData,
   ): TerminalInputResult {
+    const generation = this.options.inputGeneration?.()
     if (this.isInputDisabled() || this.options.claimText?.(operation, value)) {
       this.text.release()
       return new Uint8Array()
     }
     if (operation === TerminalInputType.paste) this.text.release()
-    if (!this.beforeUserInput()) return new Uint8Array()
+    if (!this.beforeUserInput() || generation !== this.options.inputGeneration?.())
+      return new Uint8Array()
     try {
       const encoding = this.options.encoding
       if (encoding) {
@@ -780,14 +795,7 @@ class BrowserInputController implements DomInputController {
   }
 
   private isInputDisabled(event?: KeyboardEvent): boolean {
-    const predicate = this.options.hooks?.inputDisabled
-    if (!predicate) return false
-    try {
-      return predicate()
-    } catch (cause) {
-      this.options.onError(cause, 'inputDisabled')
-      return event?.type !== 'keyup'
-    }
+    return this.disposed || inputDisabled(this.options.hooks, this.options.onError, event)
   }
 
   private suppressInitialKey(event: KeyboardEvent): void {

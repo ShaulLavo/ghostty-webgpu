@@ -333,7 +333,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
       )
     }
     this.ensureActive()
-    return this.result(this.inputRouter.connect(handler))
+    return this.result(this.inputRouter.connect(handler, this.input))
   }
 
   private extensionManager(): ExtensionManager {
@@ -837,36 +837,39 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
     return this.result(result)
   }
 
-  private prepareProgrammaticInput(): void {
+  private prepareProgrammaticInput(key?: TerminalKeyInput): boolean {
     this.ensureOpen()
     this.writeQueue.flush()
     // A queued write can dispose the terminal from an output listener.
     this.ensureOpen()
+    if (key?.action !== 'release' && this.input.disabled) return false
     this.input.releaseText()
     this.writeQueue.noteInput()
+    return true
   }
 
   sendInput(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
-    this.prepareProgrammaticInput()
+    if (!this.prepareProgrammaticInput()) return this.emptyInputResult()
     if (this.inputRouter.claimText(TerminalInputType.text, data)) return this.emptyInputResult()
     return this.result(this.commands.sendInput(data))
   }
 
   paste(data: TerminalInputData): TerminalResult<Mode, TerminalInputResult> {
-    this.prepareProgrammaticInput()
+    if (!this.prepareProgrammaticInput()) return this.emptyInputResult()
     if (this.inputRouter.claimText(TerminalInputType.paste, data)) return this.emptyInputResult()
     return this.result(this.commands.paste(data))
   }
 
   key(input: TerminalKeyInput): TerminalResult<Mode, TerminalInputResult> {
-    this.prepareProgrammaticInput()
+    if (!this.prepareProgrammaticInput(input)) return this.emptyInputResult()
     if (this.inputRouter.claiming && this.inputRouter.claim({ type: TerminalInputType.key, input }))
       return this.emptyInputResult()
     return this.result(this.commands.key(input))
   }
 
   sendGeneratedInput(input: TerminalGeneratedInput): TerminalResult<Mode, TerminalInputResult> {
-    this.prepareProgrammaticInput()
+    const key = input.type === TerminalInputType.key ? input.input : undefined
+    if (!this.prepareProgrammaticInput(key)) return this.emptyInputResult()
     if (input.type === TerminalInputType.key) return this.result(this.commands.key(input.input))
     if (input.type === TerminalInputType.paste) return this.result(this.commands.paste(input.data))
     return this.result(

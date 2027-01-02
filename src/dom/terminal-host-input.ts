@@ -9,6 +9,7 @@ import type { LocalTerminalExecution } from './execution-local.js'
 import {
   createDomInputController,
   createDomInputLifecycleController,
+  inputDisabled,
   type DomInputController,
   type DomInputLifecycleController,
 } from './input.js'
@@ -88,6 +89,7 @@ interface InputSource {
 export class TerminalHostInput {
   private readonly options: HostInputOptions
   private input?: DomInputController
+  private generation = 0
   private menu?: TouchMenuController
   private lifecycle?: DomInputLifecycleController
   private preeditActive = false
@@ -107,6 +109,19 @@ export class TerminalHostInput {
     return this.input?.busy ?? false
   }
 
+  private readonly reportInputError = (cause: unknown, operation: string) =>
+    this.source.onError(cause, `input.${operation}`)
+
+  get disabled(): boolean {
+    return inputDisabled(this.options.inputHooks, this.reportInputError)
+  }
+
+  /** A browser permission prompt can blur a live terminal. Only reset or retirement changes its target. */
+  readonly capture = (signal?: AbortSignal): (() => boolean) => {
+    const generation = this.generation
+    return () => generation === this.generation && !signal?.aborted && this.source.isPresent()
+  }
+
   interrupt(): void {
     this.input?.interrupt()
   }
@@ -115,7 +130,13 @@ export class TerminalHostInput {
     this.input?.releaseText()
   }
 
+  private cancelPendingInput(): void {
+    this.generation++
+    this.menu?.cancel()
+  }
+
   resetTransientState(): void {
+    this.cancelPendingInput()
     this.input?.resetTransientState()
   }
 
@@ -149,6 +170,7 @@ export class TerminalHostInput {
       })
       input = createDomInputController({
         executionLive: this.source.isPresent,
+        inputGeneration: () => this.generation,
         claimKey: this.source.claimKey,
         claimText: this.source.claimText,
         alternateScreen: () => this.source.execution.alternateScreen,
@@ -159,7 +181,7 @@ export class TerminalHostInput {
             this.options.inputHooks?.beforeUserInput?.()
           },
         },
-        onError: (cause, operation) => this.source.onError(cause, `input.${operation}`),
+        onError: this.reportInputError,
         onPreedit: (value) => this.updatePreedit(value),
         selectionReadback: this.attachCopy(elements, view),
         ...(this.source.execution.kind === 'sync'
@@ -202,7 +224,7 @@ export class TerminalHostInput {
   }
 
   retire(): void {
-    this.menu?.dispose()
+    this.cancelPendingInput()
     this.menu = undefined
     this.lifecycle?.dispose()
     this.lifecycle = undefined
@@ -235,7 +257,8 @@ export class TerminalHostInput {
         hasSelection,
         copy,
         customize: this.options.touchMenu,
-        canPaste: () => this.input?.disabled === false,
+        capture: this.capture,
+        canPaste: () => !this.disabled,
         paste: (text) => this.input?.paste(text),
         onError: this.source.onError,
       })

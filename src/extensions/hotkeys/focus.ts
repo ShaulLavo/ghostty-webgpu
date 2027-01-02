@@ -58,7 +58,11 @@ export function registerTerminalHotkeys(
   let disposed = false
   const nativePresses = new Map<
     string,
-    { readonly input: TerminalKeyInput; readonly sourceRelease: boolean }
+    {
+      readonly input: TerminalKeyInput
+      readonly sourceRelease: boolean
+      readonly current: () => boolean
+    }
   >()
   const nativeSent = new WeakSet<KeyboardEvent>()
   let dispatcher: HostedBrowserDispatcher
@@ -66,7 +70,15 @@ export function registerTerminalHotkeys(
   if (options.mode === 'hosted') {
     dispatcher = options.dispatcher
   } else {
+    let focus: { element: Element | null; current: () => boolean } | undefined
     const standalone = createBrowserDispatcher({
+      // Reset can replace the program without moving DOM focus. Drop any chord prefix too.
+      currentFocus: () => {
+        const element = options.element.ownerDocument.activeElement
+        if (!focus || focus.element !== element || !focus.current())
+          focus = { element, current: options.connection.capture() }
+        return focus
+      },
       root: options.element,
       platform,
       keymap: (options.keymap ?? defaults).concat(options.bindings ?? []),
@@ -94,10 +106,12 @@ export function registerTerminalHotkeys(
       }
       const stroke = parseTerminalKeystroke(args.keystroke)
       if (!stroke) return false
+      const current = options.connection.capture()
+      if (!current() || options.connection.disabled) return true
       const source = event.source
       if (source && areHotkeysEqual(stroke, parseHotkey(source, platform), platform)) {
         const input = keyFromEvent(source)
-        nativePresses.set(source.code, { input, sourceRelease: true })
+        nativePresses.set(source.code, { input, sourceRelease: true, current })
         nativeSent.add(source)
         send(() => options.terminal.sendGeneratedInput({ type: 'key', input }))
         return true
@@ -105,7 +119,7 @@ export function registerTerminalHotkeys(
       const input = terminalKeystroke(stroke, platform)
       if (!input) return false
       const encoded = source?.repeat ? { ...input, action: 'repeat' as const } : input
-      if (source) nativePresses.set(source.code, { input: encoded, sourceRelease: false })
+      if (source) nativePresses.set(source.code, { input: encoded, sourceRelease: false, current })
       send(() => options.terminal.sendGeneratedInput({ type: 'key', input: encoded }))
       return true
     },
@@ -132,13 +146,14 @@ export function registerTerminalHotkeys(
     }
   }
   function observeKey(event: KeyboardEvent): void {
-    if (event.type !== 'keyup' || !nativePresses.has(event.code)) return
+    if (event.type !== 'keyup') return
     const mapped = nativePresses.get(event.code)
+    if (!mapped) return
     nativePresses.delete(event.code)
-    const input =
-      mapped && !mapped.sourceRelease
-        ? { ...mapped.input, action: 'release' as const }
-        : keyFromEvent(event)
+    if (!mapped.current()) return
+    const input = !mapped.sourceRelease
+      ? { ...mapped.input, action: 'release' as const }
+      : keyFromEvent(event)
     // The shared dispatcher swallows claimed releases at document capture.
     nativeSent.add(event)
     send(() => options.terminal.sendGeneratedInput({ type: 'key', input }))
