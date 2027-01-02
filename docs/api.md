@@ -547,6 +547,11 @@ with a delayed value. These user actions are independent of the OSC 52 `clipboar
 Tap to focus the input. A tap on a link follows the configured link policy. A program that
 reads the mouse receives other taps as clicks. Drag vertically to scroll, or pinch to zoom.
 
+On both terminal entries, scrolling stops when you lift your finger by default. Set
+`touchMomentum: true` to let a vertical flick keep scrolling through history in whole rows.
+Touch the terminal again to stop, or pause before lifting. Momentum stays off on the
+alternate screen and while a program reads the mouse.
+
 Hold a word for half a second to select it. Drag before lifting to extend the selection.
 Holding inside a selection or on empty space keeps the current selection. Lift to see Paste
 and, when text is selected, Copy. This gesture stays local on both screens, including in

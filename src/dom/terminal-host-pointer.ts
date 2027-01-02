@@ -1,6 +1,10 @@
 import type { TerminalHostInput } from './terminal-host-input.js'
 import { isTouch } from './touch/gesture.js'
-import type { TerminalScrollbarController } from './scrollbar.js'
+import {
+  createTerminalScrollbar,
+  scrollbarWidth,
+  type TerminalScrollbarController,
+} from './scrollbar.js'
 import type { RowBidiMapper } from '../bidi/row.js'
 import type { RendererTextFrameSnapshot } from '../render/shared/types.js'
 import type { WorkerTerminalExecution } from '../worker/execution.js'
@@ -11,6 +15,7 @@ import { createDomLinkController, type DomLinkController } from './links.js'
 import {
   type CommittedPointerLayout,
   type TerminalPointerController,
+  type TerminalPointerControllerOptions,
   type TerminalPointerSession,
   TerminalPointerOwner,
   createTerminalPointerController,
@@ -38,6 +43,9 @@ function physicalPadding(value: number, pixelRatio: number): number {
 interface PointerSource {
   readonly hooks?: GhosttyWebGpuTerminalPointerHooks
   readonly selectionModifier?: GhosttyWebGpuTerminalFromSessionOptions['selectionModifier']
+  readonly touchMomentum?: boolean
+  readonly scrollbarOptions?: GhosttyWebGpuTerminalFromSessionOptions['scrollbar']
+  scrollBy(lines: number): unknown
   readonly pointer: TerminalPointerSession
   scrollbar(): TerminalScrollbarController | undefined
   readonly input: Pick<TerminalHostInput, 'releaseText' | 'touchMenu' | 'disabled' | 'capture'>
@@ -47,12 +55,13 @@ interface PointerSource {
   elements(): TerminalElements | undefined
   layoutCommitted(): boolean
   onError(cause: unknown, operation: string): void
-  onTouchScroll(): void
   wakeHandoff(): void
 }
 
 type PointerIntent =
   | 'kind'
+  | 'alternateScreen'
+  | 'scrollbar'
   | 'linkProjection'
   | 'links'
   | 'scroll'
@@ -62,6 +71,8 @@ type PointerIntent =
   | 'textFrame'
 
 export class TerminalHostPointer {
+  readonly scrollbarWidth: number
+  private readonly touchHistory?: TerminalPointerControllerOptions['touchHistory']
   private bidiMapper?: RowBidiMapper
   private links?: DomLinkController
   private pointer?: TerminalPointerController
@@ -75,8 +86,39 @@ export class TerminalHostPointer {
   constructor(
     private readonly source: PointerSource,
     private readonly linkActivationModifier: GhosttyWebGpuTerminalFromSessionOptions['linkActivationModifier'],
-  ) {}
+  ) {
+    const { scrollbarOptions, execution, pointer } = source
+    this.scrollbarWidth = scrollbarOptions === false ? 0 : scrollbarWidth(scrollbarOptions?.width)
+    if (source.touchMomentum)
+      this.touchHistory = {
+        snapshot: () => {
+          if (execution.alternateScreen || pointer.mouseTracking()) return
+          return execution.scrollbar
+        },
+        scrollBy: source.scrollBy,
+      }
+  }
 
+  createScrollbar(
+    elements: TerminalElements,
+    initialWidth?: number,
+  ): TerminalScrollbarController | undefined {
+    const options = this.source.scrollbarOptions
+    if (options === false) return
+    return createTerminalScrollbar({
+      actions: this.source.execution.scroll,
+      clock: options?.clock,
+      fadeDelayMs: options?.fadeDelayMs,
+      minThumbSize: options?.minThumbSize,
+      onError: (cause, operation) => this.source.onError(cause, `scrollbar.${operation}`),
+      root: elements.root,
+      signal: elements.signal,
+      snapshot: this.source.execution.scrollbar,
+      width: initialWidth ?? this.scrollbarWidth,
+    })
+  }
+
+  // Surface focus and touch gestures use these capture listeners even without a scrollbar.
   listen(elements: TerminalElements): void {
     const options = { capture: true, signal: elements.signal }
     elements.root.addEventListener('pointerdown', this.handleScrollbarPointerDown, options)
@@ -105,8 +147,9 @@ export class TerminalHostPointer {
   }
 
   private readonly handleScrollbarPointerDown = (event: PointerEvent): void => {
-    if (this.blockRejectedPointerEvent(event)) return
-    if (this.source.scrollbar()?.consumePointerDown(event)) return
+    if (this.blockRejectedPointerEvent(event) || this.source.scrollbar()?.consumePointerDown(event))
+      return this.stopMomentum()
+    if (!isTouch(event) || !this.isSurfaceTarget(event.target)) this.stopMomentum()
     // Programs that read the mouse may move their cursor.
     this.source.input.releaseText()
     const elements = this.source.elements()
@@ -155,6 +198,7 @@ export class TerminalHostPointer {
   }
 
   private readonly handleScrollbarWheel = (event: WheelEvent): void => {
+    this.stopMomentum()
     if (this.blockRejectedPointerEvent(event)) return
     const scrollbar = this.source.scrollbar()
     if (!scrollbar || scrollbar.consumeWheel(event)) return
@@ -205,6 +249,14 @@ export class TerminalHostPointer {
 
   get hasPendingResolution(): boolean {
     return this.links?.hasPendingResolution === true
+  }
+
+  get hasMomentum(): boolean {
+    return this.pointer?.hasMomentum === true
+  }
+
+  stopMomentum(): void {
+    this.pointer?.stopMomentum()
   }
 
   get hasPendingAutoscroll(): boolean {
@@ -281,7 +333,8 @@ export class TerminalHostPointer {
         canvas: elements.canvas,
         getLayout: () => this.committedPointerLayout(),
         onError: (cause, operation) => this.source.onError(cause, operation),
-        onTouchScroll: this.source.onTouchScroll,
+        onTouchScroll: () => this.source.scrollbar()?.notifyActivity(),
+        touchHistory: this.touchHistory,
         onTouchMenu: menu?.open,
         shouldSelectWord: (point, layout) => this.shouldSelectWord(point, layout),
         onTouchTap: () => {
