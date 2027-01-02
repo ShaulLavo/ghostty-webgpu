@@ -499,11 +499,31 @@ and [undershoot test](https://github.com/ghostty-org/ghostty/blob/7b11f3dca034d8
 define this retention behavior. A line budget describes that native policy; `lineCount()` supplies
 the available row count.
 
+### Selection and Copy
+
+When a program reads the mouse, hold Shift and drag to select text. On macOS, Option-drag
+also selects text in this mode. Shift+Option-drag selects a rectangle. Without mouse reporting,
+Option-drag on macOS still selects a rectangle.
+
+Both terminal entries accept `selectionModifier`. The predicate replaces the default override
+while mouse reporting is active. Return `true` to select or scroll locally and `false` to send
+the event to the program. For example, `selectionModifier: event => event.shiftKey` gives
+Option back to the program. Use `selectionModifier: () => false` to pass both modifiers through.
+
+With built-in input enabled, focus the terminal and use the browser's Copy command, Cmd+C on
+macOS or Ctrl+Shift+C on Windows and Linux. The browser's Cut command copies the selection
+without deleting text or sending input. Ctrl+C still goes to the program. If you supply
+`copySelection`, it receives the selected text for both commands and the shortcut.
+Otherwise the main entry writes plain text to the browser's copy or cut event. Shortcuts use the
+Clipboard API. Worker terminals also use that API for browser Copy and Cut because the event expires
+before the worker returns the text. They need a secure context and support for `ClipboardItem`
+with a delayed value. These user actions are independent of the OSC 52 `clipboardWrite` policy.
+
 ### Wheel input
 
 A vertical wheel scrolls history, or sends arrow keys on the alternate screen when alternate
 scrolling is on. A sideways wheel does neither, as in Ghostty. A program that reads the mouse gets
-wheel buttons for both directions. Hold Shift to scroll history past such a program. Some browsers
+wheel buttons for both directions. By default, hold Shift to scroll history past such a program. Some browsers
 turn that wheel sideways, so with Shift held either axis scrolls history.
 
 ## DOM frame sizing

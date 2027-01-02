@@ -129,3 +129,23 @@ export async function writeUserSelectionToClipboard(
   void blob.catch(() => {})
   return clipboard.write([new ClipboardItem({ 'text/plain': blob })])
 }
+
+// The native context menu hit-tests the pointer after dispatch. Restore the IME position next frame.
+export function targetCopyMenu(
+  textarea: HTMLTextAreaElement,
+  event: MouseEvent,
+  view: Window,
+): void {
+  const rect = textarea.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  const { style } = textarea
+  const { translate, pointerEvents } = style
+  const x = ((event.clientX - rect.left) / rect.width - 0.5) * textarea.offsetWidth
+  const y = ((event.clientY - rect.top) / rect.height - 0.5) * textarea.offsetHeight
+  style.translate = `${x}px ${y}px`
+  style.pointerEvents = 'auto'
+  view.requestAnimationFrame(() => {
+    style.translate = translate
+    style.pointerEvents = pointerEvents
+  })
+}

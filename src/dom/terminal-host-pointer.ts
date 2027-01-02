@@ -34,6 +34,7 @@ function physicalPadding(value: number, pixelRatio: number): number {
 
 interface PointerSource {
   readonly hooks?: GhosttyWebGpuTerminalPointerHooks
+  readonly selectionModifier?: GhosttyWebGpuTerminalFromSessionOptions['selectionModifier']
   readonly pointer: TerminalPointerSession
   scrollbar(): TerminalScrollbarController | undefined
   releaseText(): void
@@ -272,6 +273,7 @@ export class TerminalHostPointer {
         root: elements.root,
         selection,
         session: this.source.pointer,
+        selectionModifier: this.source.selectionModifier,
         signal: elements.signal,
       })
     } catch (cause) {

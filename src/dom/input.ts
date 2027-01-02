@@ -62,6 +62,7 @@ export interface DomInputController {
   dispose(): void
   /** Tells the controller that input from elsewhere reached the program. */
   releaseText(): void
+  showSelection(selected: boolean): boolean
   interrupt(): void
   resume(): void
   resetTransientState(): void
@@ -407,6 +408,7 @@ class BrowserInputController implements DomInputController {
     const options = this.options
     const textarea = options.textarea
     const listenerOptions = { signal: this.abortController.signal }
+    textarea.addEventListener('focus', this.refreshSelection, listenerOptions)
     textarea.addEventListener('keydown', this.handleKey, listenerOptions)
     textarea.addEventListener('keyup', this.handleKey, listenerOptions)
     textarea.addEventListener('beforeinput', this.handleBeforeInput, listenerOptions)
@@ -428,8 +430,18 @@ class BrowserInputController implements DomInputController {
     this.resetTransientState()
   }
 
+  private readonly refreshSelection = (): void => {
+    this.showSelection(this.options.selectionReadback?.hasSelection() === true)
+  }
+
+  showSelection(selected: boolean): boolean {
+    if (this.disposed || this.compositionHoldsText) return false
+    return this.text.showSelection(selected)
+  }
+
   private readonly handleBeforeInput = (input: InputEvent): void => {
     if (this.disposed) return
+    this.text.clearCopyMarker()
     this.pendingDelete = PendingDelete.none
     if (input.defaultPrevented) {
       this.claimedSoftInput = false
@@ -461,6 +473,7 @@ class BrowserInputController implements DomInputController {
     this.commitAwaited()
     this.pendingDelete = PendingDelete.none
     this.keyEchoes = false
+    this.text.clearCopyMarker()
     this.text.beginComposition()
     this.composition = { phase: CompositionPhase.active, value: '', committed: false }
     this.setCompositionValue('')
@@ -649,6 +662,7 @@ class BrowserInputController implements DomInputController {
 
   private readonly handleKey = (event: KeyboardEvent): void => {
     if (this.disposed) return
+    if (event.type === 'keydown') this.text.clearCopyMarker()
     this.updateModifierTracking(event)
     this.keyEchoes = false
     const unidentified = event.code === KeyCode.unidentified

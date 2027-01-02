@@ -63,6 +63,7 @@ export interface TerminalPointerControllerOptions {
   readonly onTouchTap?: () => Promise<boolean> | undefined
   readonly root?: HTMLElement
   readonly selection: TerminalSelectionController
+  readonly selectionModifier?: (event: MouseEvent) => boolean
   readonly session: TerminalPointerSession
   readonly signal?: AbortSignal
 }
@@ -238,9 +239,16 @@ function isMacPlatform(view: Window): boolean {
   return /mac|iphone|ipad|ipod/u.test(platform)
 }
 
-function isRectangleSelection(event: MouseEvent, view: Window): boolean {
+function defaultSelectionModifier(view: Window): (event: MouseEvent) => boolean {
+  const mac = isMacPlatform(view)
+  return (event) =>
+    event.shiftKey || (mac && event.altKey && pressedInButtons('left', event.buttons) === true)
+}
+
+function isRectangleSelection(event: MouseEvent, view: Window, tracking: boolean): boolean {
   if (!event.altKey) return false
-  if (isMacPlatform(view)) return true
+  // Option alone is the override during reporting. Shift+Option still selects a rectangle.
+  if (isMacPlatform(view)) return !tracking || event.shiftKey
   return event.ctrlKey || event.metaKey
 }
 
@@ -297,6 +305,7 @@ class PointerRoutingController implements TerminalPointerController {
   private ownerValue: TerminalPointerOwner = TerminalPointerOwner.none
   private readonly pressedButtons = new Set<TerminalMouseButton>()
   private readonly selection: TerminalSelectionController
+  private readonly selectionModifier: (event: MouseEvent) => boolean
   private readonly session: TerminalPointerSession
   private readonly signal?: AbortSignal
   private readonly onTouchScroll?: () => void
@@ -315,6 +324,7 @@ class PointerRoutingController implements TerminalPointerController {
     const view = options.canvas.ownerDocument.defaultView
     if (!view) throw new TypeError('Terminal pointer canvas must belong to a Window')
     this.view = view
+    this.selectionModifier = options.selectionModifier ?? defaultSelectionModifier(view)
     this.getLayout = options.getLayout
     this.onError = options.onError
     this.onOwnerChange = options.onOwnerChange
@@ -638,8 +648,8 @@ class PointerRoutingController implements TerminalPointerController {
     return this.allowEvent?.(event) !== false
   }
 
-  private routesToMouse(event: MouseEvent): boolean {
-    return this.session.mouseTracking() && !event.shiftKey
+  private routesToMouse(event: MouseEvent, tracking = this.session.mouseTracking()): boolean {
+    return tracking && !this.selectionModifier(event)
   }
 
   private beginMousePress(event: PointerEvent, projection: TerminalPointerProjection): void {
@@ -678,13 +688,14 @@ class PointerRoutingController implements TerminalPointerController {
       this.releaseSelection(projection)
       return
     }
-    if (this.routesToMouse(event)) {
+    const tracking = this.session.mouseTracking()
+    if (this.routesToMouse(event, tracking)) {
       this.changeSelectionToMouse(event, projection)
       return
     }
     this.selection.drag(projection.selection, {
       captured: this.hasCapture(event.pointerId),
-      rectangle: isRectangleSelection(event, this.view),
+      rectangle: isRectangleSelection(event, this.view, tracking),
     })
   }
 

@@ -208,6 +208,8 @@ interface TerminalOptionsBase {
   readonly keyboard?: boolean
   readonly extensions?: readonly ExtensionInput[]
   readonly linkActivationModifier?: (event: MouseEvent) => boolean
+  /** Return true for local selection or scrolling during mouse reporting. Replaces Shift and Mac Option-drag. */
+  readonly selectionModifier?: (event: MouseEvent) => boolean
   readonly links?: LinkResolverOptions<Event>
   readonly outputTiming?: GhosttyWebGpuTerminalOutputTimingOptions
   readonly padding?: TerminalElementPaddingInput

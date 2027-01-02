@@ -238,6 +238,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
         layoutCommitted: () => this.layoutCommitted,
         onError: (cause, operation) => this.reportError(cause, operation),
         hooks: options.pointerHooks,
+        selectionModifier: options.selectionModifier,
         releaseText: () => this.input.releaseText(),
         scrollbar: () => this.scrollbar,
         onTouchScroll: () => this.scrollbar?.notifyActivity(),
@@ -1523,6 +1524,7 @@ export class TerminalHost<Mode extends 'sync' | 'async' = 'sync'> implements Ter
 
   private handleSelection(selection: GhosttyWebGpuTerminalEventMap['selection']): void {
     this.renderer?.notifySelectionChange()
+    this.input.selectionChanged(selection.hasSelection)
     this.events.emitState('selection', selection)
   }
 
