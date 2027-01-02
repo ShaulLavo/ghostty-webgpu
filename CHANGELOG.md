@@ -1,5 +1,11 @@
 # ghostty-webgpu
 
+## 0.3.59
+
+### Patch Changes
+
+- Long-press the terminal to paste or copy a selection, even when a program reads the mouse. Hold a word and drag to extend the selection. Use `touchMenu` to customize the controls or turn them off.
+
 ## 0.3.58
 
 ### Patch Changes
